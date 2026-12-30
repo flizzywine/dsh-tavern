@@ -104,14 +104,14 @@ test('前台移除后后台补记领取，恢复投递也只保留新条目的�
 const removeFirst = { op: 'remove', path: '/stat_data/items/0' }
 const unequip = { op: 'replace', path: '/stat_data/equipped', value: false }
 
-async function largeInventory(size, operations, { script, rulings = [], bag = {} } = {}) {
+async function largeInventory(size, operations, { script, rulings = [], bag = {}, mvuControllers = [], retry = () => [] } = {}) {
   const snapshot = { items: Array.from({ length: size }, (_, index) => index), equipped: true, bag }
   const runtime = createLocalMvuRuntime()
   const replies = []
   const module = createMvuSettlementModule({
     model: { async run({ onToolCall }) {
-      for (const batch of [operations, []]) {
-        const reply = JSON.parse(await onToolCall({ name: 'mvu_submit_update', arguments: { operations: batch } }))
+      for (const submit of [() => operations, retry]) {
+        const reply = JSON.parse(await onToolCall({ name: 'mvu_submit_update', arguments: { operations: submit(replies[0]) } }))
         replies.push(reply)
         if (!reply.segmented) break
       }
@@ -127,7 +127,7 @@ async function largeInventory(size, operations, { script, rulings = [], bag = {}
   const result = await module.settleVariables({
     operationId: 'list', chatId: 'c', branchId: 'b', sessionId: 's', basedOnRevision: 1,
     messageId: 0, swipeId: 0, turn: 2, storyText: '整理物品。', currentVariables: { stat_data: snapshot },
-    toolResults: rulings.length ? [settle(texts(records(snapshot, rulings)))] : []
+    mvuControllers, toolResults: rulings.length ? [settle(texts(records(snapshot, rulings)))] : []
   })
   assert.ok(result.receipt.changes.length + result.receipt.sideEffects.length <= 200)
   assert.equal(snapshot.items.length, size)
@@ -188,6 +188,51 @@ test('相邻元素相同，移到另一数组末尾不会因来源索引值不�
   }
 })
 
+test('移动到末尾后按下标插入，回执分别核对移动和插入的最终位置', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/target/-' }
+  for (const index of [1, 0]) {
+    const add = { op: 'add', path: '/stat_data/bag/target/' + index, value: 99 }
+    const { replies, data, receipt } = await largeInventory(250, [removeFirst, move, add], {
+      bag: { src: [42, 42, 9], target: [] }
+    })
+    assert.equal(replies.length, 1)
+    assert.deepEqual(data.bag, { src: [42, 9], target: index ? [42, 99] : [99, 42] })
+    const moved = receipt.changes.find(row => row.path === '/stat_data/bag/target/' + (1 - index))
+    assert.equal(moved?.after, '42')
+    assert.equal(receipt.changes.find(row => row.path === add.path)?.after, '99')
+  }
+})
+
+test('被忽略的移动不能借后续同值写入通过，保留无关的列表操作', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/src', path: '/stat_data/bag/target/-' }
+  const add = { op: 'add', path: '/stat_data/bag/target/0', value: 42 }
+  const { replies, data } = await largeInventory(250, [removeFirst, move, add], {
+    bag: { src: 42, target: [] },
+    retry: ({ kept }) => kept.includes(add.path) ? [] : [add],
+    script: state => {
+      if (!Object.hasOwn(state.bag, 'src')) state.bag = { src: 42, target: [42] }
+    }
+  })
+  assert.equal(replies[0].ok, false)
+  assert.ok(replies[0].kept.includes(removeFirst.path))
+  assert.ok(replies[0].rejected.some(row => row.path === move.path))
+  assert.equal(replies[1].ok, true)
+  assert.deepEqual(data.bag, { src: 42, target: [42] })
+  assert.equal(data.items.length, 249)
+})
+
+test('后置控制器追加到模型移动之后，核对顺序与送入运行时的顺序相同', async () => {
+  const path = '/stat_data/bag/target/-'
+  const move = { op: 'move', from: '/stat_data/bag/src/0', path }
+  const { replies, data, receipt } = await largeInventory(250, [removeFirst, move], {
+    bag: { src: [42, 42, 9], target: [] },
+    mvuControllers: [{ owner: 'test', name: 'append', tick: () => [{ op: 'insert', path, value: 99 }] }]
+  })
+  assert.equal(replies.length, 1)
+  assert.deepEqual(data.bag, { src: [42, 9], target: [42, 99] })
+  assert.ok(receipt.changes.some(row => row.path === '/stat_data/bag/target/0'))
+})
+
 test('同轮先移除再追加，目标数组长度不变也能核对新值', async () => {
   const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/list/-' }
   const remove = { op: 'remove', path: '/stat_data/bag/list/0' }
@@ -205,14 +250,16 @@ test('截断前已有同级变化时，连续追加的相同值仍各自列出',
     ['/stat_data/bag/list/1', '/stat_data/bag/list/2'])
 })
 
-test('连续移动同一来源索引时，去向按追加顺序核对', async () => {
+test('连续移动同一来源索引时，按每次移出时的值和去向核对', async () => {
   const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/list/-' }
-  const { receipt, data } = await largeInventory(250, [removeFirst, move, move], {
-    bag: { src: [42, 9, 8], list: [] }
-  })
-  assert.deepEqual(data.bag, { src: [8], list: [42, 9] })
-  assert.deepEqual(receipt.changes.filter(row => row.path.includes('/list/')).map(row => row.path),
-    ['/stat_data/bag/list/0', '/stat_data/bag/list/1'])
+  for (const rest of [[8], [42, 7]]) {
+    const { receipt, data } = await largeInventory(250, [removeFirst, move, move], {
+      bag: { src: [42, 9, ...rest], list: [] }
+    })
+    assert.deepEqual(data.bag, { src: rest, list: [42, 9] })
+    assert.deepEqual(receipt.changes.filter(row => row.path.includes('/list/')).map(row => row.path),
+      ['/stat_data/bag/list/0', '/stat_data/bag/list/1'])
+  }
 })
 
 test('脚本撤销移动时，同级字段或原有数组元素的变化不能充当追加成功', async () => {
@@ -229,8 +276,11 @@ test('脚本撤销移动时，同级字段或原有数组元素的变化不能�
 
 test('同一数组内移到末尾，首个值相同仍能核对重排', async () => {
   const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/src/-' }
-  const { data } = await largeInventory(250, [removeFirst, move], { bag: { src: [42, 42, 9] } })
-  assert.deepEqual(data.bag.src, [42, 9, 42])
+  for (const src of [[42, 42, 9], [42, 42, 9, 42]]) {
+    const { data, receipt } = await largeInventory(250, [removeFirst, move], { bag: { src } })
+    assert.deepEqual(data.bag.src, [...src.slice(1), 42])
+    assert.ok(receipt.changes.some(row => row.path.startsWith('/stat_data/bag/src/')))
+  }
 })
 
 test('已认领 200 处变化时，后续操作仍按实际结果验收', async () => {

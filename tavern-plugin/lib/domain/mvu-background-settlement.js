@@ -355,36 +355,89 @@ function shenghaoEventCommits(before, after, operation, target) {
   return commits
 }
 
-// Resolve /- against the saved array, counting later appends to the same list.
-// Keep the original pointers for the write gate and for literal "-" object keys.
+// Follow slots in wire order. A later indexed insert can shift an earlier move
+// or occupy the slot a rejected move would have used. Never change gate paths.
 function receiptPointers(before, after, operations) {
   const pointers = operations.map(operationPointers)
-  const ends = new Map()
-  for (let i = operations.length - 1; i >= 0; i--) {
-    const { op, path } = operations[i]
-    if (!path?.endsWith('/-') || !['move', 'add', 'insert'].includes(op)) continue
-    const list = variablesPointer(path).slice(0, -2)
-    const values = valueAtPointer(after, list).value
-    if (!Array.isArray(values)) continue
-    const index = (ends.get(list) ?? values.length) - 1
-    ends.set(list, index)
-    if (op !== 'move' || index < 0) continue
-    const source = pointers[i][0]
-    const moved = valueAtPointer(before, source).value
-    // If the source index still reads the same, an unrelated script write
-    // to the list must not count as evidence of the move.
-    if (sameValue(moved, values[index]) || !sameValue(moved, valueAtPointer(after, source).value)) {
-      pointers[i][1] = list + '/' + index
+  const lists = new Map()
+  const parentOf = path => path.slice(0, path.lastIndexOf('/'))
+  const slotsFor = values => values.map((value, original) => ({ value, original }))
+  for (const [i, operation] of operations.entries()) {
+    if (operation.op !== 'move') continue
+    for (const path of pointers[i]) {
+      const parent = parentOf(path)
+      if (lists.has(parent)) continue
+      const initial = valueAtPointer(before, parent).value
+      const saved = valueAtPointer(after, parent).value
+      if (Array.isArray(initial) && Array.isArray(saved)) {
+        lists.set(parent, { initial, saved, slots: slotsFor(initial) })
+      }
     }
+  }
+  if (!lists.size) return pointers
+
+  for (const [i, operation] of operations.entries()) {
+    const { op } = operation
+    let value = operation.value
+    if (op === 'remove' || op === 'move') {
+      const from = pointers[i][0]
+      const source = lists.get(parentOf(from))
+      const key = from.slice(from.lastIndexOf('/') + 1)
+      if (source && /^\d+$/.test(key)) value = source.slots.splice(Number(key), 1)[0]?.value
+      else if (op === 'move') value = valueAtPointer(before, from).value
+    }
+    const path = variablesPointer(operation.path)
+    if (lists.has(path) && Array.isArray(value)) lists.get(path).slots = slotsFor(value)
+    const list = lists.get(parentOf(path))
+    if (!list || op === 'remove') continue
+    const key = path.slice(path.lastIndexOf('/') + 1)
+    const index = key === '-' ? list.slots.length : Number(key)
+    if (!Number.isInteger(index) || index < 0 || index > list.slots.length) continue
+    if (op === 'replace' && index < list.slots.length) list.slots[index].value = value
+    if (op === 'add' || op === 'insert' || op === 'move') {
+      list.slots.splice(index, 0, { value, writer: i })
+      if (op === 'move') {
+        const from = pointers[i][0]
+        pointers[i] = valueAtPointer(after, from).exists ? [] : [from]
+      }
+    }
+  }
+
+  for (const [parent, { slots, saved }] of lists) {
+    slots.forEach(({ writer, value }, index) => {
+      if (writer === undefined) return
+      const destination = parent + '/' + index
+      if (operations[writer].op !== 'move') {
+        pointers[writer] = [destination]
+        return
+      }
+      const from = variablesPointer(operations[writer].from)
+      const source = lists.get(parentOf(from))
+      const changed = !sameValue(valueAtPointer(before, from).value, valueAtPointer(after, from).value)
+      // Equal neighbours can mask a removal at the source index. Only a
+      // shifted source list and the value from this step can then prove it.
+      const shifted = !changed && source && source.slots.length === source.saved.length &&
+        !sameValue(source.initial, source.saved) && sameValue(value, saved[index])
+      pointers[writer] = index < saved.length && (changed || shifted) ? [from, destination] : []
+      // A rotation with equal ends may only change an interior slot.
+      if (shifted && source.saved === saved && sameValue(source.initial[index], saved[index])) {
+        const start = Number(from.slice(from.lastIndexOf('/') + 1))
+        const step = Math.sign(index - start)
+        const displaced = slots.findIndex(({ original }, at) =>
+          at > Math.min(start, index) && at < Math.max(start, index) && original === at + step &&
+          sameValue(source.initial[original], saved[at]) && !sameValue(source.initial[at], saved[at]))
+        if (displaced >= 0) pointers[writer].push(parent + '/' + displaced)
+      }
+    })
   }
   return pointers
 }
 
 /** Attribute final state changes to submitted operations and expose silent runtime rejection
  * and values outside the card's declared limits. */
-// `operations` are the background's, `ruleOperations` the rule tools' (written ahead of them, one segment). The gate's
+// The gate groups model and program operations separately. Audit them in the order sent to MVU. The gate's
 // segments say which of the background's operations failed; a failure outside them (the card's own scripts) fails the batch.
-function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged, { forceBypass = false } = {}) {
+function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged, { forceBypass, wireOperations }) {
   const allChanges = diffValues(before, after)
   const claimed = new Set()
   const additional = new Map()
@@ -410,9 +463,8 @@ function auditMvuSettlement(before, after, operations, gate, target, ruleOperati
     ? { failures: [], segments: [], side: { warnings: [] } }
     : gate.check({ source: 'settlement', before, after, operations, ruleOperations })
   const failures = [...checked.failures]
-  const submitted = [...ruleOperations, ...operations]
-  const targets = receiptPointers(before, after, submitted)
-  for (const [index, operation] of submitted.entries()) {
+  const targets = receiptPointers(before, after, wireOperations)
+  for (const [index, operation] of wireOperations.entries()) {
     const eventCommits = shenghaoEventCommits(before, after, operation, target)
     const pointers = [...targets[index], ...eventCommits]
     let matched = false
@@ -1634,12 +1686,12 @@ export function createMvuSettlementModule(options = {}) {
       // Card constraints must see the same setup/Helper facts as the model, including durable retries.
       storyText: [...frame.taskRules.helperContext, frame.foregroundOutput.storyText].filter(Boolean).join('\n\n'),
       command: formatMvuUpdateCommand({ operations: wireOperations }),
-      validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
+      validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass, wireOperations })
     })
     if (applied.deferred === true || applied.stale === true) return { applied, damper, forceBypass, protectedDerivePaths }
     const projected = applied.context?.messages?.[input.messageId]
     const after = clone(applied.variables || projected?.variables || {})
-    const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass })
+    const audit = applied.validation || auditMvuSettlement(input.currentVariables, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass, wireOperations })
     const rolledBack = applied.rejected === true
     const changes = rolledBack ? [] : (sourceMap ? annotateChangesWithSource(audit.changes, sourceMap) : audit.changes)
     const sideEffects = rolledBack ? [] : audit.sideEffects
