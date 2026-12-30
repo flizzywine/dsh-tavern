@@ -155,6 +155,15 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   const hiddenExplicit = { messages: [{ role: 'assistant', turn: 5, text: '秘密', hidden: true }, { role: 'user', text: 'u6' }, { role: 'assistant', text: 'a6' }] }
   assert.equal(committedStoryTurns(hiddenExplicit)[0].turn, 6)
   assert.equal(committedStoryTurns(hiddenExplicit, { includeHidden: true }).at(-1).turn, 6)
+  const emptyAbort = { messages: [reply(2), { role: 'assistant', turn: 3, text: '' }, { role: 'user', text: 'u4' }, reply(4)] }
+  const emptyAbortQueue = { used: [{ turn: 3, text: 'third' }, { turn: 4, text: 'fourth' }], afterTurn: 4, pending: ['next'] }
+  assert.deepEqual(inspectGuideQueue(emptyAbort, emptyAbortQueue).pending, ['fourth', 'next'])
+  const sparse = { used: [{ turn: 3, text: 'g3' }, { turn: 6, text: 'g6' }], afterTurn: 6, pending: ['g7'] }
+  assert.equal(guideTextForChatTurn({ messages: [reply(2)] }, sparse, 4), '')
+  assert.equal(guideTextForChatTurn({ messages: [reply(2)] }, sparse, 6), 'g6')
+  assert.equal(guideTextForChatTurn({ messages: [reply(2), { ...reply(3), incomplete: true }] }, { afterTurn: 3, pending: ['next'] }), '')
+  const staleInput = { messages: [{ role: 'user', text: 'u2' }, { role: 'assistant', turn: 2, incomplete: true, text: '半截' }, { role: 'user', text: '' }, { role: 'assistant', turn: 3, text: 'a3' }] }
+  assert.equal(committedStoryTurns(staleInput)[0].input, '')
 })
 
 async function fixture(t) {
