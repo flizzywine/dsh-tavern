@@ -1522,7 +1522,7 @@
 			// parent transform/filter containing block coordinate distortions.
 			React.useLayoutEffect(function () {
 				if (!open) { setPlacement(null); return; }
-				const schemeRoot = trigger.current?.closest("[data-dsh-card-stage-scheme]");
+				const schemeRoot = trigger.current?.closest('[data-slot="main.conversation"],[data-dsh-card-stage-scheme]');
 				function syncScheme() {
 					if (!portalRef.current) return;
 					const scheme = schemeRoot?.getAttribute("data-dsh-card-stage-scheme");
@@ -1530,8 +1530,7 @@
 					else portalRef.current.removeAttribute("data-dsh-card-stage-scheme");
 				}
 				syncScheme();
-				const observer = schemeRoot && typeof MutationObserver !== "undefined" ? new MutationObserver(syncScheme) : null;
-				if (observer) observer.observe(schemeRoot, { attributes: true, attributeFilter: ["data-dsh-card-stage-scheme"] });
+				schemeRoot?.addEventListener("dsh-tavern-stage-scheme-change", syncScheme);
 				function place() {
 					const rect = trigger.current && trigger.current.getBoundingClientRect();
 					if (!rect) return;
@@ -1554,7 +1553,11 @@
 				menuRef.current?.querySelector("button:not(:disabled)")?.focus({ preventScroll: true });
 				window.addEventListener("resize", place);
 				if (window.visualViewport) window.visualViewport.addEventListener("resize", place);
-				return function () { observer?.disconnect(); window.removeEventListener("resize", place); if (window.visualViewport) window.visualViewport.removeEventListener("resize", place); };
+				return function () {
+					schemeRoot?.removeEventListener("dsh-tavern-stage-scheme-change", syncScheme);
+					window.removeEventListener("resize", place);
+					window.visualViewport?.removeEventListener("resize", place);
+				};
 			}, [open]);
 			React.useEffect(function () {
 				if (!open) return;

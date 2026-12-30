@@ -1,5 +1,5 @@
 import { compileReading, splitReading, templates, INTERACTIVE_TEMPLATES } from '../../../lib/paper-theater/contract.js'
-import { animatePaper, watchArt } from './effects.js'
+import { animatePaper, watchArt, setPreviewMotion } from './effects.js'
 import { resolveSkin } from './props/surface.js'
 import { mountOriginal, useOriginal } from './props/original/index.js'
 import { mountLetter } from './props/letter.js'
@@ -393,9 +393,7 @@ export function renderPreviewDocument(container, initial) {
   function render() {
     if (disposed) return
     const { catalog, text = '', plain = false, streaming = false, readingMode = 'book', dark = false, reduced, loadPixi, loadScript, loadWidgetHtml } = state
-    if (typeof reduced === 'boolean') {
-      document.documentElement.dataset.dshMotion = reduced ? 'reduced' : ''
-    }
+    setPreviewMotion(reduced)
     page.dataset.mode = readingMode || 'book'
     page.dataset.dark = dark ? 'true' : 'false'
 

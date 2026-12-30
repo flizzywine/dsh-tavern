@@ -363,7 +363,10 @@ function CardStageHost(props) {
         root.setAttribute("data-dsh-card-stage-regions", stage.regions.join(" "));
         const vars = stage.theme && stage.theme.vars || {};
         for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
-        if (stage.theme && stage.theme.scheme) root.setAttribute("data-dsh-card-stage-scheme", stage.theme.scheme);
+        if (stage.theme?.scheme) {
+            root.setAttribute("data-dsh-card-stage-scheme", stage.theme.scheme);
+            root.dispatchEvent(new Event("dsh-tavern-stage-scheme-change"));
+        }
         // main.conversation is display:contents; the positioned box is its first element child.
         const box = Array.from(root.children).find(node => !node.classList.contains("dsh-card-stage")) || root;
         box.classList.add("dsh-card-stage-box");
@@ -376,6 +379,7 @@ function CardStageHost(props) {
             root.removeAttribute("data-dsh-card-stage");
             root.removeAttribute("data-dsh-card-stage-regions");
             root.removeAttribute("data-dsh-card-stage-scheme");
+            if (stage.theme?.scheme) root.dispatchEvent(new Event("dsh-tavern-stage-scheme-change"));
             for (const name of Object.keys(vars)) root.style.removeProperty(name);
         };
     }, [props.sessionId, revision]);

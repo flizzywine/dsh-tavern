@@ -44,6 +44,13 @@ test('Portal menu supports focus, keyboard navigation, outside click and stage s
   assert.ok(!document.getElementById('root').contains(menu), 'real body portal')
   assert.equal(document.activeElement.textContent, 'edit')
   assert.equal(menu.closest('[data-dsh-card-stage-scheme]')?.getAttribute('data-dsh-card-stage-scheme'), 'dark')
+  const stage = document.getElementById('root').parentNode
+  for (const scheme of [null, 'light']) {
+    if (scheme) stage.dataset.dshCardStageScheme = scheme
+    else stage.removeAttribute('data-dsh-card-stage-scheme')
+    stage.dispatchEvent(new window.Event('dsh-tavern-stage-scheme-change'))
+    assert.equal(menu.closest('[data-dsh-card-stage-scheme]')?.dataset.dshCardStageScheme ?? null, scheme)
+  }
   await key('ArrowUp'); assert.equal(document.activeElement.textContent, 'compact')
   await key('ArrowDown'); assert.equal(document.activeElement.textContent, 'edit')
   await key('ArrowDown'); assert.equal(document.activeElement.textContent, 'rollback')

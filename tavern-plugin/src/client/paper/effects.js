@@ -148,10 +148,42 @@ async function riveCanvas(canvas,item,signal,loadScript) {
   return ()=>animation.cleanup()
 }
 
+// Only visible illustrations need to follow the reader. They share the
+// existing app preference feed and one pair of browser listeners.
+const visibleArt = new Set()
+let stopWatching
+function refreshArt() {
+  for (const sync of visibleArt) sync()
+}
+
+export function setPreviewMotion(value) {
+  if (typeof value !== 'boolean' || (document.documentElement.dataset.dshMotion === 'reduced') === value) return
+  document.documentElement.dataset.dshMotion = value ? 'reduced' : ''
+  refreshArt()
+}
+
+function setArtVisible(sync, visible) {
+  if (visible) visibleArt.add(sync)
+  else visibleArt.delete(sync)
+  if (visibleArt.size && !stopWatching) {
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+    const off = window.__dshTavernMotion?.subscribe?.(refreshArt)
+    document.addEventListener('visibilitychange',refreshArt)
+    reduce.addEventListener('change',refreshArt)
+    stopWatching = () => {
+      off?.()
+      document.removeEventListener('visibilitychange',refreshArt)
+      reduce.removeEventListener('change',refreshArt)
+    }
+  } else if (!visibleArt.size && stopWatching) {
+    stopWatching()
+    stopWatching = null
+  }
+}
+
 export function watchArt({frame, image, item, effect, loadScript, loadPixi}) {
   if (!effect || effect==='still') return
-  const reduce=matchMedia('(prefers-reduced-motion: reduce)')
-  let visible=false, running
+  let disposed=false, running
   async function start(signal,canvas) {
     if(effect==='rive') return riveCanvas(canvas,item,signal,loadScript)
     if(effect==='mist') return mist(canvas)
@@ -166,7 +198,7 @@ export function watchArt({frame, image, item, effect, loadScript, loadPixi}) {
     }
   }
   function sync() {
-    if(!visible || document.hidden || reduced()){
+    if(!visibleArt.has(sync) || document.hidden || reduced()){
       running?.abort()
       running=null
       return
@@ -185,12 +217,16 @@ export function watchArt({frame, image, item, effect, loadScript, loadPixi}) {
       else if(dispose) signal.addEventListener('abort',dispose,{once:true})
     }).catch(()=>{canvas.remove()})
   }
-  const observer=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()})
+  const observer=new IntersectionObserver(entries=>{
+    if(disposed) return
+    setArtVisible(sync,entries[entries.length-1].isIntersecting)
+    sync()
+  })
   observer.observe(frame)
-  const motion=new MutationObserver(sync)
-  motion.observe(document.documentElement,{attributes:true,attributeFilter:['data-dsh-motion']})
-  document.addEventListener('visibilitychange',sync)
-  reduce.addEventListener('change',sync)
-  return ()=>{observer.disconnect();motion.disconnect();document.removeEventListener('visibilitychange',sync)
-    reduce.removeEventListener('change',sync);running?.abort()}
+  return ()=>{
+    disposed=true
+    observer.disconnect()
+    setArtVisible(sync,false)
+    running?.abort()
+  }
 }

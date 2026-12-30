@@ -331,6 +331,54 @@ test('通用道具按组件保存材质，模型行内选择可覆盖默认材�
 
 const browser = { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 45000 }
 
+test('可见插图共享动效偏好，最后一张离屏释放监听，销毁后的可见性回调不能重新启动', browser, async t => {
+  const { chromium } = await import('playwright')
+  const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => instance.close())
+  const page = await instance.newPage({ reducedMotion: 'no-preference' })
+  const bundle = await build({
+    entryPoints: ['tavern-plugin/src/client/paper/effects.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paperEffects', write: false
+  })
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  const steps = await page.evaluate(() => {
+    const listeners = new Set(), intersections = []
+    window.__dshTavernMotion = { subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) } }
+    window.IntersectionObserver = class {
+      constructor(onChange) { intersections.push(isIntersecting => onChange([{ isIntersecting }])) }
+      observe() {}
+      disconnect() {}
+    }
+    // Keep the renderer loading so this test also works without a GPU.
+    const pending = new Promise(() => {})
+    const stop = [0, 1].map(() => paperEffects.watchArt({
+      frame: document.body.appendChild(document.createElement('figure')), image: { height: 30, width: 60 },
+      effect: 'dust', loadPixi: () => pending
+    }))
+    const stats = []
+    const record = () => stats.push([listeners.size, document.querySelectorAll('canvas').length])
+    record()
+    intersections[0](true)
+    intersections[1](true)
+    record()
+    document.documentElement.dataset.dshMotion = 'reduced'
+    listeners.forEach(notify => notify())
+    record()
+    paperEffects.setPreviewMotion(false)
+    record()
+    intersections[1](false)
+    record()
+    stop[0]()
+    intersections[0](true)
+    record()
+    stop[1]()
+    return stats
+  })
+  assert.deepEqual(steps, [[0, 0], [1, 2], [1, 0], [1, 2], [1, 1], [0, 0]])
+})
+
 test('不同信件独立显示和恢复，短篇手记不会读到另一篇的内容', browser, async t => {
   const { chromium } = await import('playwright')
   const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
