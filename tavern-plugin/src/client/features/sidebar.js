@@ -226,6 +226,7 @@
 		}
 
 		function TavernSidebar(props) {
+			const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
             const askUpdateConfirm = useTavernConfirm();
             const askUpdateConfirmRef = React.useRef(askUpdateConfirm);
@@ -287,8 +288,10 @@
 			const workbenchHome = React.useRef(null);
 			const workbenchLaunching = React.useRef(false);
 			const activeWorkbenchRenderer = React.useRef(null);
+			const playPanel = React.useRef(null);
 			const workbenchPanel = React.useRef(null);
-			const workbenchOpener = React.useRef(null);
+			const pickerOpener = React.useRef(null);
+			const [workbenchVisit, setWorkbenchVisit] = React.useState(0);
 			const [moreWorkbenchTasksOpen, setMoreWorkbenchTasksOpen] = React.useState(false);
 			const [pluginWorkbenchTasks, setPluginWorkbenchTasks] = React.useState([]);
 			const [workbenchTasksLoaded, setWorkbenchTasksLoaded] = React.useState(false);
@@ -1100,7 +1103,12 @@
 			}, [picking, uiMode]);
 			function openPicker(opener) {
 				sidebarStartupHandled = true;
-				if (!workbenchPanel.current) workbenchOpener.current = opener ?? document.activeElement;
+				if (!picking) {
+					pickerOpener.current = opener ?? document.activeElement;
+					// Reopening during the exit animation starts a fresh plugin view.
+					// Going to a child page and back stays in the same visit.
+					if (desktop && uiMode === "card") setWorkbenchVisit(n => n + 1);
+				}
 				setMenuSession(null);
 				setCardEntry("");
 				setMoreWorkbenchTasksOpen(false);
@@ -2615,7 +2623,13 @@
 				h("div", { className: "dsh-tavern-picker-foot", style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "24px", flexWrap: "wrap" } }, h("input", { ref: chatImportFile, type: "file", accept: TAVERN_CARD_FILE_ACCEPT, multiple: true, style: { display: "none" }, onChange: function (event) { const files = Array.prototype.slice.call(event.target.files || []); event.target.value = ""; void previewChatImport(files); } }), h("div", { style: { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: "6px" } }, h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { chatImportFile.current.click(); } }, busy && importProgress ? importProgress : (globalThis.__dshTavernT?.("sidebar.dbcbf446") ?? "导入 SillyTavern 聊天记录")), h("small", null, (globalThis.__dshTavernT?.("sidebar.79178f58") ?? "（可多选，必须都和这张人物卡匹配）"))), h("button", { className: selectedOpening && selectedOpening.openingSetup ? "dsh-tavern-btn" : "dsh-tavern-question-primary", disabled: busy || openingPicker.preparing || (openingPicker.openings.length > 0 && !selectedOpening), onClick: function () { newConversation(openingPicker.card, null, selectedOpening ? selectedOpening.id : ""); } }, selectedOpening && selectedOpening.openingSetup ? (globalThis.__dshTavernT?.("sidebar.c7a3135a") ?? "跳过设定，直接开始") : (globalThis.__dshTavernT?.("sidebar.06f09c64") ?? "开始新游戏")))
 			) : null;
 			const playDrop = useTavernCardDrop(importPickedCards, !openingChoice && !importChoice);
-			const playPicker = tavernDialogPanel({ className: "dsh-tavern-card-picker" + (!openingChoice && !importChoice ? " is-gallery" : "") + (playDrop.dragging ? " is-dropping" : ""), "aria-label": openingPicker && !openingPicker.importOnly ? (globalThis.__dshTavernT?.("sidebar.ec2c6362") ?? "游戏准备") : (globalThis.__dshTavernT?.("sidebar.da1d0847") ?? "选择人物卡开始游玩"), ...playDrop.handlers }, pickerError, (openingChoice || importChoice) ? h(React.Fragment, null, importChoice, h("div", { style: { display: importChoice ? "none" : "contents" } }, openingChoice)) : h(React.Fragment, null,
+			const browsingCards = !openingChoice && !importChoice;
+			const playPicker = tavernDialogPanel({
+				className: "dsh-tavern-card-picker" + (browsingCards ? " is-gallery" : "") + (playDrop.dragging ? " is-dropping" : ""),
+				"aria-label": openingPicker && !openingPicker.importOnly ? (globalThis.__dshTavernT?.("sidebar.ec2c6362") ?? "游戏准备") : (globalThis.__dshTavernT?.("sidebar.da1d0847") ?? "选择人物卡开始游玩"),
+				...playDrop.handlers,
+				...(desktop ? { ref: playPanel, tabIndex: -1, onKeyDown: browsingCards ? pickerDialogKeys : undefined } : {})
+			}, pickerError, (openingChoice || importChoice) ? h(React.Fragment, null, importChoice, h("div", { style: { display: importChoice ? "none" : "contents" } }, openingChoice)) : h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-card-picker-head" },
 					h("div", { className: "dsh-tavern-card-picker-title-group" },
 						h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.5e3f8469") ?? "选择人物卡 · 开始游玩")),
@@ -2720,28 +2734,45 @@
 			const lastPlayPickerRef = React.useRef(null);
 			const lastCardPickerRef = React.useRef(null);
 			const taskRenderer = workbenchOpen ? tavernUiExtensions.workbenchTaskRenderer() : null;
-			React.useLayoutEffect(function () {
-				if (!workbenchOpen) return;
-				const panel = workbenchPanel.current;
-				const opener = workbenchOpener.current;
+			const activePicker = workbenchOpen ? workbenchPanel : desktop && playPickerVisible ? playPanel : null;
+			// React restores the old active element after layout cleanups. A panel
+			// animating out is still connected then. Restore focus after that commit.
+			React.useEffect(function () {
+				const panel = activePicker?.current;
+				if (!panel) return;
+				const opener = pickerOpener.current;
 				return function () {
 					const active = panel.ownerDocument.activeElement;
 					if (opener?.isConnected && (panel.contains(active) || active === panel.ownerDocument.body)) {
 						opener.focus({ preventScroll: true });
 					}
 				};
-			}, [workbenchOpen]);
+			}, [activePicker]);
+			React.useLayoutEffect(function () {
+				if (activePicker !== playPanel || !browsingCards) return;
+				const panel = playPanel.current;
+				(panel?.querySelector('.dsh-tavern-card-search input') || panel)?.focus({ preventScroll: true });
+			}, [activePicker, browsingCards]);
 			React.useLayoutEffect(function () {
 				if (workbenchOpen) focusWorkbenchDialog(workbenchPanel.current);
 			}, [workbenchOpen, cardEntry, taskRenderer]);
-			function workbenchDialogKeys(event) {
+			function pickerDialogKeys(event) {
 				const panel = event.currentTarget;
 				const dialogSelector = '[role="dialog"], [role="alertdialog"], dialog';
 				if (event.defaultPrevented || event.target.closest?.(dialogSelector) !== panel) return;
 				if (event.key === "Escape") {
+					if (event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229) return;
 					if (overlayEscape(event)) return;
 					event.preventDefault();
 					event.stopPropagation();
+					if (panel === playPanel.current) {
+						if (saveImportMenuOpen) {
+							setSaveImportMenuOpen(false);
+							saveImportMenu.current?.querySelector('button')?.focus();
+							return;
+						}
+						if (cardBatch.managing) { if (!busy) cardBatch.reset(); return; }
+					}
 					closePicker();
 					return;
 				}
@@ -2795,7 +2826,7 @@
 				}, (globalThis.__dshTavernT?.("sidebar.bacfb53f") ?? "更多任务"), h(Icon, { name: "chevron", size: 16 })),
 				h("div", { id: "dsh-tavern-more-workbench-tasks", hidden: !moreWorkbenchTasksOpen },
 					workbenchTasks.filter(entry => !entry.primary).map(renderWorkbenchTask))) : null;
-			const workbenchHomeContent = taskRenderer ? h("div", { hidden: Boolean(cardEntry) },
+			const workbenchHomeContent = taskRenderer ? h("div", { key: workbenchVisit, hidden: Boolean(cardEntry) },
 				h(tavernPluginBoundary(), { key: taskRenderer.registration, owner: taskRenderer.owner,
 					fallback: cardEntry ? null : h(WorkbenchTaskFallback, { panel: workbenchPanel }, defaultWorkbenchHome) },
 					h(WorkbenchTaskRenderer, {
@@ -2816,7 +2847,7 @@
 						closeDialog: closeWorkbenchDialog,
 					}))) : defaultWorkbenchHome;
 			const workbenchDrop = useTavernCardDrop(importPickedCards, cardEntry === "edit" || cardEntry === "mvu");
-			const cardPicker = tavernDialogPanel({ ref: workbenchPanel, tabIndex: -1, onKeyDown: workbenchDialogKeys, className: "dsh-tavern-card-picker" + ((cardEntry === "edit" || cardEntry === "mvu") ? " is-gallery" : "") + (workbenchDrop.dragging ? " is-dropping" : ""), "aria-label": (globalThis.__dshTavernT?.("sidebar.c0107e76") ?? "选择卡片工作台起始任务"), ...workbenchDrop.handlers }, pickerError,
+			const cardPicker = tavernDialogPanel({ ref: workbenchPanel, tabIndex: -1, onKeyDown: pickerDialogKeys, className: "dsh-tavern-card-picker" + ((cardEntry === "edit" || cardEntry === "mvu") ? " is-gallery" : "") + (workbenchDrop.dragging ? " is-dropping" : ""), "aria-label": (globalThis.__dshTavernT?.("sidebar.c0107e76") ?? "选择卡片工作台起始任务"), ...workbenchDrop.handlers }, pickerError,
 				h("div", { className: "dsh-tavern-card-picker-head" }, cardEntry ? dshCardButton({ variant: "ghost", size: "sm", icon: dshCardIcon("chevLeft", 14), onClick: function () { setCardEntry(""); } }, (globalThis.__dshTavernT?.("common.11d02415") ?? "返回")) : h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.d729281e") ?? "选择起始任务")), cardEntry === "writing-skill" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.3444fd23") ?? "选择参考素材（至少 1 份）")) : cardEntry === "extract" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.9cbb06ce") ?? "选择初始剧本（至少 1 份）")) : cardEntry === "mvu" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.cd205d52") ?? "选择要转换的人物卡")) : cardEntry === "resource-edit" ? h("span", { className: "dsh-tavern-card-picker-title" }, (globalThis.__dshTavernT?.("sidebar.e48ebee0") ?? "选择一个编辑目标")) : null, h("span", { className: "dsh-tavern-spacer" }), cardEntry === "edit" || cardEntry === "mvu" ? h(MobileCardImportButton, { inputRef: fileRef, disabled: busy, onImported: refreshImportedCards }) : null, initialImportButtons, dshCardIconButton({ icon: dshCardIcon("close", 16), label: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: closePicker })),
 				cardImportNotice,
 				h("input", { ref: initialImportRef, type: "file", style: { display: "none" }, onChange: function (e) { const f = e.target.files && e.target.files[0]; if (f) importInitialResource(f, initialImportKindRef.current); e.target.value = ""; } }),

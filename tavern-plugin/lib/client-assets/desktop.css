@@ -200,3 +200,16 @@
 }
 :root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-item:is(:hover, :focus-within) .dsh-tavern-card-grid-corner { visibility: visible; }
 :root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-band .dsh-tavern-card-grid-tag { border-radius: var(--dsh-ui-radius-sm); }
+
+/* Keep selection commands together at the default pane width. They can
+   still wrap when translated or when the user splits the pane. */
+:root[data-dsh-desktop-ui] .dsh-tavern-card-batch-dock { margin-inline: 0; }
+:root[data-dsh-desktop-ui] .dsh-tavern-card-batch {
+  gap: var(--dsh-ui-space-1);
+  padding: var(--dsh-ui-space-1);
+  border-color: var(--dsh-ui-border);
+  border-radius: var(--dsh-ui-radius-lg);
+  background: var(--dsh-ui-surface-raised);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-card-batch .dsh-card-ui-btn:not(.dsh-card-ui-icon-btn) { padding-inline: var(--dsh-ui-space-2); }
+:root[data-dsh-desktop-ui] .dsh-tavern-card-picker.is-gallery .dsh-tavern-card-picker-head { margin-bottom: var(--dsh-ui-space-3); }

@@ -439,7 +439,13 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
               type: 'search', role: 'searchbox', className: 'dsh-tavern-card-search-input dsh-ui-panel-search',
               icon: nativeInput ? dshCardIcon('search', 15) : undefined,
               'aria-label': searchLabel, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),
-              value: query, onChange: event => setQuery(event.target.value)
+              value: query, onChange: event => setQuery(event.target.value),
+              onKeyDown: desktop && query ? event => {
+                if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setQuery('');
+              } : undefined
             }),
             query ? dshCardIconButton({
               icon: dshCardIcon('close', 13), className: 'dsh-tavern-card-search-clear',

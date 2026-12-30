@@ -362,6 +362,7 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
   await app.open()
   await app.button('theme 0').waitFor()
   const release = app.holdStart()
+  const started = app.page.waitForRequest('**/startChat')
   await app.page.evaluate(() => {
     const { startTask, closeDialog } = window.latest
     void startTask('create')
@@ -370,7 +371,8 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
   })
   try {
     await app.page.locator('[data-busy=true]').waitFor()
-    assert.deepEqual(app.starts.map(start => start.cardTask), ['create'])
+    // Busy becomes visible before the route handler necessarily sees startChat.
+    assert.equal((await started).postDataJSON().cardTask, 'create')
     await app.start('fixture/launch')
     await app.page.evaluate(() => window.latest.closeDialog())
     await app.button('关闭').focus()
@@ -378,6 +380,7 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
     assert.equal(await app.dialog.isVisible(), true)
   } finally { release() }
   await app.dialog.waitFor({ state: 'detached' })
+  assert.deepEqual(app.starts.map(start => start.cardTask), ['create'])
   assert.match(await app.draft(app.starts[0].sessionId), /^\/create-card\b/)
   await app.open()
   await app.button('theme 0').waitFor()

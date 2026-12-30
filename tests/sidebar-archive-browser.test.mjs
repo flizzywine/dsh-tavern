@@ -159,6 +159,33 @@ async function chooseManagerAction(page, row, action) {
   await page.getByRole('menu', { name: /^对话操作：/ }).getByRole('menuitem', { name: action, exact: true }).click()
 }
 
+test('桌面新开游玩优先聚焦搜索，Esc 先退出输入或菜单，再关闭选卡并还原焦点', async t => {
+  const { page, errors } = await mountSidebar(t, {
+    archived: [], current: 'active',
+    initialHistory: [{ sessionId: 'active', chatId: 'chat-active', mode: 'story', cardName: '测试卡', title: '存档' }],
+  })
+  const open = page.locator('.dsh-tavern-side-new')
+  const dialog = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+  const search = dialog.getByRole('searchbox')
+  await open.click()
+  await search.waitFor()
+  assert.ok(await search.evaluate(input => document.activeElement === input))
+  await search.fill('莉莉')
+  await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true })
+  assert.equal(await search.inputValue(), '莉莉')
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  const menu = dialog.getByRole('button', { name: '导入存档', exact: true })
+  await menu.click()
+  await page.keyboard.press('Escape')
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false')
+  assert.ok(await menu.evaluate(el => document.activeElement === el))
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.ok(await open.evaluate(el => document.activeElement === el))
+  assert.deepEqual(errors, [])
+})
+
 test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', async t => {
   const { page, errors, deleteCalls, releaseDeletion } = await mountSidebar(t, {
     archived: ['archived'],
