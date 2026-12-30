@@ -2273,15 +2273,15 @@
 		function TavernCardGridCover(props) {
 			const h = React.createElement;
 			const card = props.card;
-			const cachedRatio = tavernCardAspectCache.get(card.imageUrl);
+			const cachedRatio = props.onAspect && tavernCardAspectCache.get(card.imageUrl);
 			if (card.imageUrl && !props.failed) {
 				return h("span", { className: "dsh-tavern-card-media" + (cachedRatio ? " has-aspect" : ""), style: cachedRatio ? { aspectRatio: String(cachedRatio) } : undefined },
 					h("img", {
 						className: "dsh-tavern-card-grid-cover", src: card.imageUrl, alt: "", loading: "lazy", decoding: "async",
-						onLoad: function (event) {
+						onLoad: !props.onAspect ? undefined : function (event) {
 							const img = event.currentTarget;
 							if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
-								if (tavernCardAspectCache.set(card.imageUrl, img.naturalWidth / img.naturalHeight) && props.onAspect) {
+								if (tavernCardAspectCache.set(card.imageUrl, img.naturalWidth / img.naturalHeight)) {
 									props.onAspect();
 								}
 							}
@@ -2294,8 +2294,8 @@
 				h("span", { className: "dsh-tavern-card-grid-cover placeholder" },
 					h("span", { className: "dsh-tavern-card-placeholder-glyph" }, initial)));
 		}
-		// One gallery card: full cover on top, clean DSH-native metadata overlay at bottom.
-		// Hover reveals quiet native corner actions (star, @ mention, ⋯ menu); right-click / long-press opens the menu.
+		// Compact views overlay the caption. Desktop keeps the menu next to the
+		// title, leaving hover/focus for shortcuts. Right-click still opens the menu.
 		function TavernCardGridItem(props) {
 			const h = React.createElement, input = props.input, card = props.card;
 			const [imageFailed, setImageFailed] = React.useState(false);
@@ -2308,7 +2308,15 @@
 			const tags = card.shownTags && card.shownTags.length ? card.shownTags : null;
 			const star = card.starred && !input.selecting;
 			const canStar = typeof input.toggleStar === "function" && !input.selecting;
-			const cornerCount = (canStar ? 1 : 0) + (mention ? 1 : 0) + (menu && content ? 1 : 0);
+			const more = menu && content ? dshCardIconButton({
+				icon: dshCardIcon("more", 15),
+				className: props.uniform ? "dsh-tavern-card-grid-more" : "dsh-tavern-card-grid-more dsh-tavern-card-corner-btn",
+				label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: card.name }) : (card.name + " 操作")),
+				title: (globalThis.__dshTavernT?.("common.f3ea6d34") ?? "操作"),
+				"aria-haspopup": "menu",
+				onClick: function (event) { event.stopPropagation(); menu.show(event.currentTarget); }
+			}) : null;
+			const cornerCount = (canStar ? 1 : 0) + (mention ? 1 : 0) + (!props.uniform && more ? 1 : 0);
 			const hasCorner = cornerCount > 0;
 			const placeholder = !card.imageUrl || imageFailed;
 			const staggerStyle = props.staggerIndex !== undefined && props.staggerIndex !== null
@@ -2328,7 +2336,7 @@
 					onClick: function (event) { input.open(card.path, event); }
 				}, menu && menu.trigger),
 					h(TavernCardGridCover, { key: card.imageUrl, card: card, failed: imageFailed, onFailed: function () { setImageFailed(true); }, onAspect: props.onAspect }),
-					h("span", { className: "dsh-tavern-card-overlay" },
+					h("span", { className: props.uniform ? "dsh-ui-card-caption" + (more ? " has-more" : "") : "dsh-tavern-card-overlay" },
 						h("span", { className: "dsh-tavern-card-grid-name" }, card.name),
 						script ? h("span", { className: "dsh-tavern-card-script-tag" }, dshCardIcon("script", 11), h("span", null, script)) : null)),
 				// The band over the cover's top-left edge: the star, then the tags in one line (the rest folded into +N).
@@ -2345,15 +2353,8 @@
 						onClick: function (event) { event.stopPropagation(); input.toggleStar(card.path); }
 					}) : null,
 					mention,
-					menu && content ? dshCardIconButton({
-						icon: dshCardIcon("more", 15),
-						className: "dsh-tavern-card-grid-more dsh-tavern-card-corner-btn",
-						label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: card.name }) : (card.name + " 操作")),
-						title: (globalThis.__dshTavernT?.("common.f3ea6d34") ?? "操作"),
-						"aria-haspopup": "menu",
-						onClick: function (event) { event.stopPropagation(); menu.show(event.currentTarget); }
-					}) : null) : null,
-				menu && menu.layer);
+					props.uniform ? null : more) : null,
+				menu && menu.layer, props.uniform ? more : null);
 		}
 		function TavernCardGrid(props) {
 			const h = React.createElement;
@@ -2381,20 +2382,31 @@
 					rafRef.current = null;
 				};
 			}, []);
-			if (!input.cards.length) return h(EmptyState, { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" });
 			const buckets = distributeMasonryColumns(input.cards, columns);
 			const staggerIndexByPath = staggerActive ? new Map(input.cards.slice(0, 8).map(function (card, idx) { return [card.path, idx]; })) : null;
-			return h("div", { className: "dsh-tavern-card-grid-container" },
-				h("div", { className: "dsh-tavern-card-grid dsh-tavern-card-masonry" + (columns >= 5 ? " dense" : ""), style: { "--dsh-tavern-card-grid-cols": String(columns) } },
-					buckets.map(function (bucket, colIndex) {
-						return h("div", { key: colIndex, className: "dsh-tavern-card-masonry-col" },
-							bucket.map(function (card) {
-								const staggerIndex = staggerIndexByPath && staggerIndexByPath.has(card.path) ? staggerIndexByPath.get(card.path) : undefined;
-								return h(TavernCardGridItem, { key: card.path, card: card, input: input, staggerIndex: staggerIndex, onAspect: scheduleRelayout });
-							}));
-					})));
+			return renderCardGrid(input, "dsh-tavern-card-masonry" + (columns >= 5 ? " dense" : ""),
+				buckets.map(function (bucket, colIndex) {
+					return h("div", { key: colIndex, className: "dsh-tavern-card-masonry-col" },
+						bucket.map(function (card) {
+							const staggerIndex = staggerIndexByPath && staggerIndexByPath.get(card.path);
+							return h(TavernCardGridItem, { key: card.path, card: card, input: input, staggerIndex: staggerIndex, onAspect: scheduleRelayout });
+						}));
+				}));
 		}
-		// One shared masonry gallery for the library and every character picker. Legacy
+		// Fixed covers keep DOM, keyboard and visual order identical. In particular,
+		// decoding a thumbnail cannot move a focused card into another column.
+		function TavernDesktopCardGrid({ input }) {
+			return renderCardGrid(input, "dsh-ui-card-grid", input.cards.map(function (card) {
+				return React.createElement(TavernCardGridItem, { key: card.path, card: card, input: input, uniform: true });
+			}));
+		}
+		function renderCardGrid(input, layout, children) {
+			const h = React.createElement;
+			if (!input.cards.length) return h(EmptyState, { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" });
+			return h("div", { className: "dsh-tavern-card-grid-container" },
+				h("div", { className: "dsh-tavern-card-grid " + layout, style: { "--dsh-tavern-card-grid-cols": String(input.columns) } }, children));
+		}
+		// One shared gallery for the library and every character picker. Legacy
 		// registerCardListView registrations remain accepted, but cannot replace it.
 		function TavernCardList(props) {
 			const byPath = new Map(props.cards.map(function (card) { return [card.path, card]; }));
@@ -2422,5 +2434,6 @@
 				menu: function (path) { const card = byPath.get(path); return card && props.menu && !batch.managing ? props.menu(card) : null; },
 				mention: function (path) { const card = byPath.get(path); return card && props.mention && !batch.managing ? props.mention(card) : null; }
 			};
-			return React.createElement(TavernCardGrid, { key: props.place, input: input });
+			const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
+			return React.createElement(desktop ? TavernDesktopCardGrid : TavernCardGrid, { key: props.place, input: input });
 		}

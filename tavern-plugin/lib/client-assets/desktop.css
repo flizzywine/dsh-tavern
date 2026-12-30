@@ -136,5 +136,67 @@
   outline-offset: -1px;
 }
 :root[data-dsh-desktop-ui] .dsh-tavern-card-library > .dsh-tavern-resource-body { padding: 0 var(--dsh-ui-panel-gutter) var(--dsh-ui-space-6); }
-:root[data-dsh-desktop-ui] .dsh-tavern-card-library .dsh-tavern-card-masonry { padding: 0; gap: 10px; }
 :root[data-dsh-desktop-ui] .dsh-tavern-card-columns > svg { color: var(--dsh-ui-text-secondary); }
+
+/* One ordered gallery for the library and pickers. Reserve two lines below
+   every cover, including failed thumbnails. No per-card blur or aspect cache. */
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid {
+  --dsh-ui-caption-height: 50px;
+  display: grid;
+  grid-template-columns: repeat(var(--dsh-tavern-card-grid-cols), minmax(0, 1fr));
+  gap: 10px;
+  max-width: calc(var(--dsh-tavern-card-grid-cols) * 330px - 10px);
+  margin-inline: auto;
+  padding-block: var(--dsh-ui-space-1) var(--dsh-ui-space-3);
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-open {
+  background: var(--dsh-ui-panel-fill);
+  box-shadow: none;
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-open:is(:hover:enabled, :focus-visible),
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .selected .dsh-tavern-card-grid-open {
+  border-color: var(--dsh-ui-accent);
+  box-shadow: none;
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .selected .dsh-tavern-card-grid-open { outline: var(--dsh-ui-focus-ring); }
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-media { aspect-ratio: 3 / 4; }
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-cover {
+  height: 100%;
+  padding: 0;
+  object-position: center 25%;
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-caption {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--dsh-ui-caption-height);
+  padding-inline: var(--dsh-ui-space-2);
+  color: var(--dsh-ui-text);
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-caption.has-more { padding-inline-end: 34px; }
+:root[data-dsh-desktop-ui] .dsh-ui-card-caption .dsh-tavern-card-grid-name { text-shadow: none; line-height: 18px; }
+:root[data-dsh-desktop-ui] .dsh-ui-card-caption .dsh-tavern-card-grid-name:not(:last-child) { -webkit-line-clamp: 1; }
+:root[data-dsh-desktop-ui] .dsh-ui-card-caption .dsh-tavern-card-script-tag {
+  padding: 0;
+  font-size: var(--dsh-ui-fs-xs);
+  color: var(--dsh-ui-text-secondary);
+  background: none;
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-more {
+  position: absolute;
+  inset-inline-end: 3px;
+  bottom: calc((var(--dsh-ui-caption-height) - 28px) / 2 + 1px);
+  width: 28px;
+  height: 28px;
+  color: var(--dsh-ui-text-secondary);
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-corner {
+  top: auto;
+  bottom: calc(var(--dsh-ui-caption-height) + var(--dsh-ui-space-2));
+  background: var(--dsh-ui-surface-raised);
+  visibility: hidden;
+}
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-item:is(:hover, :focus-within) .dsh-tavern-card-grid-corner { visibility: visible; }
+:root[data-dsh-desktop-ui] .dsh-ui-card-grid .dsh-tavern-card-grid-band .dsh-tavern-card-grid-tag { border-radius: var(--dsh-ui-radius-sm); }

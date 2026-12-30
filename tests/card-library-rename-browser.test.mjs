@@ -40,10 +40,16 @@ test('桌面人物卡库按侧栏可用宽度排列，空搜索和跨断点不�
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } })
   page.setDefaultTimeout(5000)
-  const cards = ['Alice', 'Bob', 'Caroline', 'David'].map(name => ({ path: 'cards/' + name + '.json', name, tags: [] }))
-  await page.route('http://tavern.test/**', route => {
+  const cards = ['Alice', 'Bob', 'Caroline'.repeat(10), 'David'].map((name, i) => ({ path: 'cards/' + name + '.json', name, tags: [], hasImage: i < 2 }))
+  const { promise: thumbnail, resolve: decode } = Promise.withResolvers()
+  await page.route('http://tavern.test/**', async route => {
     const method = new URL(route.request().url()).pathname.split('/').at(-1)
     if (!method) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body class="dsh-tavern-shell-active"><main data-sidebar-right-panel style="width:431px;height:800px"></main>' })
+    if (method === 'card-image') {
+      if (route.request().url().includes('Bob')) return route.fulfill({ status: 404 })
+      await thumbnail
+      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="100"></svg>' })
+    }
     return route.fulfill({ json: { ok: true, ...({ listCards: { cards }, getCardOrganization: { tags: [] } }[method]) } })
   })
   await openCardDetail(page)
@@ -53,6 +59,22 @@ test('桌面人物卡库按侧栏可用宽度排列，空搜索和跨断点不�
   const grid = page.locator('.dsh-tavern-card-grid')
   const columns = n => page.waitForFunction(n => document.querySelector('.dsh-tavern-card-grid')?.style.getPropertyValue('--dsh-tavern-card-grid-cols') === String(n), n)
   await columns(3)
+  const tiles = grid.locator('.dsh-tavern-card-grid-open')
+  const geometry = () => tiles.evaluateAll(nodes => nodes.map(el => {
+    const { x, y, height } = el.getBoundingClientRect()
+    const cover = el.querySelector('.dsh-tavern-card-media')
+    return { x, y, height, ratio: cover.offsetWidth / cover.offsetHeight }
+  }))
+  await tiles.nth(1).locator('.is-placeholder').waitFor()
+  const before = await geometry()
+  assert.equal(before.length, 4)
+  assert.ok(before[0].x < before[1].x && before[1].x < before[2].x && before[3].y > before[2].y)
+  assert.ok(before.every(box => Math.abs(box.ratio - 0.75) < 0.01 && Math.abs(box.height - before[0].height) < 0.05))
+  await tiles.nth(2).focus()
+  decode()
+  await tiles.first().locator('img').evaluate(img => img.decode())
+  assert.deepEqual(await geometry(), before, '图片下载完成不重排')
+  assert.ok(await tiles.nth(2).evaluate(el => document.activeElement === el))
   await page.getByRole('button', { name: '每行少一张' }).click()
   await columns(2)
   await page.getByRole('button', { name: '每行多一张' }).click()
