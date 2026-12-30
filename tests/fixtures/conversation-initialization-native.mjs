@@ -177,7 +177,12 @@ export async function createInitializationNative(bootPath, { preset, contextWind
   }
   ctx.llm.registerAdapter([selection.provider], new FixtureModel())
   async function createAgent(seed) {
-    const handle = await ctx.agents.create({ sessionId, seed, agentOptions: selection })
+    // On 0.4, agents.create only accepts an empty session. Seed the fixture's
+    // saved events through the same data API as a real history import.
+    const sessionData = ctx.get('sessionData')
+    const handle = seed && typeof sessionData?.create === 'function' && typeof ctx.agents.createFromData === 'function'
+      ? await ctx.agents.createFromData(await sessionData.create(sessionId, undefined, { seed }), { agentOptions: selection })
+      : await ctx.agents.create({ sessionId, seed, agentOptions: selection })
     handles.add(handle)
     target = { agent: handle.agent, session: handle.agent.session }
     return handle
