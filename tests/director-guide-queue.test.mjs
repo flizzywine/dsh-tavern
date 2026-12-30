@@ -164,6 +164,27 @@ test('尾部回退叠加未提交跳号重放时不吞掉待用 Guide，退回�
   assert.equal(guideTextForChatTurn({ messages: [reply(2), { ...reply(3), incomplete: true }] }, { afterTurn: 3, pending: ['next'] }), '')
   const staleInput = { messages: [{ role: 'user', text: 'u2' }, { role: 'assistant', turn: 2, incomplete: true, text: '半截' }, { role: 'user', text: '' }, { role: 'assistant', turn: 3, text: 'a3' }] }
   assert.equal(committedStoryTurns(staleInput)[0].input, '')
+  const greetingRetry = { messages: [{ role: 'assistant', turn: 1, text: '开场白', greeting: true }, reply(2)] }
+  const greetingRetryQueue = { used: [{ turn: 1, text: 'first-turn-guide' }], afterTurn: 1, pending: ['later'] }
+  assert.deepEqual(inspectGuideQueue(greetingRetry, greetingRetryQueue).used, [{ turn: 2, text: 'first-turn-guide' }])
+  assert.deepEqual(inspectGuideQueue(greetingRetry, greetingRetryQueue).pending, ['later'])
+  const discardedReopen = { messages: [reply(2), { role: 'user', turn: 3, text: 'u3' }, { ...reply(3), regenerationDiscarded: true }, reply(4)] }
+  const discardedReopenQueue = { used: [{ turn: 3, text: 'third' }, { turn: 4, text: 'fourth' }], afterTurn: 4, pending: ['next'] }
+  assert.deepEqual(inspectGuideQueue(discardedReopen, discardedReopenQueue).used, [{ turn: 4, text: 'third' }])
+  assert.deepEqual(inspectGuideQueue(discardedReopen, discardedReopenQueue).pending, ['fourth', 'next'])
+  const explicitFirst = { messages: [{ role: 'user', text: 'u1' }, { role: 'assistant', turn: 1, text: 'a1' }] }
+  assert.equal(committedStoryTurns(explicitFirst)[0].input, 'u1')
+  const explicitJump = { messages: [reply(1), { role: 'user', text: 'u5' }, { role: 'assistant', turn: 5, text: 'a5' }] }
+  assert.equal(committedStoryTurns(explicitJump)[1].input, 'u5')
+  assert.equal(guideTextForChatTurn({ messages: [{ role: 'user', text: 'u1' }] }, { afterTurn: 0, pending: ['g1', 'g2'] }, 1), 'g1')
+  const discardedNoTurn = { messages: [{ role: 'user', text: 'u2' }, { role: 'assistant', turn: 2, regenerationDiscarded: true, text: '废稿' }, { role: 'user', text: '' }, { role: 'assistant', text: 'a3' }] }
+  assert.equal(committedStoryTurns(discardedNoTurn)[0].turn, 3)
+  assert.equal(committedStoryTurns(discardedNoTurn)[0].input, '')
+  const gapQueue = { afterTurn: 1, used: [{ turn: 5, text: 'fifth' }], pending: ['second', 'third', 'fourth'] }
+  const gapChat = { messages: [reply(2), reply(3)] }
+  assert.equal(guideTextForChatTurn(gapChat, gapQueue, 4), 'fourth')
+  assert.equal(guideTextForChatTurn(gapChat, gapQueue), 'fourth')
+  assert.equal(inspectGuideQueue({ messages: [reply(2), reply(3), reply(4)] }, gapQueue).pending.join(','), 'fifth')
 })
 
 async function fixture(t) {
