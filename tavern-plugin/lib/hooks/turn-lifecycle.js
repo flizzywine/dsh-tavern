@@ -1,4 +1,4 @@
-import { preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
+import { createPlayerInboxWriter, preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
 import { isPlayMode } from '../domain/play-request-policy.js'
 import { appendPaperTheater } from '../domain/paper-theater.js'
 import { createHostToolPolicy } from '../host/tools.js'
@@ -144,6 +144,13 @@ function appendWithdrawnCommittedSections(assembly, session) {
   return changed ? { ...assembly, sections } : assembly
 }
 
+// A new game or fork can bind a story after agent/created. Install the guard
+// synchronously, before publishing the binding back to the sender.
+export function bindPlayerInbox(chat, agents, isBackgroundSession) {
+  if (!isPlayMode(chat.mode || 'story') || isBackgroundSession(chat.sessionId)) return
+  preservePlayerInboxOnDispose(agents.get(chat.sessionId))
+}
+
 export function registerTurnLifecycleHooks({
   autoChoices,
   pluginBodyGeneration,
@@ -198,10 +205,25 @@ export function registerTurnLifecycleHooks({
     }
   }
 
+  // An agent can predate its chat binding. Remember positive matches by live
+  // session only, so a queued input need not wait for a save read before flush.
+  const playerSessions = new WeakSet()
+  async function isPlayerSession(session, agent) {
+    if (!session?.id || !chatHeaderForSession || backgroundAgentRunner.owns(session.id)) return false
+    if (playerSessions.has(session)) return true
+    const chat = await chatHeaderForSession(session.id, ['mode'])
+    if (!chat || !isPlayMode(chat.mode || 'story')) return false
+    // A restored link can first be discovered by an inbox event while the
+    // first system prompt is still assembling. Protect that exact live Agent.
+    const live = agent ?? ctx.get?.('agents')?.get(session.id)
+    if (live?.session === session) preservePlayerInboxOnDispose(live)
+    playerSessions.add(session)
+    return true
+  }
+  const inboxChanged = createPlayerInboxWriter({ sessionStore, isPlayerSession })
   if (chatHeaderForSession) ctx.on('agent/created', async ({ agent }) => {
-    if (!agent?.session?.id || !agent.inbox?.hasPending || backgroundAgentRunner.owns(agent.session.id)) return
-    const chat = await chatHeaderForSession(agent.session.id, ['mode'])
-    if (chat && isPlayMode(chat.mode || 'story')) preservePlayerInboxOnDispose(agent)
+    // Newly created agents start with an empty inbox but may queue input later.
+    if (agent?.inbox) await isPlayerSession(agent.session, agent)
   })
 
   ctx.on('agent/turn-stopping', async function (payload) {
@@ -312,6 +334,7 @@ export function registerTurnLifecycleHooks({
 
   ctx.on('session/event', function (session, event) {
     if (isReservingStoryTurns(session)) return
+    if (event?.type === 'agent/inbox/spliced') return inboxChanged(session, event.data)
     // A new foreground request drops the previous reply's waiting automatic candidates.
     // A Tavern edit (精修 write-back, body edit) opens a turn of its own: not 玩家发送.
     const edit = isSurfaceEditTurn(session, event?.data?.turn)

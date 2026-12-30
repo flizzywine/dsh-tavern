@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
 import { createConversationIndexStore } from '../tavern-plugin/lib/domain/conversation-index.js'
+import { bindPlayerInbox } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 
 function memoryStore(seed = {}) {
   let links = structuredClone(seed.links || {})
@@ -36,6 +37,31 @@ function memoryStore(seed = {}) {
     counts() { return { linkUpdates } }
   }
 }
+
+test('发布、换绑完成即保护已有游玩 Agent 的队列，无需等首次输入或提示词组装', async () => {
+  const store = memoryStore()
+  const agents = new Map(['first', 'next', 'card', 'worker'].map(id => [
+    id, { inbox: { hasPending: false }, cancel: (_, options) => options },
+  ]))
+  const registry = createTavernConversationRegistry({
+    store: store.adapter,
+    onSessionBound: chat => bindPlayerInbox(chat, agents, id => id === 'worker'),
+  })
+  const dispose = id => agents.get(id).cancel({ kind: 'disposed' }, { keepInbox: false }).keepInbox
+  const game = { id: 'game', sessionId: 'first', mode: 'story', messages: [] }
+  await registry.publish(game)
+  assert.equal(dispose('first'), true)
+  assert.equal(agents.get('first').cancel({ kind: 'user' }), undefined)
+  assert.equal(dispose('next'), false)
+  const next = { ...game, sessionId: 'next', mode: 'script' }
+  await store.adapter.writeChat(next)
+  await registry.rebindSession(next, 'first', 'next')
+  assert.equal(dispose('next'), true)
+  await registry.publish({ ...game, id: 'card', sessionId: 'card', mode: 'card' })
+  await registry.publish({ ...game, id: 'worker', sessionId: 'worker' })
+  assert.equal(dispose('card'), false)
+  assert.equal(dispose('worker'), false)
+})
 
 test('canonical recovery requires a live Chat and a proven retired link when the Chat is already linked', async () => {
   const rotated = { id: 'game', sessionId: 'next', retiredForegroundOwner: 'game', retiredForegroundSessionIds: ['retired'], messages: [] }

@@ -39,7 +39,7 @@ import { createPluginDataStore } from './domain/plugin-data-store.js'
 import { createPluginAssets } from './domain/plugin-assets.js'
 import { createPluginPackAssets } from './domain/plugin-pack-assets.js'
 import { registerModelStreamHooks } from './hooks/model-stream.js'
-import { registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
+import { bindPlayerInbox, registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
 import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
 import { isSurfaceEditTurn } from './domain/session-events.js'
@@ -1066,6 +1066,7 @@ export async function apply(ctx, config) {
   }
   conversationRegistry = createTavernConversationRegistry({
     trace: requestPerformance,
+    onSessionBound: chat => bindPlayerInbox(chat, agentRegistry, isBackgroundSession),
     // History lists each game under its card's current name (the cached catalogue summary).
     cardName: async cardPath => (await cardSummaries.read(cardPath)).name,
     isDeleted: chatId => deletedChatIds.has(chatId),
