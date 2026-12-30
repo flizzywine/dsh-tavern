@@ -17,7 +17,7 @@ const AUTO_TRACK = [
   [0.48, 0.72]
 ]
 
-function parsePins(raw, presetPins = []) {
+export function parsePins(raw, presetPins = [], width = W, height = H) {
   const text = String(raw || '').trim()
   if (!text) return []
   const chunks = text.split(/[；;]+/).map(s => s.trim()).filter(Boolean)
@@ -33,7 +33,7 @@ function parsePins(raw, presetPins = []) {
     const auto = AUTO_TRACK[idx % AUTO_TRACK.length]
     const x = hit ? clamp(hit.x, 0.08, 0.92) : auto[0]
     const y = hit ? clamp(hit.y, 0.12, 0.88) : auto[1]
-    return { name: it.name, note: it.note, x: x * W, y: y * H }
+    return { name: it.name, note: it.note, x: x * width, y: y * height }
   })
 }
 

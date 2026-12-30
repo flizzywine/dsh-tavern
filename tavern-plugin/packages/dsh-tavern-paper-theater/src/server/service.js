@@ -10,7 +10,7 @@ import {
   FIXED_IMAGE_TEMPLATES,
   EFFECT_TEMPLATES,
   INTERACTIVE_TEMPLATES,
-  SKIN_PRESETS,
+  skinOptions,
   EMBLEM_PRESETS,
   fieldBounds,
   compileReading,
@@ -59,7 +59,7 @@ const DEFAULT_SELECTED = [
 ]
 
 const HARBOR_DESC = '海岸版画、灯塔夜景、火漆信封、明信片、船票、密电、航海图、手记、章首与旁注。'
-const BASIC_DESC = '适合大多数故事的便签、老照片、引文和章节分隔线。'
+const BASIC_DESC = '便签、照片、档案袋、报纸、卷轴、怀表、塔罗牌、小票、手机聊天、体征监护仪和排版组件。'
 
 function guessMime(file) {
   const ext = String(file || '').split('.').pop().toLowerCase()
@@ -252,8 +252,8 @@ export function createStandalonePaperTheater({
         aliases
       }
       if (INTERACTIVE_TEMPLATES.includes(source.template)) {
-        if (x.skin && Object.hasOwn(SKIN_PRESETS, x.skin)) item.skin = x.skin
-        else if (before?.skin && Object.hasOwn(SKIN_PRESETS, before.skin)) item.skin = before.skin
+        if (x.skin && Object.hasOwn(skinOptions(source.template), x.skin)) item.skin = x.skin
+        else if (before?.skin && Object.hasOwn(skinOptions(source.template), before.skin)) item.skin = before.skin
         if (x.emblem && Object.hasOwn(EMBLEM_PRESETS, x.emblem)) item.emblem = x.emblem
         else if (before?.emblem && Object.hasOwn(EMBLEM_PRESETS, before.emblem)) item.emblem = before.emblem
         const labels = sanitizeLabels(x.labels ?? before?.labels)
@@ -318,8 +318,8 @@ export function createStandalonePaperTheater({
         const labels = sanitizeLabels(x.labels ?? before?.labels)
         if (labels) edit.labels = labels
       } else if (INTERACTIVE_TEMPLATES.includes(source.template)) {
-        if (x.skin && Object.hasOwn(SKIN_PRESETS, x.skin)) edit.skin = x.skin
-        else if (before?.skin && Object.hasOwn(SKIN_PRESETS, before.skin)) edit.skin = before.skin
+        if (x.skin && Object.hasOwn(skinOptions(source.template), x.skin)) edit.skin = x.skin
+        else if (before?.skin && Object.hasOwn(skinOptions(source.template), before.skin)) edit.skin = before.skin
         if (x.emblem && Object.hasOwn(EMBLEM_PRESETS, x.emblem)) edit.emblem = x.emblem
         else if (before?.emblem && Object.hasOwn(EMBLEM_PRESETS, before.emblem)) edit.emblem = before.emblem
         const labels = sanitizeLabels(x.labels ?? before?.labels)
@@ -698,7 +698,7 @@ export function createStandalonePaperTheater({
       }
 
       if (INTERACTIVE_TEMPLATES.includes(item.template)) {
-        if (item.skin && Object.hasOwn(SKIN_PRESETS, item.skin)) out.skin = item.skin
+        if (item.skin && Object.hasOwn(skinOptions(item.template), item.skin)) out.skin = item.skin
         if (item.emblem && Object.hasOwn(EMBLEM_PRESETS, item.emblem)) out.emblem = item.emblem
         const labels = sanitizeLabels(item.labels)
         if (labels) out.labels = labels

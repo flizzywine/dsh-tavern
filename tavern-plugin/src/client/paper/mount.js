@@ -1,6 +1,7 @@
 import { compileReading, splitReading, templates, INTERACTIVE_TEMPLATES } from '../../../lib/paper-theater/contract.js'
 import { animatePaper, watchArt } from './effects.js'
 import { resolveSkin } from './props/surface.js'
+import { mountOriginal, useOriginal } from './props/original/index.js'
 import { mountLetter } from './props/letter.js'
 import { mountTicket } from './props/ticket.js'
 import { mountPolaroid } from './props/polaroid.js'
@@ -84,7 +85,7 @@ function createProgressStore(identity, onChange) {
       } else {
         try {
           const saved = localStorage.getItem(key) || ''
-          if (saved !== state) { state = saved; onChange(state) }
+          if (saved !== state) { state = saved; onChange(state, true) }
         } catch {}
       }
     }).catch(() => {})
@@ -211,8 +212,8 @@ export function mountCard(container, initial) {
   let rootNode = null
   let disposed = false
 
-  const progress = createProgressStore(identity, () => {
-    if (!disposed && !propHandle) draw()
+  const progress = createProgressStore(identity, (_, restored) => {
+    if (!disposed && (!propHandle || (restored && useOriginal(block)))) draw()
   })
 
   function cleanupArt() {
@@ -254,7 +255,7 @@ export function mountCard(container, initial) {
     cleanupArt()
     cleanupProp()
 
-    const propMounter = Object.hasOwn(PROP_MOUNTERS, t) ? PROP_MOUNTERS[t] : null
+    const propMounter = useOriginal(block) ? mountOriginal : Object.hasOwn(PROP_MOUNTERS, t) ? PROP_MOUNTERS[t] : null
     if (propMounter && INTERACTIVE_TEMPLATES.includes(t)) {
       const skin = t === 'widget' ? (block.props || {}) : resolveSkin(item, props, dark)
       propHandle = propMounter(container, { block, skin, progress, slot, dark, readingMode, plain, loadWidgetHtml })
@@ -310,6 +311,8 @@ export function mountCard(container, initial) {
   return {
     update(next) {
       if (disposed) return
+      const prevItem = block.item
+      const prevIdentity = identity
       const prevEffect = effect
       const prevImage = block?.image?.src
       const prevFields = block?.fields
@@ -347,7 +350,9 @@ export function mountCard(container, initial) {
       const sameFields = Array.isArray(prevFields) && prevFields.length === block.fields.length &&
         prevFields.every((f, i) => f === block.fields[i])
       const sameProps = JSON.stringify(prevProps || {}) === JSON.stringify(block.props || {})
-      if (sameFields && sameProps && prevImage === block.image?.src && prevEffect === effect &&
+      const sameDesign = prevItem.skin === block.item.skin && prevItem.emblem === block.item.emblem &&
+        JSON.stringify([prevItem.labels, prevItem.pins]) === JSON.stringify([block.item.labels, block.item.pins])
+      if (prevIdentity === identity && sameDesign && sameFields && sameProps && prevImage === block.image?.src && prevEffect === effect &&
           prevPlacement === block.item.placement && prevOrnament === block.item.ornament &&
           prevSlot === slot && prevDark === dark && prevMode === readingMode && prevPlain === plain) {
         return

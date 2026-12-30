@@ -44,7 +44,7 @@ final class PaperCatalog {
 
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     static final String[] TEMPLATE_ORDER = {
-            "scene", "letter", "postcard", "ticket", "telegram", "map", "diary",
+            "scene", "letter", "postcard", "ticket", "telegram", "map", "diary", "archive", "newspaper", "scroll", "watch", "tarot", "receipt", "phone", "vitals",
             "polaroid", "chapter", "aside", "note", "divider", "quote"
     };
     static final String[] EFFECT_KEYS = {"still", "mist", "dust", "curl", "rive"};
@@ -55,22 +55,43 @@ final class PaperCatalog {
     static final String[] SKIN_LABELS = {
             "旧棉纸", "牛皮档案", "暗夜烫金", "现代白卡", "羊皮古卷"
     };
+    static String[] skinLabels(String template) {
+        switch (template) {
+            case "archive": return new String[]{"牛皮档案", "旧棉纸夹", "深色植鞣皮+纸", "现代白卡", "暗夜烫金"};
+            case "newspaper": return new String[]{"旧新闻纸", "现代白纸", "牛皮粗纤维", "宣纸水墨", "暗夜烫金"};
+            case "scroll": return new String[]{"羊皮古卷", "宣纸水墨", "旧棉纸", "暗夜烫金", "现代绘图纸"};
+            case "watch": return new String[]{"古旧黄铜", "拉丝冷银", "哑光黑铁", "鎏金珐琅", "温润青玉镶嵌"};
+            case "tarot": return new String[]{"古典烫金棉纸", "黑夜暗金", "冷银星图", "东方宣纸水墨", "现代全息覆膜"};
+            case "receipt": return new String[]{"雾瓷白", "曜石黑", "拉丝银", "冰川薄荷", "深海蓝"};
+            case "phone": return new String[]{"拉丝钛", "深色磨砂", "陶瓷", "透明半哑光", "复古塑料"};
+            case "vitals": return new String[]{"现代医疗白塑料", "军用哑黑", "工业拉丝灰", "复古绿 CRT", "未来冷蓝"};
+            default: return SKIN_LABELS;
+        }
+    }
     static final String[] CATEGORIES = {"插画", "互动卡片", "排版组件"};
 
     private static final Map<String, String[]> TEMPLATES = new HashMap<>();
     private static final Set<String> ART_LIST = new HashSet<>(Arrays.asList("scene", "polaroid", "postcard"));
     private static final Set<String> FIXED_IMAGE = new HashSet<>(Arrays.asList("letter", "chapter", "aside", "ticket", "telegram", "map", "diary"));
     private static final Set<String> EFFECTS = new HashSet<>(Arrays.asList("scene", "polaroid", "chapter"));
-    private static final Set<String> INTERACTIVE = new HashSet<>(Arrays.asList("letter", "postcard", "ticket", "telegram", "map", "diary", "polaroid", "widget"));
+    private static final Set<String> INTERACTIVE = new HashSet<>(Arrays.asList("letter", "postcard", "ticket", "telegram", "map", "diary", "archive", "newspaper", "scroll", "watch", "tarot", "receipt", "phone", "vitals", "polaroid", "widget"));
 
     static {
         TEMPLATES.put("scene", new String[]{"插画", "画面"});
-        TEMPLATES.put("polaroid", new String[]{"插画", "画面", "题字", "日期"});
+        TEMPLATES.put("polaroid", new String[]{"插画", "画面", "题字", "日期或署名"});
         TEMPLATES.put("letter", new String[]{"互动卡片", "标题", "信件正文", "落款"});
         TEMPLATES.put("postcard", new String[]{"互动卡片", "画面", "留言", "署名"});
         TEMPLATES.put("ticket", new String[]{"互动卡片", "出发地", "目的地", "时间", "票根线索"});
         TEMPLATES.put("telegram", new String[]{"互动卡片", "编号", "密文正文", "发件与时间"});
         TEMPLATES.put("map", new String[]{"互动卡片", "标题", "地点手记"});
+        TEMPLATES.put("archive", new String[]{"互动卡片", "标题", "编号", "正文", "批注"});
+        TEMPLATES.put("newspaper", new String[]{"互动卡片", "刊名", "日期", "标题", "正文"});
+        TEMPLATES.put("scroll", new String[]{"互动卡片", "标题", "正文", "落款"});
+        TEMPLATES.put("watch", new String[]{"互动卡片", "名称", "时间", "铭文", "落款"});
+        TEMPLATES.put("tarot", new String[]{"互动卡片", "牌名", "正逆位", "关键词", "牌义"});
+        TEMPLATES.put("receipt", new String[]{"互动卡片", "标题", "时间或编号", "条目明细", "合计或备注"});
+        TEMPLATES.put("phone", new String[]{"互动卡片", "联系人", "时间", "聊天记录", "备注"});
+        TEMPLATES.put("vitals", new String[]{"互动卡片", "名称", "指标", "变化", "备注"});
         TEMPLATES.put("diary", new String[]{"互动卡片", "日期或标题", "手记正文", "夹藏便笺"});
         TEMPLATES.put("widget", new String[]{"互动卡片"});
         TEMPLATES.put("chapter", new String[]{"排版组件", "章次", "标题", "题注"});
@@ -384,6 +405,8 @@ final class PaperCatalog {
                 if ("widget".equals(tpl)) hasWidgetInteractive = true;
                 else if (supportsSkin(tpl)) hasBuiltinInteractive = true;
                 StringBuilder line = new StringBuilder(syntax(item));
+                String[] materials = skinLabels(tpl);
+                if (materials != SKIN_LABELS) line.append("  本件风格：").append(String.join("/", materials));
                 String note = item.optString("note");
                 if (!note.isEmpty()) line.append("  ").append(note);
                 if ("widget".equals(tpl)) {
@@ -415,7 +438,7 @@ final class PaperCatalog {
         if (lines.isEmpty()) return "";
         String head = "纸上剧场\n剧情适合时可在正文中另起一段使用以下组件，不必每轮使用。每个组件独占一行，字段写故事实际内容，字段内不写【】、竖线或换行。";
         if (hasBuiltinInteractive) {
-            head += "\n互动卡片末尾可按需附可选属性（不写则用默认）：风格=旧棉纸/牛皮档案/暗夜烫金/现代白卡/羊皮古卷，抬头=…，印章=…，封条=…，徽章=燕鸥/海锚/罗盘/星芒/皇冠/羽翼/花环/无。";
+            head += "\n互动卡片末尾可按需附可选属性（不写则用默认）：风格按本件列出的名称填写，未列出时可用风格=旧棉纸/牛皮档案/暗夜烫金/现代白卡/羊皮古卷，抬头=…，印章=…，封条=…，徽章=燕鸥/海锚/罗盘/星芒/皇冠/羽翼/花环/无。";
         } else if (hasWidgetInteractive) {
             head += "\n自定义小组件末尾可按需附可选属性（不写则用默认）：风格=…（按该组件列出的可选风格填写），抬头=…，印章=…，封条=…，徽章=…。";
         }

@@ -12,7 +12,7 @@ import {
   FIXED_IMAGE_TEMPLATES,
   EFFECT_TEMPLATES,
   INTERACTIVE_TEMPLATES,
-  SKIN_PRESETS,
+  skinOptions,
   EMBLEM_PRESETS,
   fieldBounds
 } from './contract.js'
@@ -108,7 +108,7 @@ export function readingGroup(data, id, name, files, url, desc = '') {
     Object.assign(item, { trigger: x.trigger, aliases, sample: x.sample, note: x.note || '' })
     if (INTERACTIVE_TEMPLATES.includes(t)) {
       if (x.skin) {
-        check(Object.hasOwn(SKIN_PRESETS, x.skin), '未知材质风格：' + x.skin)
+        check(Object.hasOwn(skinOptions(t), x.skin), '未知材质风格：' + x.skin)
         item.skin = x.skin
       }
       if (x.emblem) {

@@ -47,7 +47,7 @@
         "id": { "$ref": "#/$defs/id" },
         "name": { "$ref": "#/$defs/text" },
         "template": {
-          "enum": ["scene", "polaroid", "letter", "postcard", "ticket", "telegram", "map", "diary", "chapter", "aside", "note", "quote", "divider", "dropcap"]
+          "enum": ["scene", "polaroid", "letter", "postcard", "ticket", "telegram", "map", "diary", "archive", "newspaper", "scroll", "watch", "tarot", "receipt", "phone", "vitals", "chapter", "aside", "note", "quote", "divider", "dropcap"]
         }
       },
       "if": { "properties": { "template": { "const": "dropcap" } } },
@@ -59,7 +59,7 @@
           "aliases": { "$ref": "#/$defs/aliases" },
           "note": { "type": "string", "pattern": "^[^\\r\\n]+$" },
           "sample": { "type": "array", "items": { "$ref": "#/$defs/field" } },
-          "skin": { "enum": ["vintage-cream", "kraft-archive", "midnight-foil", "modern-card", "antique-vellum"] },
+          "skin": { "enum": ["vintage-cream", "kraft-archive", "midnight-foil", "modern-card", "antique-vellum", "牛皮档案", "旧棉纸夹", "深色植鞣皮+纸", "现代白卡", "暗夜烫金", "旧新闻纸", "现代白纸", "牛皮粗纤维", "宣纸水墨", "羊皮古卷", "旧棉纸", "现代绘图纸", "古旧黄铜", "拉丝冷银", "哑光黑铁", "鎏金珐琅", "温润青玉镶嵌", "古典烫金棉纸", "黑夜暗金", "冷银星图", "东方宣纸水墨", "现代全息覆膜", "雾瓷白", "曜石黑", "拉丝银", "冰川薄荷", "深海蓝", "拉丝钛", "深色磨砂", "陶瓷", "透明半哑光", "复古塑料", "现代医疗白塑料", "军用哑黑", "工业拉丝灰", "复古绿 CRT", "未来冷蓝"] },
           "emblem": { "enum": ["tern", "anchor", "compass", "star", "crown", "feather", "wreath", "none"] },
           "labels": {
             "type": "object",
@@ -98,7 +98,11 @@
                 "else": {
                   "if": { "properties": { "template": { "const": "diary" } } },
                   "then": { "properties": { "sample": { "minItems": 2, "maxItems": 3 } } },
-                  "else": { "properties": { "sample": { "minItems": 3, "maxItems": 3 } } }
+                  "else": {
+                    "if": { "properties": { "template": { "enum": ["archive", "newspaper", "watch", "tarot", "receipt", "phone", "vitals"] } } },
+                    "then": { "properties": { "sample": { "minItems": 4, "maxItems": 4 } } },
+                    "else": { "properties": { "sample": { "minItems": 3, "maxItems": 3 } } }
+                  }
                 }
               }
             }

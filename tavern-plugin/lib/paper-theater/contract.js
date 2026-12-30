@@ -1,13 +1,21 @@
 // 请求汇编、管理页预览与两端阅读器共用的纸上剧场数据契约。
 export const templates = {
   scene: ['插画', '画面'],
-  polaroid: ['插画', '画面', '题字', '日期'],
+  polaroid: ['插画', '画面', '题字', '日期或署名'],
   letter: ['互动卡片', '标题', '信件正文', '落款'],
   postcard: ['互动卡片', '画面', '留言', '署名'],
   ticket: ['互动卡片', '出发地', '目的地', '时间', '票根线索'],
   telegram: ['互动卡片', '编号', '密文正文', '发件与时间'],
   map: ['互动卡片', '标题', '地点手记'],
   diary: ['互动卡片', '日期或标题', '手记正文', '夹藏便笺'],
+  archive: ['互动卡片', '标题', '编号', '正文', '批注'],
+  newspaper: ['互动卡片', '刊名', '日期', '标题', '正文'],
+  scroll: ['互动卡片', '标题', '正文', '落款'],
+  watch: ['互动卡片', '名称', '时间', '铭文', '落款'],
+  tarot: ['互动卡片', '牌名', '正逆位', '关键词', '牌义'],
+  receipt: ['互动卡片', '标题', '时间或编号', '条目明细', '合计或备注'],
+  phone: ['互动卡片', '联系人', '时间', '聊天记录', '备注'],
+  vitals: ['互动卡片', '名称', '指标', '变化', '备注'],
   widget: ['互动卡片'],
   chapter: ['排版组件', '章次', '标题', '题注'],
   aside: ['排版组件', '注题', '注释'],
@@ -20,7 +28,7 @@ export const templates = {
 export const ART_LIST_TEMPLATES = ['scene', 'polaroid', 'postcard']
 export const FIXED_IMAGE_TEMPLATES = ['letter', 'chapter', 'aside', 'ticket', 'telegram', 'map', 'diary']
 export const EFFECT_TEMPLATES = ['scene', 'polaroid', 'chapter']
-export const INTERACTIVE_TEMPLATES = ['letter', 'postcard', 'ticket', 'telegram', 'map', 'diary', 'polaroid', 'widget']
+export const INTERACTIVE_TEMPLATES = ['letter', 'postcard', 'ticket', 'telegram', 'map', 'diary', 'polaroid', 'archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals', 'widget']
 
 export const FIELD_BOUNDS = {
   ticket: { min: 3, max: 4 },
@@ -55,6 +63,23 @@ export const EMBLEM_PRESETS = {
   feather: '羽翼',
   wreath: '花环',
   none: '无'
+}
+
+// 通用道具直接保存原组件的材质名，管理页、行内标记和导出包共用。
+export const PROP_MATERIALS = {
+  archive: ['牛皮档案', '旧棉纸夹', '深色植鞣皮+纸', '现代白卡', '暗夜烫金'],
+  newspaper: ['旧新闻纸', '现代白纸', '牛皮粗纤维', '宣纸水墨', '暗夜烫金'],
+  scroll: ['羊皮古卷', '宣纸水墨', '旧棉纸', '暗夜烫金', '现代绘图纸'],
+  watch: ['古旧黄铜', '拉丝冷银', '哑光黑铁', '鎏金珐琅', '温润青玉镶嵌'],
+  tarot: ['古典烫金棉纸', '黑夜暗金', '冷银星图', '东方宣纸水墨', '现代全息覆膜'],
+  receipt: ['雾瓷白', '曜石黑', '拉丝银', '冰川薄荷', '深海蓝'],
+  phone: ['拉丝钛', '深色磨砂', '陶瓷', '透明半哑光', '复古塑料'],
+  vitals: ['现代医疗白塑料', '军用哑黑', '工业拉丝灰', '复古绿 CRT', '未来冷蓝'],
+}
+
+export function skinOptions(template) {
+  if (!Object.hasOwn(PROP_MATERIALS, template)) return SKIN_PRESETS
+  return Object.fromEntries(PROP_MATERIALS[template].map(label => [label, label]))
 }
 
 const SKIN_ALIAS_RULES = [
@@ -110,10 +135,10 @@ const PROP_KEY_MAP = {
   封印: 'seal', 警示: 'seal', seal: 'seal',
   徽章: 'emblem', 纹章: 'emblem', emblem: 'emblem',
   色调: 'accent', 颜色: 'accent', accent: 'accent',
-  票种: 'sub', 副标: 'sub', sub: 'sub', subtitle: 'subtitle'
+  票种: 'sub', 副标: 'sub', 副标题: 'sub', 副题: 'sub', sub: 'sub', subtitle: 'subtitle'
 }
 
-const PROP_PATTERN = /^(风格|材质|skin|抬头|机构|header|印章|章|stamp|封条|保密|tape|封印|警示|seal|徽章|纹章|emblem|色调|颜色|accent|票种|副标|sub|subtitle)\s*[=＝]\s*(.+)$/i
+const PROP_PATTERN = /^(风格|材质|skin|抬头|机构|header|印章|章|stamp|封条|保密|tape|封印|警示|seal|徽章|纹章|emblem|色调|颜色|accent|票种|副标|副题|副标题|sub|subtitle)\s*[=＝]\s*(.+)$/i
 
 const WIDGET_EMBLEM_ALIASES = {
   ...EMBLEM_PRESETS,
@@ -158,7 +183,7 @@ export function normalizeWidgetEmblem(raw) {
   return ''
 }
 
-const INTERACTIVE_SKIN_PROMPT = '互动卡片末尾可按需附可选属性（不写则用默认）：风格=旧棉纸/牛皮档案/暗夜烫金/现代白卡/羊皮古卷，抬头=…，印章=…，封条=…，徽章=燕鸥/海锚/罗盘/星芒/皇冠/羽翼/花环/无。'
+const INTERACTIVE_SKIN_PROMPT = '互动卡片末尾可按需附可选属性（不写则用默认）：风格按本件列出的名称填写，未列出时可用风格=旧棉纸/牛皮档案/暗夜烫金/现代白卡/羊皮古卷，抬头=…，印章=…，封条=…，徽章=燕鸥/海锚/罗盘/星芒/皇冠/羽翼/花环/无。'
 const WIDGET_SKIN_PROMPT = '自定义小组件末尾可按需附可选属性（不写则用默认）：风格=…（按该组件列出的可选风格填写），抬头=…，印章=…，封条=…，徽章=…。'
 
 export const effects = { still: '静态', mist: '水墨流光', dust: '浮光微粒', curl: '纸页微弯', rive: 'Rive 动画' }
@@ -279,7 +304,8 @@ export function compileReading(catalog, preview = false) {
     const widgetSkins = item.template === 'widget' && Array.isArray(item.skinPresets) && item.skinPresets.length
       ? '可选风格：' + item.skinPresets.map(p => p.label || p.key).filter(Boolean).join('/')
       : ''
-    lines.push([syntax, item.note, widgetSkins, item.art?.length && '可选画面：' + [...new Set(item.art.map(a => a.name))].join('、')].filter(Boolean).join('  '))
+    const materials = Object.hasOwn(PROP_MATERIALS, item.template) ? '本件风格：' + PROP_MATERIALS[item.template].join('/') : ''
+    lines.push([syntax, item.note, materials, widgetSkins, item.art?.length && '可选画面：' + [...new Set(item.art.map(a => a.name))].join('、')].filter(Boolean).join('  '))
   }
   const enabled = preview || catalog.enabled
   const skinHints = hasBuiltinInteractive
@@ -305,7 +331,7 @@ export function compileReading(catalog, preview = false) {
 
 function peelProps(parts, interactive, item = null) {
   if (!interactive) return { fields: parts, props: {} }
-  const isWidget = item?.template === 'widget'
+  const isWidget = item?.template === 'widget' || Object.hasOwn(PROP_MATERIALS, item?.template)
   const props = {}
   let end = parts.length
   while (end > 0) {
@@ -404,7 +430,7 @@ export function applyItemEdits(groups, edits, artMap, resolve) {
         }
         if (typeof edit.emblem === 'string' && Object.hasOwn(WIDGET_EMBLEM_ALIASES, edit.emblem)) item.emblem = edit.emblem
       } else {
-        if (typeof edit.skin === 'string' && Object.hasOwn(SKIN_PRESETS, edit.skin) && INTERACTIVE_TEMPLATES.includes(item.template)) item.skin = edit.skin
+        if (typeof edit.skin === 'string' && Object.hasOwn(skinOptions(item.template), edit.skin) && INTERACTIVE_TEMPLATES.includes(item.template)) item.skin = edit.skin
         if (typeof edit.emblem === 'string' && Object.hasOwn(EMBLEM_PRESETS, edit.emblem) && INTERACTIVE_TEMPLATES.includes(item.template)) item.emblem = edit.emblem
       }
       if (edit.labels && typeof edit.labels === 'object') item.labels = { ...(item.labels || {}), ...edit.labels }
@@ -478,8 +504,8 @@ export function customGroup(baseItems, artMap, entries, resolve) {
     if (entry.placement && ['block', 'float-start', 'float-end'].includes(entry.placement)) item.placement = entry.placement
     if (entry.ornament && ['line', 'star', 'wave'].includes(entry.ornament)) item.ornament = entry.ornament
     if (INTERACTIVE_TEMPLATES.includes(template)) {
-      item.skin = entry.skin && Object.hasOwn(SKIN_PRESETS, entry.skin)
-        ? entry.skin : (original.skin && Object.hasOwn(SKIN_PRESETS, original.skin) ? original.skin : 'vintage-cream')
+      item.skin = entry.skin && Object.hasOwn(skinOptions(template), entry.skin)
+        ? entry.skin : (original.skin && Object.hasOwn(skinOptions(template), original.skin) ? original.skin : Object.keys(skinOptions(template))[0])
       if (entry.emblem && Object.hasOwn(EMBLEM_PRESETS, entry.emblem)) item.emblem = entry.emblem
       else if (original.emblem) item.emblem = original.emblem
       if (entry.labels && typeof entry.labels === 'object') item.labels = { ...entry.labels }

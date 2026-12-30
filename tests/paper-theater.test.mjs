@@ -35,7 +35,7 @@ test('双包与空的本卡自建组始终存在，按卡隔离且提示词使�
   const view = await service.request({ sessionId: 's1', op: 'read' })
   assert.deepEqual(view.groups.map(g => g.id), ['harbor', 'paper', 'custom'])
   assert.equal(view.groups[0].items.length, 12)
-  assert.equal(view.groups[1].items.length, 4)
+  assert.equal(view.groups[1].items.length, 12)
   assert.equal(view.groups[2].items.length, 0)
   assert.equal(view.enabled, false)
   assert.equal(view.scenes.length, SCENES.length)
@@ -311,9 +311,78 @@ test('互动卡片行内换皮属性解析、可变字段与 map 冒号保护', 
   assert.equal(customItems.find(i => i.id === 'dr-1').skin, 'midnight-foil')
 })
 
+test('通用道具按组件保存材质，模型行内选择可覆盖默认材质', async t => {
+  const service = await makeHarness(t)
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  const phone = view.groups[1].items.find(i => i.template === 'phone')
+  const saved = await service.request({
+    sessionId: 's1', op: 'save', card: view.card, revision: view.revision, enabled: true,
+    selected: [phone.key], off: [], overrides: {}, custom: [],
+    edits: { [phone.key]: { ...phone, skin: '陶瓷' } }
+  })
+  const compiled = compileReading(saved.view)
+  assert.equal(compiled.lookup('手机').skin, '陶瓷')
+  assert.match(compiled.prompt, /透明半哑光/)
+  const [block] = splitReading('【手机｜旅人｜12:30｜我: 在吗？;旅人: 在。｜未读｜风格=拉丝钛｜徽章=gear】', compiled)
+  assert.deepEqual(block.props, { skin: '拉丝钛', emblem: 'gear' })
+  assert.equal(block.fields[2], '我: 在吗？;旅人: 在。')
+})
+
 const browser = { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 45000 }
 
-test('独立预览页通过 WebMessageChannel 渲染 11 类组件、交互与高度上报', browser, async t => {
+test('不同信件独立显示和恢复，短篇手记不会读到另一篇的内容', browser, async t => {
+  const { chromium } = await import('playwright')
+  const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => instance.close())
+  const page = await instance.newPage({ reducedMotion: 'reduce' })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  await page.route('https://paper.test/', route => route.fulfill({ contentType: 'text/html', body: '<main></main>' }))
+  await page.goto('https://paper.test/')
+  const bundle = await build({
+    entryPoints: ['tavern-plugin/src/client/paper/mount.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paper', write: false
+  })
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  await page.evaluate(() => {
+    const main = document.querySelector('main')
+    window.handles = []
+    window.drawCards = () => {
+      handles.forEach(h => h.dispose())
+      main.replaceChildren()
+      handles = ['甲', '乙'].flatMap(name => ['letter', 'diary'].map(template => {
+        const container = document.createElement('div')
+        main.append(container)
+        const fields = [name + '的故事', name + '的正文']
+        if (template === 'letter') fields.push(name)
+        return paper.mountCard(container, {
+          identity: template + name,
+          block: { item: { template }, fields, raw: fields.join('｜') }
+        })
+      }))
+    }
+    drawCards()
+  })
+  const first = page.locator('.pt-letter').first()
+  const second = page.locator('.pt-letter').last()
+  await first.locator('button').click()
+  await page.locator('.pt-diary').last().locator('nav button').click()
+  await page.waitForFunction(() => localStorage.length === 2)
+  await page.evaluate(() => window.drawCards())
+  await first.locator('#note').waitFor({ state: 'visible' })
+  assert.equal(await second.locator('#note').isVisible(), false)
+  assert.match(await first.locator('.words').textContent(), /甲的正文/)
+  assert.match(await second.locator('.words').textContent(), /乙的正文/)
+  await page.locator('.pt-diary').last().locator('.words').filter({ hasText: '乙的正文' }).waitFor({ state: 'attached' })
+  assert.equal(await page.locator('.pt-diary').first().locator('.words').textContent(), '')
+  await first.locator('button').click()
+  assert.equal(await first.locator('#note').isVisible(), false)
+  assert.deepEqual(errors, [])
+})
+
+test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用道具、交互与高度上报', browser, async t => {
   await buildPaperPreviewBundle({ check: false })
   const service = await makeHarness(t)
   const view = await service.request({ sessionId: 's1', op: 'read' })
@@ -362,26 +431,47 @@ test('独立预览页通过 WebMessageChannel 渲染 11 类组件、交互与高
       type: 'render', readingMode: 'book', dark: false, reduced: true, catalog, text, plain: false, streaming: false
     }))
     await new Promise(r => setTimeout(r, 120))
-    const letterBtn = document.querySelector('.pt-letter button')
-    letterBtn.click()
-    const sheetVisible = !!document.querySelector('.pt-letter .pt-sheet')
-    document.querySelector('.pt-ticket .pt-ticket-action').click()
-    const ticketEl = document.querySelector('.pt-ticket')
-    const ticketChecked = ticketEl.classList.contains('is-torn') && ticketEl.textContent.includes('已检票')
+    const shadow = name => document.querySelector('.pt-' + name + ' > div')?.shadowRoot
+    const letter = shadow('letter')
+    const hiddenBefore = !letter.querySelector('#note').getClientRects().length
+    letter.querySelector('button').click()
+    const sheetVisible = hiddenBefore && !!letter.querySelector('#note').getClientRects().length &&
+      letter.querySelector('.words').textContent.includes('等灯塔第三次亮起')
+    const ticket = shadow('ticket')
+    ticket.querySelector('button').click()
+    const ticketChecked = ticket.querySelector('figure').classList.contains('torn') &&
+      ticket.querySelector('button').ariaLabel.includes('潮退之时')
     document.querySelector('.pt-postcard button').click()
     const postcardFlipped = document.querySelector('.pt-postcard button').getAttribute('aria-pressed') === 'true'
-    const telegramBtn = document.querySelector('.pt-telegram button')
-    telegramBtn.click()
-    const telegramOpen = document.querySelector('.pt-telegram').classList.contains('is-open')
-    const mapRoot = document.querySelector('.pt-map')
-    const mapBtn = mapRoot.querySelector('.pt-map-btn')
-    mapBtn.click()
-    const polaroidBtn = document.querySelector('.pt-polaroid-actions button')
-    polaroidBtn.click()
-    const polaroidOut = document.querySelector('.pt-polaroid').classList.contains('is-out')
-    const diaryNext = document.querySelector('.pt-diary .pt-map-btn:last-child')
-    diaryNext.click()
-    const hasDiary = !!document.querySelector('.pt-diary canvas')
+    const telegram = shadow('telegram')
+    telegram.querySelector('button').click()
+    const telegramOpen = !telegram.querySelector('.words').hidden
+    const map = shadow('map')
+    for (let i = 0; i < 3; i++) map.querySelector('.more').click()
+    map.querySelector('.spot').click()
+    const mapOpen = map.querySelector('.note p').textContent.includes('北极燕鸥号')
+    for (let i = 0; i < 100 && !shadow('polaroid'); i++) await new Promise(r => setTimeout(r, 30))
+    const polaroid = shadow('polaroid')
+    polaroid.querySelector('button').click()
+    const polaroidOut = polaroid.querySelector('.object').classList.contains('out')
+    const diary = shadow('diary')
+    diary.querySelector('nav button').click()
+    const hasDiary = diary.querySelector('.words').textContent.includes('雾把港口')
+    const painted = []
+    for (const name of ['archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals']) {
+      const root = shadow(name)
+      root.host.scrollIntoView({ block: 'center' })
+      for (let i = 0; i < 80; i++) {
+        await new Promise(r => setTimeout(r, 25))
+        const canvas = root.querySelector('canvas')
+        if (!canvas?.width || !canvas.height) continue
+        const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
+        if (pixels.some((v, j) => j % 4 === 3 && v)) {
+          painted.push(name)
+          break
+        }
+      }
+    }
     const dropcap = !!document.querySelector('.pt-initial')
     await new Promise(r => setTimeout(r, 80))
     // 切换纯文本应保留可读文字
@@ -391,10 +481,12 @@ test('独立预览页通过 WebMessageChannel 渲染 11 类组件、交互与高
     await new Promise(r => setTimeout(r, 80))
     const plainUnits = document.querySelectorAll('.pt-unit').length
     const hasPlainText = document.body.textContent.includes('等灯塔第三次亮起')
-    return { heights, sheetVisible, ticketChecked, postcardFlipped, telegramOpen, polaroidOut, hasDiary, dropcap, plainUnits, hasPlainText }
+    return { heights, painted, mapOpen, sheetVisible, ticketChecked, postcardFlipped, telegramOpen, polaroidOut, hasDiary, dropcap, plainUnits, hasPlainText }
   }, { catalog: view, text: sampleText })
 
   assert.ok(result.heights.some(h => h > 200), '应上报真实内容高度')
+  assert.deepEqual(result.painted, ['archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals'])
+  assert.equal(result.mapOpen, true)
   assert.equal(result.sheetVisible, true)
   assert.equal(result.ticketChecked, true)
   assert.equal(result.postcardFlipped, true)
@@ -539,6 +631,14 @@ test('Web 四页管理界面支持主页、包页、新建组件、改词保别�
   await page.getByText('港口密函').waitFor()
   await page.getByRole('button', { name: '预览', exact: true }).click()
   await page.getByText('模拟流式').waitFor()
+  const beforeDemo = await service.request({ sessionId: 's1', op: 'read' })
+  for (const [name, count] of [['现代道具', 3], ['通用道具', 5], ['雾港六件', 6]]) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await page.waitForFunction(n => document.querySelectorAll('.pt-mgr-preview-box .pt-unit').length === n, count)
+  }
+  const afterDemo = await service.request({ sessionId: 's1', op: 'read' })
+  assert.deepEqual(afterDemo.selected, beforeDemo.selected)
+  assert.deepEqual(afterDemo.off, beforeDemo.off)
   await page.getByText('纯文本').click()
   await page.getByText('查看组件').waitFor()
   const finalView = await service.request({ sessionId: 's1', op: 'read' })
@@ -906,7 +1006,9 @@ test('TavernScriptLayerPart 接管后保留 Canvas 像素与点击交互，且�
     await new Promise(r => setTimeout(r, 120))
 
     const sampleNonZero = selector => {
-      const canvas = layer.querySelector(selector)
+      const canvas = selector === '.pt-letter canvas'
+        ? layer.querySelector('.pt-letter > div')?.shadowRoot?.querySelector('canvas')
+        : layer.querySelector(selector)
       if (!canvas) return -1
       const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data
       let n = 0

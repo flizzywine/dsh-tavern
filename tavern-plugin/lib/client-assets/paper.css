@@ -63,6 +63,7 @@
 .pt-initial::first-letter {float:left;font:700 3em/1.06 var(--pt-face,serif);margin:.04em .15em 0 0}
 .pt-unit {display:flow-root;position:relative;container-type:inline-size;width:100%;margin:1.2em auto;max-width:100%;text-align:start;color:var(--pt-ink)}
 .pt-unit * {box-sizing:border-box}
+.pt-unit [hidden] {display:none!important}
 .pt-unit :is(h2,h3,figure,blockquote,p) {margin:0;line-height:inherit;color:inherit}
 .pt-unit button {display:block;min-width:0;width:100%;padding:0;border:0;border-radius:0;background:transparent;letter-spacing:inherit;font:inherit;color:inherit;cursor:pointer;white-space:normal;box-shadow:none;text-align:center}
 .pt-unit button:focus-visible {outline:2px solid currentColor;outline-offset:3px}

@@ -1077,17 +1077,19 @@ final class PaperManager extends Dialog {
         if (PaperCatalog.supportsSkin(template)) {
             section("默认材质风格");
             Spinner skinSpinner = new Spinner(getContext());
-            ArrayAdapter<String> skinAdapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, PaperCatalog.SKIN_LABELS);
+            String[] materials = PaperCatalog.skinLabels(template);
+            String[] keys = materials == PaperCatalog.SKIN_LABELS ? PaperCatalog.SKIN_KEYS : materials;
+            ArrayAdapter<String> skinAdapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, materials);
             skinSpinner.setAdapter(skinAdapter);
             int curSkin = 0;
             String wantSkin = draft.optString("skin", "vintage-cream");
-            for (int i = 0; i < PaperCatalog.SKIN_KEYS.length; i++) {
-                if (PaperCatalog.SKIN_KEYS[i].equals(wantSkin)) { curSkin = i; break; }
+            for (int i = 0; i < keys.length; i++) {
+                if (keys[i].equals(wantSkin)) { curSkin = i; break; }
             }
             skinSpinner.setSelection(curSkin);
             skinSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
-                    String nextSkin = PaperCatalog.SKIN_KEYS[pos];
+                    String nextSkin = keys[pos];
                     if (!nextSkin.equals(draft.optString("skin"))) {
                         put(draft, "skin", nextSkin);
                         refresh.run();

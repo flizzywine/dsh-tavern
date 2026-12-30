@@ -6,7 +6,7 @@ import {
   FIXED_IMAGE_TEMPLATES,
   EFFECT_TEMPLATES,
   INTERACTIVE_TEMPLATES,
-  SKIN_PRESETS,
+  skinOptions,
   marker,
   syntaxOf,
   summaryOf,
@@ -19,7 +19,7 @@ import { createWidgetStudio } from './widget-studio.js'
 
 const TEMPLATE_ORDER = [
   'scene', 'letter', 'postcard', 'ticket', 'telegram', 'map', 'diary',
-  'polaroid', 'chapter', 'aside', 'note', 'divider', 'quote'
+  'archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals', 'polaroid', 'chapter', 'aside', 'note', 'divider', 'quote'
 ]
 
 const CATEGORIES = ['插画', '互动卡片', '排版组件']
@@ -122,6 +122,21 @@ function shortTemplateLabel(item) {
 
 function allItemsOf(catalog) {
   return (catalog?.groups || []).flatMap(g => g.items || [])
+}
+
+// 按当前目录生成试读标记，保留角色卡改过的触发词、材质和样例。
+function previewScenes(catalog) {
+  const items = allItemsOf(catalog)
+  const examples = [
+    ['雾港六件', ['harbor/wax-letter', 'harbor/ferry-ticket', 'harbor/secret-telegram',
+      'harbor/antique-map', 'paper/polaroid', 'harbor/private-diary']],
+    ['通用道具', ['paper/archive', 'paper/newspaper', 'paper/scroll', 'paper/watch', 'paper/tarot']],
+    ['现代道具', ['paper/receipt', 'paper/phone', 'paper/vitals']]
+  ].map(([shortTitle, keys]) => {
+    const cards = keys.map(key => items.find(i => i.key === key)).filter(i => i?.sample)
+    return { id: 'demo-' + keys[0], shortTitle, keys, text: cards.map(marker).join('\n\n') }
+  })
+  return [...(catalog?.scenes?.length ? catalog.scenes : SCENES), ...examples.filter(s => s.text)]
 }
 
 function buildTempId() {
@@ -364,7 +379,7 @@ export function createPaperWeb(deps) {
       }
     }, [sessionId])
 
-    const scenes = catalog?.scenes?.length ? catalog.scenes : SCENES
+    const scenes = React.useMemo(() => previewScenes(catalog), [catalog])
     const current = stack[stack.length - 1]
     const cardChanged = catalog && path && path !== catalog.card
 
@@ -1166,7 +1181,7 @@ export function createPaperWeb(deps) {
               'aria-label': '默认材质风格',
               value: draft.skin || 'vintage-cream',
               onChange: e => patchDraft({ skin: e.target.value })
-            }, Object.entries(SKIN_PRESETS).map(([key, label]) => h('option', { key, value: key }, label))),
+            }, Object.entries(skinOptions(draft.template)).map(([key, label]) => h('option', { key, value: key }, label))),
             h('p', { className: 'pt-mgr-note' }, '模型生成时可随剧情自动切换材质、抬头、印章、封条与徽章，此处仅作为默认兜底。')
           ),
           (showArtList || showFixedImage) && h(React.Fragment, null,
@@ -1329,10 +1344,20 @@ export function createPaperWeb(deps) {
     }
 
     function renderPreview() {
-      const text = stories[sceneIdx] || ''
+      const scene = scenes[sceneIdx]
+      const demoKeys = scene?.id?.startsWith('demo-') && Array.isArray(scene.keys) ? scene.keys : null
+      const previewCatalog = demoKeys ? { ...catalog, selected: demoKeys, off: [] } : catalog
+      const text = stories[sceneIdx] ?? scene?.text ?? ''
+      function writeStory(value) {
+        setStories(prev => {
+          const next = prev.slice()
+          next[sceneIdx] = value
+          return next
+        })
+      }
       const shownText = streamLen > 0 ? text.slice(0, streamLen) : text
-      const activeList = allItemsOf(catalog).filter(i =>
-        i.template !== 'dropcap' && i.sample && catalog.selected.includes(i.key) && !catalog.off.includes(i.group)
+      const activeList = allItemsOf(previewCatalog).filter(i =>
+        i.template !== 'dropcap' && i.sample && previewCatalog.selected.includes(i.key) && !previewCatalog.off.includes(i.group)
       )
       function startStream() {
         if (streamLen > 0) { stopStream(); return }
@@ -1351,7 +1376,7 @@ export function createPaperWeb(deps) {
         const pos = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : text.length
         const nextText = text.slice(0, pos) + snippet + text.slice(pos)
         stopStream()
-        setStories(prev => prev.map((s, i) => i === sceneIdx ? nextText : s))
+        writeStory(nextText)
       }
       return h('div', { className: 'pt-mgr' },
         renderBar('预览效果', '完成', () => popPage(true)),
@@ -1374,7 +1399,7 @@ export function createPaperWeb(deps) {
             onChange: e => {
               stopStream()
               const value = e.target.value
-              setStories(prev => prev.map((s, i) => i === sceneIdx ? value : s))
+              writeStory(value)
             }
           }),
           activeList.length > 0 && h('div', { className: 'pt-mgr-strip' },
@@ -1393,14 +1418,16 @@ export function createPaperWeb(deps) {
               onClick: () => setReadingMode(key)
             }, label))
           ),
-          !catalog.enabled && h('p', { className: 'pt-mgr-note' }, '仅试读已选组件，本卡仍未开启。'),
+          demoKeys
+            ? h('p', { className: 'pt-mgr-note' }, '本页可试用整组道具，不会改变本卡已选组件。')
+            : !catalog.enabled && h('p', { className: 'pt-mgr-note' }, '仅试读已选组件，本卡仍未开启。'),
           h('div', { className: 'pt-mgr-strip' },
             h('button', {
               type: 'button',
               className: 'pt-mgr-btn',
               onClick: () => {
                 stopStream()
-                setStories(prev => prev.map((s, i) => i === sceneIdx ? scenes[sceneIdx].text : s))
+                writeStory(scenes[sceneIdx].text)
               }
             }, '恢复默认'),
             h('button', {
@@ -1415,7 +1442,7 @@ export function createPaperWeb(deps) {
             }, streamLen > 0 ? '停止流式' : '模拟流式')
           ),
           h('div', { className: 'pt-mgr-preview-box' },
-            h(Demo, { catalog, source: shownText, plain, streaming: streamLen > 0, readingMode })
+            h(Demo, { catalog: previewCatalog, source: shownText, plain, streaming: streamLen > 0, readingMode })
           )
         )
       )
