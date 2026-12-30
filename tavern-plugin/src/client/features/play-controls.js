@@ -1168,12 +1168,15 @@
 			const running = props.useSession(function (snapshot) { return snapshot.running === true; });
 			const latestMessageId = props.useChat(latestTavernAssistantMessageId);
 			const live = useLiveTavernView(props.sessionId, "edit:" + String(running) + ":" + String(latestMessageId));
-			async function openEditor() {
+			async function openEditor(event) {
+				const opener = props.editTrigger?.current || event.currentTarget;
 				setBusy(true);
 				try {
 					const result = await rpc("getBodyEdit", props.messageId ? { replyMessageId: props.messageId } : {}, props.sessionId);
-					setRegenPanel(null); setCandidatePanel(null); setCandidateGuidePanel(null);
-					setBodyEditPanel({ openId: nextBodyEditOpenId(), sessionId: props.sessionId, edit: result.edit, texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }), busy: false, error: "" });
+					window.dispatchEvent(new CustomEvent("dsh-tavern-open-body-edit", { detail: {
+						sessionId: props.sessionId, opener, edit: result.edit, fromControls: true,
+						texts: result.edit.parts.filter(part => part.kind === "text").map(part => part.text)
+					} }));
 				} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"), error); }
 				finally { setBusy(false); }
 			}
@@ -1182,18 +1185,53 @@
 			// editor: a story row is Chat-only and its save lands immediately.
 			return React.createElement("button", { role: "menuitem", disabled: busy, onClick: openEditor }, busy ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"));
 		}
+		// Compare only on dismissal. Long replies used to be serialized twice on every keystroke.
+		function bodyEditChanged(panel) {
+			let index = 0;
+			for (const part of panel.edit.parts) {
+				if (part.kind === "text" && part.text !== panel.texts[index++]) return true;
+			}
+			return index !== panel.texts.length;
+		}
 		function BodyEditPanel(props) {
 			const panel = useBodyEditPanel();
 			const mobileSheet = useMobileBodyEditSheet();
 			const running = props.useSession(function (snapshot) { return snapshot.running === true; });
 			const h = React.createElement;
-			// The user-message edit button lives in another feature module; it opens
-			// this panel through a page event instead of reaching into this closure.
+			const askConfirm = useTavernConfirm(props.sessionId);
+			const editor = React.useRef(null);
+			const origin = React.useRef(null);
+			function finish(openId) {
+				if (bodyEditPanel.value?.openId !== openId) return;
+				setBodyEditPanel(null);
+				if (!mobileSheet && origin.current?.isConnected) origin.current.focus({ preventScroll: true });
+				origin.current = null;
+			}
+			// Direct editing, the two menus and a second row all go through this
+			// guard. A late confirmation cannot replace a newer draft.
+			async function changeEditor(next) {
+				const current = bodyEditPanel.value;
+				if (current?.busy || (!next && current?.sessionId !== props.sessionId)) return;
+				if (current && bodyEditChanged(current)) {
+					const discard = await askConfirm(globalThis.__dshTavernT?.("common.a858e8aa") ?? "放弃未保存的修改？", {
+						cancelText: globalThis.__dshTavernT?.("skills.3a481bc7") ?? "继续编辑",
+						confirmText: globalThis.__dshTavernT?.("common.1cead06d") ?? "放弃修改", danger: true
+					});
+					if (!discard || bodyEditPanel.value !== current) return;
+				}
+				if (!next) { finish(current.openId); return; }
+				if (next.fromControls) {
+					setRegenPanel(null); setCandidatePanel(null); setCandidateGuidePanel(null);
+				}
+				// The menu item is transient. Its trigger stays mounted while the editor is open.
+				origin.current = next.opener || null;
+				setBodyEditPanel({ openId: nextBodyEditOpenId(), sessionId: next.sessionId, edit: next.edit,
+					texts: Array.isArray(next.texts) ? next.texts : [], busy: false, error: "" });
+			}
 			React.useEffect(function () {
 				function open(event) {
-					const detail = event && event.detail ? event.detail : {};
-					if (!detail.edit || detail.sessionId !== props.sessionId) return;
-					setBodyEditPanel({ openId: nextBodyEditOpenId(), sessionId: detail.sessionId, edit: detail.edit, texts: Array.isArray(detail.texts) ? detail.texts : [], busy: false, error: "" });
+					const detail = event.detail;
+					if (detail?.edit && detail.sessionId === props.sessionId) void changeEditor(detail);
 				}
 				window.addEventListener("dsh-tavern-open-body-edit", open);
 				return function () { window.removeEventListener("dsh-tavern-open-body-edit", open); };
@@ -1215,7 +1253,7 @@
 			const failed = Boolean(isOpen && panel.edit.failed === true);
 			const subtitle = isOpen ? bodyEditSubtitleOf(panel.edit, failed, running) : "";
 			async function save(overrideTexts) {
-				if (!isOpen) return { ok: false, error: "" };
+				if (!isOpen || bodyEditPanel.value?.openId !== panel.openId || bodyEditPanel.value.busy) return { ok: false, error: "" };
 				const nextTexts = Array.isArray(overrideTexts) ? overrideTexts : panel.texts;
 				setBodyEditPanel(Object.assign({}, panel, { texts: nextTexts, busy: true, error: "" }));
 				const transitions = typeof tavernOptimisticStoryTransitions !== "undefined" ? tavernOptimisticStoryTransitions : null;
@@ -1264,7 +1302,7 @@
 						if (result.view) liveTavernView.setView(props.sessionId, result.view);
 						notifyTavernDataChanged(["sessions"], "play-controls");
 						tavernCoordination.invalidate(props.sessionId);
-						setBodyEditPanel(null);
+						finish(panel.openId);
 						window.dispatchEvent(new CustomEvent("dsh-tavern-story-mutated", { detail: { sessionId: props.sessionId } }));
 						if (result.composerText.trim() !== "" && props.inputActions && typeof props.inputActions.setDraft === "function") props.inputActions.setDraft(result.composerText);
 						return { ok: true };
@@ -1280,12 +1318,12 @@
 					notifyTavernDataChanged(["sessions"], "play-controls");
 					tavernCoordination.invalidate(props.sessionId);
 					window.dispatchEvent(new CustomEvent("dsh-tavern-story-mutated", { detail: { sessionId: props.sessionId } }));
-					setBodyEditPanel(null);
+					finish(panel.openId);
 					return { ok: true };
 				} catch (error) {
 					const message = String(error && error.message || error);
 					if (editToken && transitions && typeof transitions.revertBodyEdit === "function") transitions.revertBodyEdit(props.sessionId, editToken);
-					setBodyEditPanel(Object.assign({}, panel, { texts: nextTexts, busy: false, error: message }));
+					if (bodyEditPanel.value?.openId === panel.openId) setBodyEditPanel(Object.assign({}, panel, { texts: nextTexts, busy: false, error: message }));
 					return { ok: false, error: message };
 				}
 			}
@@ -1325,32 +1363,38 @@
 				}
 				return function () { handle.close(); };
 			}, [panel && panel.openId, panel && panel.sessionId, canUseNative]);
+			React.useLayoutEffect(function () {
+				if (!isOpen || canUseNative || mobileSheet) return;
+				// Do not steal focus from another field while getBodyEdit was pending.
+				const active = document.activeElement;
+				if (active && active !== document.body && active !== origin.current && !editor.current?.contains(active)) return;
+				editor.current?.querySelector("textarea")?.focus({ preventScroll: true });
+			}, [isOpen, canUseNative, mobileSheet, panel?.openId]);
+			function cancel() { void changeEditor(null); }
+			function onEscape(event) {
+				if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.nativeEvent?.isComposing
+					|| event.keyCode === 229 || document.querySelector("dialog[open]")) return;
+				event.preventDefault();
+				event.stopPropagation();
+				cancel();
+			}
 			React.useEffect(function () {
 				if (!isOpen || canUseNative || !mobileSheet) return;
-				const html = typeof document !== "undefined" ? document.documentElement : null;
-				if (html && html.classList) html.classList.add("dsh-tavern-body-edit-open");
-				function onKeyDown(event) {
-					if (event.key !== "Escape" || event.defaultPrevented) return;
-					const current = panelRef.current;
-					if (current && current.busy) return;
-					event.preventDefault();
-					setBodyEditPanel(null);
-				}
-				if (typeof window !== "undefined") window.addEventListener("keydown", onKeyDown);
+				const html = document.documentElement;
+				html.classList.add("dsh-tavern-body-edit-open");
+				window.addEventListener("keydown", onEscape);
 				return function () {
-					if (html && html.classList) html.classList.remove("dsh-tavern-body-edit-open");
-					if (typeof window !== "undefined") window.removeEventListener("keydown", onKeyDown);
+					html.classList.remove("dsh-tavern-body-edit-open");
+					window.removeEventListener("keydown", onEscape);
 				};
-			}, [isOpen, canUseNative, mobileSheet]);
+			}, [isOpen, canUseNative, mobileSheet, props.sessionId]);
 			if (!isOpen || canUseNative) return null;
-			const isDirty = Array.isArray(panel.edit.parts)
-				&& JSON.stringify(panel.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; })) !== JSON.stringify(panel.texts);
 			let textIndex = 0;
 			const bodyContent = panel.edit.parts.map(function (part, index) {
 				if (part.kind === "html") return h("div", { key: index, className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("playControls.6870c2e7") ?? "HTML 内容保持原样"));
 				if (part.kind !== "text") return null;
 				const current = textIndex++;
-				const lineCount = String(panel.texts[current] ?? "").split("\n").length;
+				const lineCount = String(panel.texts[current] ?? "").split("\n", mobileSheet ? 10 : 60).length;
 				return h("textarea", {
 					key: index,
 					className: "dsh-tavern-regen-input",
@@ -1365,28 +1409,28 @@
 				});
 			});
 			const foot = h("div", { className: "dsh-tavern-question-foot" },
-				h("button", { className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: function () { void save(); } }, panel.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
-				h("button", { className: "dsh-tavern-question-free", disabled: panel.busy, onClick: function () { setBodyEditPanel(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")));
+				h("button", { type: "button", className: "dsh-tavern-question-free", disabled: panel.busy, onClick: cancel }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+				h("button", { type: "button", className: "dsh-tavern-question-primary", disabled: panel.busy, onClick: function () { void save(); } }, panel.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")));
 			if (mobileSheet && typeof bodyPortal === "function") {
 				return bodyPortal(h("div", {
 					className: "dsh-body-edit-backdrop",
 					onPointerDown: function (event) {
-						if (event.target === event.currentTarget && !panel.busy && !isDirty) setBodyEditPanel(null);
+						if (event.target === event.currentTarget && !panel.busy && !bodyEditChanged(panel)) finish(panel.openId);
 					}
 				}, h("div", { className: "dsh-tavern-question fork-body-edit dsh-body-edit-sheet", role: "dialog", "aria-modal": "true", "aria-label": label },
 					h("div", { className: "dsh-tavern-question-head" },
 						h("span", null, label),
-						h("button", { type: "button", className: "dsh-tavern-question-close", disabled: panel.busy, "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { setBodyEditPanel(null); } }, "×")),
+						h("button", { type: "button", className: "dsh-tavern-question-close", disabled: panel.busy, "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: cancel }, "×")),
 					subtitle ? h("div", { className: "dsh-tavern-question-sub" }, subtitle) : null,
 					panel.error ? h("div", { className: "dsh-tavern-choice-error", role: "alert" }, panel.error) : null,
 					h("div", { className: "dsh-body-edit-body" + (panel.texts.length > 1 ? " is-multipart" : "") }, bodyContent),
 					foot)));
 			}
-			return h("div", { className: "dsh-tavern-question fork-body-edit", role: "region", "aria-label": label },
+			return h("div", { key: panel.openId, ref: editor, className: "dsh-tavern-question fork-body-edit", role: "region", "aria-label": label, onKeyDown: onEscape },
 				h("div", { className: "dsh-tavern-question-head" }, h("span", null, label)),
 				subtitle ? h("div", { className: "dsh-tavern-question-sub" }, subtitle) : null,
 				panel.error ? h("div", { className: "dsh-tavern-choice-error", role: "alert" }, panel.error) : null,
-				h("div", { style: { maxHeight: "50vh", overflowY: "auto" } }, bodyContent),
+				h("div", { className: "dsh-body-edit-body" }, bodyContent),
 				foot);
 		}
 
@@ -1527,7 +1571,7 @@
 			const canPortal = typeof ReactDOM !== "undefined" && !!ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && !!document.body;
 			const menuContent = React.createElement("div", { ref: menuRef, className: "dsh-tavern-more-menu dsh-tavern-play-menu", role: open ? "menu" : undefined, "data-leaving": menuPresence.leaving ? "true" : undefined, hidden: !menuPresence.mounted, style: placement || undefined, onKeyDown: menuKeys, onClick: function (event) { if (!menuPresence.leaving && event.target && event.target.closest && event.target.closest("button:not(:disabled)")) closeMenu(); } },
 				React.createElement(TavernStopBackgroundAction, Object.assign({}, props, { inMenu: true })),
-				React.createElement(TavernEditBodyAction, props),
+				React.createElement(TavernEditBodyAction, { ...props, editTrigger: trigger }),
 				React.createElement(TavernRollbackAction, props),
 				React.createElement(TavernUndoRollbackAction, props),
 				React.createElement(TavernDebugButton, { sessionId: props.sessionId, role: "menuitem", label: (globalThis.__dshTavernT?.("playControls.c54cacc5") ?? "遇到问题？交给调试 Agent") }),

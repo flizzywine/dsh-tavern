@@ -479,12 +479,13 @@
 					catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.f8dd25ca") ?? "分叉对话"), error); }
 					finally { setForking(false); }
 				}
-				async function edit() {
+				async function edit(event) {
+					const opener = event.currentTarget;
 					if (editBusy) return;
 					setEditBusy(true);
 					try {
 						const result = await rpc("getBodyEdit", { role: "user", turn, seq: data.seq }, props.sessionId);
-						window.dispatchEvent(new CustomEvent("dsh-tavern-open-body-edit", { detail: { sessionId: props.sessionId, edit: result.edit,
+						window.dispatchEvent(new CustomEvent("dsh-tavern-open-body-edit", { detail: { sessionId: props.sessionId, opener, edit: result.edit,
 							texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }) } }));
 					} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.98e056db") ?? "编辑输入"), error); }
 					finally { setEditBusy(false); }

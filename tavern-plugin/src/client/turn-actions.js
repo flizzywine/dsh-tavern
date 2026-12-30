@@ -84,8 +84,8 @@ function TurnMenu(props) {
             }
         },
             props.onEdit
-                ? h("button", { type: "button", role: "menuitem", disabled: props.editBusy, onClick: props.onEdit }, (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"))
-                : h(TavernEditBodyAction, props),
+                ? h("button", { type: "button", role: "menuitem", disabled: props.editBusy, onClick: event => props.onEdit(event, popup.trigger.current) }, (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"))
+                : h(TavernEditBodyAction, { ...props, editTrigger: popup.trigger }),
             props.latest ? h(TavernUndoRollbackAction, props) : null,
             props.latest ? h(TavernRollbackAction, props) : null) : null);
 }

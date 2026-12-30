@@ -575,7 +575,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		function report(label, error) {
 			if (typeof tavernErrorHub !== 'undefined' && tavernErrorHub && typeof tavernErrorHub.report === 'function') tavernErrorHub.report(label, error)
 		}
-		async function edit() {
+		async function edit(event, opener = event.currentTarget) {
 			if (busy || typeof rpc !== 'function') return
 			setBusy('edit')
 			try {
@@ -593,7 +593,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				}
 				if (target.messageUid && result?.edit?.messageUid !== target.messageUid) throw new Error((globalThis.__dshTavernT?.("storyTranscriptList.0e96dcd3") ?? "这条消息已变化，请重新打开编辑"))
 				if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsh-tavern-open-body-edit', { detail: {
-					sessionId: id, edit: result.edit,
+					sessionId: id, opener, edit: result.edit,
 					texts: result.edit.parts.filter(function (part) { return part.kind === 'text' }).map(function (part) { return part.text })
 				} }))
 			} catch (error) { report(row.role === 'user' ? (globalThis.__dshTavernT?.("common.98e056db") ?? "编辑输入") : (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"), error) }

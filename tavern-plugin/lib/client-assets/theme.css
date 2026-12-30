@@ -792,7 +792,7 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .dsh-tavern-question.fork-body-edit:focus-within { border-color: color-mix(in srgb, var(--fork-accent) 55%, transparent); box-shadow: 0 0 0 3px var(--fork-accent-soft), var(--dsw-shadow-lv2); }
 .fork-body-edit > .dsh-tavern-question-head { margin: 0; padding: 10px 16px 0; color: var(--fork-ink-3); font-size: var(--fork-ui-small, 12px); font-weight: 500; }
 .fork-body-edit > .dsh-tavern-choice-error { margin: 6px 16px 0; }
-.fork-body-edit > div[style] { max-height: min(60vh, 620px) !important; }
+.fork-body-edit[role="region"] > .dsh-body-edit-body { max-height: min(60vh, 620px); overflow-y: auto; }
 .fork-body-edit .dsh-tavern-regen-input {
   display: block; margin: 0; padding: 6px 16px; border: 0; border-radius: 0; background: transparent; box-shadow: none;
   color: var(--fork-ink); font: var(--dsh-content-font-size, 15px)/1.75 var(--fork-font-ui); resize: none; field-sizing: content;
@@ -805,7 +805,13 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-body-edit .dsh-tavern-question-sub { border-top: 1px dashed var(--fork-hairline); }
 .fork-body-edit .dsh-tavern-question-sub { padding: 6px 16px; }
 .fork-body-edit > .dsh-tavern-question-foot { display: flex; justify-content: flex-end; align-items: center; margin: 0; padding: 4px 10px 10px; }
-.fork-body-edit .dsh-tavern-question-free { order: -1; margin: 0; padding: 5px 12px; border-radius: 999px; }
+.fork-body-edit .dsh-tavern-question-free { margin: 0; padding: 5px 12px; }
+.fork-body-edit .dsh-tavern-question-foot > button {
+  min-height: var(--dsh-ui-control-height);
+  border-radius: var(--dsh-ui-control-radius);
+  font-size: var(--dsh-ui-fs-sm);
+}
+.fork-body-edit .dsh-tavern-question-foot > button:focus-visible { outline: var(--dsh-ui-focus-ring); outline-offset: 2px; }
 .dsh-tavern-debug-open { border-style: dashed; }
 
 /* ---------- Card picker: native DSH masonry gallery ---------- */
