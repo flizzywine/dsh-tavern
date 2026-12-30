@@ -57,6 +57,16 @@ export function readTailHistory(raw) {
 }
 
 export function tailStateAfter(previous, retainedId) {
+  if (previous?.storyTip === retainedId && Number.isSafeInteger(previous.turnSeq) && previous.turnSeq >= 1) {
+    return {
+      storyTip: retainedId,
+      turnSeq: previous.turnSeq,
+      accumulatedTailChars: previous.accumulatedTailChars || 0,
+      lastSystemHash: previous.lastSystemHash,
+      sentTailEntries: { ...previous.sentTailEntries },
+      tailHistory: previous.tailHistory || [],
+    }
+  }
   const history = previous.tailHistory || []
   const index = history.findIndex(entry => entry.id === retainedId)
   if (index < 0) return null

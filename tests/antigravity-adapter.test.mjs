@@ -1752,3 +1752,38 @@ test('story rewind: a fresh retry remembers its full system after restart withou
   assert.equal(next.agySessionLineage, retry.agySessionLineage)
   assert.equal(next.messages.at(-1).content[0].text, 'next')
 })
+
+test('story rewind: provider-gap suffix edit restores retained storyTip state', t => {
+  const dshHome = mkdtempSync(join(tmpdir(), 'tavern-rewind-tip-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const state = createAntigravityAdapterState({
+    dshHome, lineageFile: join(dshHome, 'lineage.json'), isForwardSystemPromptEnabled: () => false,
+  })
+  const rule = msg('user', '尾部规则', { kind: 'plugin:dsh-tavern', form: 'writing-rules' })
+  const firstHistory = [msg('user', 'first')]
+  const first = projectAntigravityRequest({
+    sessionId: 'story', provider: 'antigravity', model: 'model-a', system: personaA,
+    messages: [...firstHistory, rule],
+  }, state, { isTavernGame: true })
+  const gapEdited = projectChatHistoryMessages({ chat: { mode: 'story', messages: [
+    { role: 'user', text: 'first' },
+    { role: 'assistant', text: 'agy reply' },
+    { role: 'user', text: 'gap user' },
+    { role: 'assistant', text: 'edited other provider reply', storyEdited: true },
+  ] } })
+  const switched = projectAntigravityRequest({
+    sessionId: 'story', provider: 'antigravity', model: 'model-a', system: personaA,
+    messages: [...gapEdited, msg('user', 'after gap'), rule],
+  }, state, { isTavernGame: true })
+  const full = switched.messages.at(-1).content[0].text
+  assert.equal(switched.agyStoryTurn.rewind?.tip, first.agyStoryTurn.id)
+  assert.match(full, /^System instructions:/)
+  const compact = switched.agyStoryTurn.tailAfter(first.agyStoryTurn.id, full)
+  assert.ok(compact, 'must restore state when the retained turn is previous.storyTip itself')
+  assert.doesNotMatch(compact.text, /System instructions:/)
+  assert.doesNotMatch(compact.text, /尾部规则/)
+  assert.match(compact.text, /after gap/)
+  compact.commit()
+  assert.equal(getAntigravityCacheMeta(switched).turnSeq, 2)
+  assert.equal(getAntigravityCacheMeta(switched).tailSkippedUnits, 1)
+})
