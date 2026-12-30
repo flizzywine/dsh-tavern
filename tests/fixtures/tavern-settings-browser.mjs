@@ -59,7 +59,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   await page.goto('http://tavern.test/')
   if (beforeRender) await page.evaluate(beforeRender)
   let script = await browserReactScript()
-  script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'?modules.react:{});}};`
+  script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'?modules.react:name==='@deepseek-ai/dsh-client-ui-primitives'?{MarkdownText:({text})=>text}:{});}};`
   await page.addScriptTag({ content: script })
   let source = exposeModelSlotGroups ? await readClientSource() : await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   // the core's slot rows component, for a page that also mounts the stage's settings (they take it as an option)

@@ -214,3 +214,36 @@ test('桌面预设逐级返回，保护未保存的修改，窄栏仍能读到�
   }
   assert.equal(calls.some(c => /^(?:set|update|manage|create|delete)/.test(c.method)), false)
 })
+
+test('Skill 按说明与名称检索，搜索展开和原分组独立，同名多用途返回原行', async t => {
+  const skill = { name: 'retell', description: '复述场景', agents: ['card', 'foreground'], source: 'user' }
+  const { page, calls } = await openTavernSettings(t, {
+    section: 'dsh-tavern: Skill library',
+    respond(method) {
+      if (method === 'listSkills') return { skills: [skill, { name: 'other', agents: ['background'], source: 'builtin' }] }
+      if (method === 'getSkill') return { skill: { ...skill, content: '全文' }, references: [] }
+    },
+  })
+  const search = page.getByRole('searchbox', { name: '搜索 Skill' })
+  const item = page.getByRole('button', { name: skill.name, exact: true })
+  const group = page.locator('.dsh-tavern-skill-group').first()
+  await item.first().waitFor()
+  await group.locator('summary').first().press('Enter')
+  assert.equal(await item.count(), 1)
+  await search.fill('复述')
+  assert.equal(await item.count(), 2)
+  assert.equal(await page.locator('.dsh-tavern-skill-group').count(), 2)
+  await search.fill('RETEll')
+  await item.last().press('Enter')
+  await page.getByText('全文', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '返回', exact: true }).press('Enter')
+  await item.last().waitFor()
+  assert.equal(await search.inputValue(), 'RETEll')
+  assert.ok(await item.last().evaluate(node => document.activeElement === node))
+  await search.fill('无匹配')
+  await page.locator('.fork-empty button').click()
+  assert.ok(await search.evaluate(node => document.activeElement === node))
+  assert.equal(await group.getAttribute('open'), null)
+  assert.equal(await page.locator('.dsh-tavern-skill-group').count(), 3)
+  assert.deepEqual(calls.filter(call => /Skill/.test(call.method)).map(call => call.method), ['listSkills', 'getSkill'])
+})

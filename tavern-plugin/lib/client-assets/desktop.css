@@ -588,7 +588,7 @@
 :root[data-dsh-desktop-ui] :is(.dsh-tavern-preset-list, .dsh-tavern-preset-detail, .dsh-tavern-prompt-set-bar) {
   padding-inline: var(--dsh-ui-panel-gutter);
 }
-:root[data-dsh-desktop-ui] .dsh-tavern-preset-list .dsh-tavern-preset-row {
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-preset-list .dsh-tavern-preset-row, .dsh-tavern-skills .dsh-tavern-skill-row) {
   display: flex;
   align-items: center;
   padding: 0;
@@ -612,3 +612,41 @@
 :root[data-dsh-desktop-ui] .dsh-tavern-preset-row-main span { font-size: var(--dsh-ui-fs-xs); color: var(--dsh-ui-text-secondary); }
 :root[data-dsh-desktop-ui] :is(.dsh-tavern-preset-hub-head, .dsh-tavern-preset-row-main):hover:enabled { background: var(--dsh-ui-hover); }
 :root[data-dsh-desktop-ui] :is(.dsh-tavern-preset-hub-head, .dsh-tavern-preset-row-main):focus-visible { outline: var(--dsh-ui-focus-ring); }
+
+/* A Skill may belong to several groups. One tab stop per entry, with the full
+   description in the reader. Leave the drag handle and assignment controls free. */
+:root[data-dsh-desktop-ui] .dsh-tavern-skills > .dsh-ui-panel-search {
+  flex: none;
+  margin-inline: var(--dsh-ui-panel-gutter);
+  padding-inline: var(--dsh-ui-space-3);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-skills .dsh-ui-panel-head > .dsh-ui-actions {
+  grid-column: 1 / -1;
+  justify-content: end;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-skills .dsh-tavern-skill-row {
+  display: block;
+  padding-block: var(--dsh-ui-space-2);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-skill-row .dsh-tavern-resource-group-title {
+  align-items: flex-start;
+  margin: 0;
+  gap: var(--dsh-ui-space-2);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-skill-row .dsh-tavern-resource-name {
+  white-space: normal;
+  font: 600 var(--dsh-ui-fs-sm)/1.6 var(--dsh-ui-font-sans);
+  text-decoration: none;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-skill-row .dsh-ui-panel-subtitle {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-skill-row .dsh-tavern-resource-meta {
+  color: var(--dsh-ui-text-secondary);
+  font: 400 var(--dsh-ui-fs-xs)/24px var(--dsh-ui-font-sans);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-skill-row :is(.dsh-tavern-skill-options, .dsh-tavern-skill-default) { margin-inline-start: 20px; }
+:root[data-dsh-desktop-ui] .dsh-tavern-skill-options summary { width: fit-content; padding-block: var(--dsh-ui-space-1); }
