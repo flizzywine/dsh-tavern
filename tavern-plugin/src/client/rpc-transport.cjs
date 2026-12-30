@@ -34,7 +34,8 @@ function createPresentationQueue(limit = 2) {
 
 const TAVERN_WS_RPC_PATH = '/api/dsh-tavern/ws';
 const MAX_TAVERN_WS_RPC_CHARS = 4 * 1024 * 1024;
-const HTTP_ONLY_TAVERN_RPC_METHODS = new Set(['getAssetPackPresentation', 'getStagePhonePresentation']);
+// A suspended socket may still look open on wake. Start graph sync on HTTP rather than replaying a lost sync.
+const HTTP_ONLY_TAVERN_RPC_METHODS = new Set(['getAssetPackPresentation', 'getStagePhonePresentation', 'pagePluginGraph']);
 
 function isIdempotentTavernRpc(method) {
     if (!method || typeof method !== 'string') return false;
