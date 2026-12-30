@@ -156,7 +156,9 @@ async function startDetachedService({ home, app, launcher, env, previousPid, tim
       if (!ready) throw new Error('通过 launchd 启动服务超时')
       removeJob()
       submitted = false
-      const retained = await readyServiceRecord(home, previousPid)
+      // A busy first render can outlast a single HTTP probe. Retry only the
+      // readiness check, never bootstrap again or accept a replacement service.
+      const retained = await waitForServiceReady(home, previousPid, Math.min(timeoutMs, 5000))
       if (retained?.pid !== ready.pid || retained.startToken !== ready.startToken || retained.startedAt !== ready.startedAt) {
         throw new Error(`卸载 launchd 启动任务后无法确认服务仍在运行：PID ${ready.pid}`)
       }

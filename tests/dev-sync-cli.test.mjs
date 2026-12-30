@@ -13,7 +13,10 @@ const record = { pid: 200, port: 4321, startedAt: '2026-12-27T00:00:00.000Z', st
 
 function managedStart(platform, overrides = {}) {
   const calls = []
+  let now = 0
   const sandbox = vm.createContext({
+    Date: { now: () => now },
+    setTimeout(fn, ms) { now += ms; fn() },
     process: { platform, execPath: '/fixture/node', pid: 42, getuid: () => 501 },
     randomUUID: () => 'fixture-unit',
     path: path.posix,
@@ -27,14 +30,16 @@ function managedStart(platform, overrides = {}) {
       assert.ok(options.timeout > 0)
       return overrides.run?.(command, args) ?? { status: 0 }
     },
-    waitForServiceReady: overrides.wait ?? (async () => record),
-    readyServiceRecord: overrides.retained ?? (async () => record),
+    async readyServiceRecord() {
+      const probe = calls.some(call => call[1] === 'bootout') ? overrides.retained : overrides.wait
+      return probe ? probe() : record
+    },
     readPidRecord: () => record,
     stopOwnedService: async state => calls.push(['stopOwnedService', state.record.pid]),
     inspectRecordedProcess: () => 'gone',
     removePidRecord: (file, current) => calls.push(['removePidRecord', file, current.pid]),
   })
-  for (const name of ['buildLaunchdPlist', 'runServiceManager', 'startDetachedService']) {
+  for (const name of ['buildLaunchdPlist', 'runServiceManager', 'waitForServiceReady', 'startDetachedService']) {
     vm.runInContext(sourceFunction(source, name), sandbox)
   }
   const start = () => sandbox.startDetachedService({
@@ -60,8 +65,21 @@ test('launchd success removes the temporary job and rechecks the original new PI
     ['launchctl', 'bootout', 'gui/501/com.dsh-tavern.dev-sync-start-42'],
     ['unlink', '/fixture/tmp/com.dsh-tavern.dev-sync-start-42.plist'],
   ])
-  for (const retained of [{ ...record, pid: previousPid }, { ...record, startToken: 'different' }, null]) {
+  for (const retained of [{ ...record, pid: previousPid }, { ...record, startToken: 'different' }, { ...record, startedAt: 'later' }, null]) {
     await assert.rejects(managedStart('darwin', { retained: async () => retained }).start(), /无法确认服务仍在运行/)
+  }
+})
+
+test('launchd 移除启动任务后允许一次短暂的 HTTP 超时，仅接受同一个服务进程', async () => {
+  for (const same of [true, false]) {
+    let probes = 0
+    const { start, calls } = managedStart('darwin', {
+      retained: () => ++probes === 1 ? null : same ? record : { ...record, startToken: 'replaced' },
+    })
+    if (same) await start()
+    else await assert.rejects(start(), /无法确认服务仍在运行/)
+    assert.equal(probes, 2)
+    assert.deepEqual(calls.map(call => call[1]).filter(command => ['bootstrap', 'bootout'].includes(command)), ['bootstrap', 'bootout'])
   }
 })
 
