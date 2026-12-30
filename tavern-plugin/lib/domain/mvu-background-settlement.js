@@ -355,6 +355,31 @@ function shenghaoEventCommits(before, after, operation, target) {
   return commits
 }
 
+// Resolve /- against the saved array, counting later appends to the same list.
+// Keep the original pointers for the write gate and for literal "-" object keys.
+function receiptPointers(before, after, operations) {
+  const pointers = operations.map(operationPointers)
+  const ends = new Map()
+  for (let i = operations.length - 1; i >= 0; i--) {
+    const { op, path } = operations[i]
+    if (!path?.endsWith('/-') || !['move', 'add', 'insert'].includes(op)) continue
+    const list = variablesPointer(path).slice(0, -2)
+    const values = valueAtPointer(after, list).value
+    if (!Array.isArray(values)) continue
+    const index = (ends.get(list) ?? values.length) - 1
+    ends.set(list, index)
+    if (op !== 'move' || index < 0) continue
+    const source = pointers[i][0]
+    const moved = valueAtPointer(before, source).value
+    // If the source index still reads the same, an unrelated script write
+    // to the list must not count as evidence of the move.
+    if (sameValue(moved, values[index]) || !sameValue(moved, valueAtPointer(after, source).value)) {
+      pointers[i][1] = list + '/' + index
+    }
+  }
+  return pointers
+}
+
 /** Attribute final state changes to submitted operations and expose silent runtime rejection
  * and values outside the card's declared limits. */
 // `operations` are the background's, `ruleOperations` the rule tools' (written ahead of them, one segment). The gate's
@@ -385,9 +410,11 @@ function auditMvuSettlement(before, after, operations, gate, target, ruleOperati
     ? { failures: [], segments: [], side: { warnings: [] } }
     : gate.check({ source: 'settlement', before, after, operations, ruleOperations })
   const failures = [...checked.failures]
-  for (const operation of [...ruleOperations, ...operations]) {
+  const submitted = [...ruleOperations, ...operations]
+  const targets = receiptPointers(before, after, submitted)
+  for (const [index, operation] of submitted.entries()) {
     const eventCommits = shenghaoEventCommits(before, after, operation, target)
-    const pointers = [...operationPointers(operation), ...eventCommits]
+    const pointers = [...targets[index], ...eventCommits]
     let matched = false
     for (const pointer of pointers) if (claim(pointer)) matched = true
     // A numeric batch can intentionally end where it started, including after a maxStep clamp.

@@ -167,6 +167,72 @@ test('回执截断后，移动的两端和整项修改中的可见字段仍可�
   }
 })
 
+test('移动到数组末尾时，回执截断后仍列出隐藏来源的公开去向', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/hidden', path: '/stat_data/bag/list/-' }
+  const { receipt, data } = await largeInventory(250, [removeFirst, move], { bag: { hidden: 42, list: [] } })
+  assert.deepEqual(data.bag, { list: [42] })
+  const visible = maskMvuReceipt(receipt, { '/items': 'unlisted', '/bag/hidden': 'unlisted' })
+  assert.equal(visible.status, 'updated')
+  assert.deepEqual(visible.changes.map(row => row.path), ['/stat_data/bag/list/0'])
+})
+
+test('相邻元素相同，移到另一数组末尾不会因来源索引值不变而被退回', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/list/-' }
+  for (const size of [250, 1]) {
+    const { receipt, data, replies } = await largeInventory(size, [removeFirst, move], {
+      bag: { src: [42, 42, 9], list: [] }
+    })
+    assert.equal(replies.length, 1)
+    assert.deepEqual(data.bag, { src: [42, 9], list: [42] })
+    assert.ok(receipt.changes.some(row => row.path === '/stat_data/bag/list/0'))
+  }
+})
+
+test('同轮先移除再追加，目标数组长度不变也能核对新值', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/list/-' }
+  const remove = { op: 'remove', path: '/stat_data/bag/list/0' }
+  const { data } = await largeInventory(250, [removeFirst, remove, move], { bag: { src: [42, 42, 9], list: [8] } })
+  assert.deepEqual(data.bag, { src: [42, 9], list: [42] })
+})
+
+test('截断前已有同级变化时，连续追加的相同值仍各自列出', async () => {
+  const moves = ['x', 'y'].map(key => ({ op: 'move', from: '/stat_data/bag/' + key, path: '/stat_data/bag/list/-' }))
+  const { receipt, data } = await largeInventory(199, [removeFirst, ...moves], {
+    bag: { list: [1], x: 42, y: 42 }, script: state => { state.bag.list[0] = 9 }
+  })
+  assert.deepEqual(data.bag.list, [9, 42, 42])
+  assert.deepEqual(receipt.changes.filter(row => row.path.includes('/list/')).map(row => row.path).sort(),
+    ['/stat_data/bag/list/1', '/stat_data/bag/list/2'])
+})
+
+test('连续移动同一来源索引时，去向按追加顺序核对', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/list/-' }
+  const { receipt, data } = await largeInventory(250, [removeFirst, move, move], {
+    bag: { src: [42, 9, 8], list: [] }
+  })
+  assert.deepEqual(data.bag, { src: [8], list: [42, 9] })
+  assert.deepEqual(receipt.changes.filter(row => row.path.includes('/list/')).map(row => row.path),
+    ['/stat_data/bag/list/0', '/stat_data/bag/list/1'])
+})
+
+test('脚本撤销移动时，同级字段或原有数组元素的变化不能充当追加成功', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/src', path: '/stat_data/bag/target/-' }
+  for (const [target, edited] of [[{}, { other: 1 }], [[1], [2]], [[1], [1, 99]], [[1, 9], [42, 9]]]) {
+    const { receipt, data } = await largeInventory(250, [removeFirst, move], {
+      bag: { src: 42, target },
+      script: state => { state.bag = { src: 42, target: edited } }
+    })
+    assert.deepEqual(receipt.dropped.map(row => row.path), [move.path])
+    assert.deepEqual(data.bag, { src: 42, target: edited })
+  }
+})
+
+test('同一数组内移到末尾，首个值相同仍能核对重排', async () => {
+  const move = { op: 'move', from: '/stat_data/bag/src/0', path: '/stat_data/bag/src/-' }
+  const { data } = await largeInventory(250, [removeFirst, move], { bag: { src: [42, 42, 9] } })
+  assert.deepEqual(data.bag.src, [42, 9, 42])
+})
+
 test('已认领 200 处变化时，后续操作仍按实际结果验收', async () => {
   const replace = { op: 'replace', path: '/stat_data/items', value: Array.from({ length: 200 }, (_, i) => -i - 1) }
   for (const refused of [false, true]) {
