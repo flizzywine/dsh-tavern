@@ -20,6 +20,7 @@ const DSH_CARD_ICON_PATHS = {
   // A sort's own order: bars shortening downwards with a down arrow; reversed: bars growing with an up arrow.
   sortForward: 'M4 6h9M4 12h6M4 18h3M17 5v14m0 0l-3-3m3 3l3-3',
   sortReverse: 'M4 6h3M4 12h6M4 18h9M17 19V5m0 0l-3 3m3-3l3 3',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   minus: 'M5 12h14',
   plus: 'M12 5v14M5 12h14',
   select: 'M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2',
@@ -246,6 +247,8 @@ function TavernCardTagChecklist({ tags, state, onToggle, onCreate, disabled, tit
 
 function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place = 'library', sessionId) {
   const scripts = place === 'scripts';
+  const desktop = typeof useTavernDesktopUi === 'function' && useTavernDesktopUi();
+  const measureGrid = desktop && place === 'library';
   const itemLabel = scripts ? (globalThis.__dshTavernT?.("common.16d62386") ?? "剧本") : (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡");
   const tagLabel = scripts ? (globalThis.__dshTavernT?.("cardOrganization.97d8a6c0") ?? "分组") : (globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签");
   const untaggedLabel = scripts ? (globalThis.__dshTavernT?.("cardOrganization.8de957a7") ?? "未分组") : (globalThis.__dshTavernT?.("cardOrganization.2e3d4ee7") ?? "未打标签");
@@ -282,9 +285,10 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
     });
     watched.current.observe(element);
   }, []);
-  // A phone keeps two; wider, as many as leave each card about 100px (10px gaps), at most 6 (owner 11-24: more than 3
-  // in a ~620px panel).
-  const fit = !width ? 6 : width <= 400 ? 2 : Math.max(3, Math.min(6, Math.floor((width + 10) / 110)));
+  // The desktop library measures the content box of the scroll area, including
+  // when a filter yields no cards. A narrower toolbar must not hide the stepper.
+  // Keep the original two-column rule on phones and in the compact pickers.
+  const fit = !width ? 6 : !measureGrid && width <= 400 ? 2 : Math.max(2, Math.min(6, Math.floor((width + 10) / 110)));
   const columns = Math.min(wanted, fit);
   const [managing, setManaging] = React.useState(false);
   const filterPop = useInlinePopup(), sortPop = useInlinePopup({ alignEnd: true }), batchTagPop = useInlinePopup();
@@ -426,13 +430,13 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
       onKeyDown: event => { if (event.key === 'ArrowDown' && !sortPop.open) { event.preventDefault(); sortPop.setOpen(true); } }
     });
     return h(React.Fragment, null,
-      h('div', { className: 'dsh-tavern-card-org-wrap', ref: scripts ? undefined : measure },
+      h('div', { className: 'dsh-tavern-card-org-wrap', ref: scripts || measureGrid ? undefined : measure },
         h('div', { className: 'dsh-tavern-card-organization' },
           h('div', { className: 'dsh-tavern-card-search' },
             // DshUi.Input draws its own icon inside its one frame; the plain fallback places the icon over its input.
             nativeInput ? null : h('span', { className: 'dsh-tavern-card-search-icon', 'aria-hidden': true }, dshCardIcon('search', 15)),
             dshCardInput({
-              type: 'search', role: 'searchbox', className: 'dsh-tavern-card-search-input',
+              type: 'search', role: 'searchbox', className: 'dsh-tavern-card-search-input dsh-ui-panel-search',
               icon: nativeInput ? dshCardIcon('search', 15) : undefined,
               'aria-label': searchLabel, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),
               value: query, onChange: event => setQuery(event.target.value)
@@ -443,6 +447,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
               onClick: () => setQuery('')
             }) : null),
           !scripts && fit > 2 ? h('span', { className: 'dsh-tavern-card-columns', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("cardOrganization.8055bbff") ?? "每行张数") },
+            desktop ? dshCardIcon('grid', 14) : null,
             dshCardIconButton({ icon: dshCardIcon('minus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.a82f3b62") ?? "每行少一张"), disabled: columns <= 2, onClick: () => setColumns(columns - 1) }),
             h('output', { 'aria-live': 'polite', title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardOrganization.180d0b01", { p0: columns }) : ('每行 ' + columns + ' 张')) }, String(columns)),
             dshCardIconButton({ icon: dshCardIcon('plus', 14), label: (globalThis.__dshTavernT?.("cardOrganization.b7695d26") ?? "每行多一张"), disabled: columns >= fit, onClick: () => setColumns(columns + 1) })) : null,
@@ -535,7 +540,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
   function toggleStar(card) { submit({ action: 'cards', paths: [card.path], starred: !card.starred }); }
   function untag(card, tag) { submit({ action: 'cards', paths: [card.path], removeTags: [tag] }); }
   const cardTags = tavernCardTagView(visible, tags);
-  return { visible, cardTags, columns, tags, toolbar, batchBar, tagChecklist, toggleStar, untag, disabled, tagLabel };
+  return { visible, cardTags, columns, gridRef: measureGrid ? measure : undefined, tags, toolbar, batchBar, tagChecklist, toggleStar, untag, disabled, tagLabel };
 }
 
 // The detail page's tags: one quiet line (# 同人 · 长篇世界观 · 待玩, or 「添加标签」) that wraps at any count; a click opens

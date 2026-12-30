@@ -583,8 +583,7 @@
 				? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.196e3c2b", { p0: layoutSum.totalCount, p1: wblFmtTokens(layoutSum.totalTokens) }) : ("常驻排布：当前启用的 " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)))
 				: (globalThis.__dshTavernT?.("common.31e7951f") ?? "常驻排布");
 			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib" }, h("div", { className: "ap-ui ap-library" },
-				h("header", { className: "ap-head" },
-					h("h2", null, (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), h(WorldBookRecallGuide))),
+				h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), help: h(WorldBookRecallGuide) }),
 				h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } }),
 				h("div", { className: "ap-pack-toolbar" },
 					h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT?.("worldbookLibrary.fa3094ee") ?? "搜索世界书"), placeholder: (globalThis.__dshTavernT?.("worldbookLibrary.87a4b154") ?? "搜索世界书或人物卡"), value: searchQuery, onChange: setSearchQuery }),

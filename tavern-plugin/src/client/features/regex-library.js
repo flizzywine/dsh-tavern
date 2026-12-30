@@ -896,14 +896,13 @@
 
             if (data === null) {
                 return h("div", { className: "dsh-tavern-user-profile dsh-tavern-rx" },
-                    h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库"))),
+                    h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库") }),
                     h("div", { className: "dsh-tavern-user-profile-body" },
                         error ? h("p", { role: "alert" }, error) : h(PanelLoading, { label: (globalThis.__dshTavernT?.("regexLibrary.5df5baed") ?? "正在读取正则…") })));
             }
 
             return h("div", { className: "dsh-tavern-user-profile dsh-tavern-rx" },
-                h("div", { className: "dsh-tavern-status-head dsh-tavern-rx-head" },
-                    h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库")),
+                h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库"), className: "dsh-tavern-rx-head" },
                     h("div", { className: "dsh-tavern-rx-head-actions dsh-tavern-library-head-actions" },
                         h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void load(); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
                         h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { importInput.current?.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),
@@ -931,7 +930,7 @@
                     chainPanel(),
                     h("div", { className: "dsh-tavern-rx-toolbar" },
                         h(SearchBox, {
-                            bare: true, inputClassName: "dsh-tavern-rx-search", label: (globalThis.__dshTavernT?.("regexLibrary.f2416ae7") ?? "搜索正则"), placeholder: (globalThis.__dshTavernT?.("regexLibrary.89e701ef") ?? "搜索名称、查找规则或替换内容"),
+                            bare: true, inputClassName: "dsh-tavern-rx-search dsh-ui-panel-search", label: (globalThis.__dshTavernT?.("regexLibrary.f2416ae7") ?? "搜索正则"), placeholder: (globalThis.__dshTavernT?.("regexLibrary.89e701ef") ?? "搜索名称、查找规则或替换内容"),
                             value: query, onChange: setQuery
                         }),
                         h("div", { className: "dsh-tavern-rx-filters" },

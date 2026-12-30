@@ -103,7 +103,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
     const bindingCounts = new Map();
     for (const id of Object.values(library?.cardDefaults || {})) bindingCounts.set(id, (bindingCounts.get(id) || 0) + 1);
     return h("section", { className: "fork-tab-scroll dsh-tavern-wblib", "aria-label": (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理") }, h("div", { className: "ap-ui ap-library" },
-        h("header", { className: "ap-head" }, h("h2", null, (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理"))),
+        h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理") }),
         h("div", { className: "ap-pack-toolbar" },
             h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT?.("playerPersonas.3c8ef28e") ?? "搜索人设"), placeholder: (globalThis.__dshTavernT?.("playerPersonas.3c8ef28e") ?? "搜索人设"), value: query, onChange: setQuery }),
             h("button", { type: "button", className: "dsh-tavern-btn", disabled: !library || busy,

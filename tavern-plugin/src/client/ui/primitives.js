@@ -51,6 +51,22 @@ function placeFloating(anchor, size, view, options) {
     return { top: Math.round(top), left: Math.round(left), maxHeight, up };
 }
 
+// Pages keep their actions, refs and async state. Inset pages already have a
+// padded scroll container. Keep both existing compact layouts (including tag
+// names) so crossing the desktop breakpoint never remounts a file input.
+function DshPanelHeader({ title, help, children, inset, className }) {
+    const h = React.createElement;
+    const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
+    const compact = inset ? "ap-head" : ["dsh-tavern-status-head", className].filter(Boolean).join(" ");
+    return h(inset ? "header" : "div", {
+        className: desktop ? "dsh-ui-panel-head" + (inset ? " is-inset" : "") : compact,
+    }, h(inset ? "h2" : "div", {
+        className: desktop ? "dsh-ui-panel-title" : inset ? undefined : "dsh-tavern-status-title",
+        role: !inset && desktop ? "heading" : undefined,
+        "aria-level": !inset && desktop ? 2 : undefined,
+    }, title, help), children);
+}
+
 function DshButton(props) {
     const h = React.createElement;
     const p = props || {};

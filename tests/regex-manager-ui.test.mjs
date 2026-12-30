@@ -8,6 +8,7 @@ import { createRegexHandlers } from '../tavern-plugin/lib/rpc/regex.js'
 
 const source = await readFile(new URL('../tavern-plugin/src/client/features/regex-library.js', import.meta.url), 'utf8')
 const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+const primitives = await readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8')
 const forkInlineSource = await readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8')
 
 const DATA = {
@@ -98,7 +99,7 @@ async function openLibrary(t, data = DATA, preview) {
     window.parseTextResourceFile = async function () { return { name: 'x.json', text: '[]' }; };
   ` })
   // the page uses the shared controls (Switch, TextArea, InlineField, SearchBox, EmptyState).
-  await page.addScriptTag({ content: forkInlineSource + '\nwindow.PanelLoading = function () { return null; };' })
+  await page.addScriptTag({ content: primitives + '\n' + forkInlineSource + '\nwindow.PanelLoading = function () { return null; };' })
   await page.addScriptTag({ content: source })
   await page.evaluate(() => {
     const React = modules.react

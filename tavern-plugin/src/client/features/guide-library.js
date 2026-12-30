@@ -54,7 +54,7 @@
                 if (name && name !== item.name) await update(item, { name });
             }
             return h("div", { className: "dsh-tavern-user-profile" },
-                h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.75f5f0a8") ?? "Guide 库")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: refresh }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))),
+                h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.75f5f0a8") ?? "Guide 库") }, h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: refresh }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))),
                 h("div", { className: "dsh-tavern-user-profile-body" },
                     h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("guideLibrary.b4f6aaa8") ?? "Guide 会注入模型上下文，用来引导剧情走向和文风。在酒馆状态中保存本局 Guide，在这里选择方案加载。加载会追加到本局，不替换已有指导。")),
                     error ? h("p", { role: "alert" }, error) : null,

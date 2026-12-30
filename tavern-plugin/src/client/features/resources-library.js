@@ -668,8 +668,7 @@
 					}));
 				return h("div", { className: "fork-tab-scroll dsh-tavern-wblib dsh-tavern-script-lib" },
 					h("div", { className: "ap-ui ap-library" },
-						h("header", { className: "ap-head" },
-							h("h2", null, (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库"), h(ScriptLibraryGuide))),
+						h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库"), help: h(ScriptLibraryGuide) }),
 						h("input", { ref: sourceInput, type: "file", style: { display: "none" },
 							onChange: function (event) { const file = event.target.files && event.target.files[0]; importSourceResource(file); event.target.value = ""; } }),
 						organization.toolbar(importButton),

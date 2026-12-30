@@ -21,15 +21,23 @@
 :root[data-dsh-desktop-ui] .dsh-tavern-start > * { max-width: var(--dsh-ui-panel-max); margin-inline: auto; }
 :root[data-dsh-desktop-ui] .dsh-tavern-start-find { margin-bottom: var(--dsh-ui-space-3); }
 :root[data-dsh-desktop-ui] .dsh-tavern-start-find svg { inset-inline-start: 10px; width: 16px; height: 16px; }
-:root[data-dsh-desktop-ui] .dsh-tavern-start-search {
+/* The host's card search draws the frame on a span. PackSearchBox draws it
+   on the input. Target the frame only, never the input inside another frame. */
+:root[data-dsh-desktop-ui] .dsh-tavern-start-search { padding-inline-start: 34px; }
+:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, .dsh-tavern-wblib .ap-pack-toolbar .ap-search > input) {
+  box-sizing: border-box;
+  min-width: 0;
   height: var(--dsh-ui-control-height);
-  padding-inline-start: 34px;
   border: 1px solid var(--dsh-ui-border);
   border-radius: var(--dsh-ui-control-radius);
   background: var(--dsh-ui-panel-fill);
-  font-size: var(--dsh-ui-fs-sm);
+  color: var(--dsh-ui-text);
+  font: 400 var(--dsh-ui-fs-sm)/1.4 var(--dsh-ui-font-sans);
+  box-shadow: none;
 }
-:root[data-dsh-desktop-ui] .dsh-tavern-start-search:focus {
+:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, .dsh-tavern-wblib .ap-pack-toolbar .ap-search > input):focus-within {
+  border-color: var(--dsh-ui-accent);
+  box-shadow: none;
   outline: var(--dsh-ui-focus-ring);
   outline-offset: -1px;
 }
@@ -74,3 +82,59 @@
 :root[data-dsh-desktop-ui] [data-layout="directory"] .dsh-tavern-start-icon { color: var(--dsh-ui-text-secondary); }
 :root[data-dsh-desktop-ui] .dsh-tavern-start .dsh-tavern-start-card:hover:enabled { background-color: var(--dsh-ui-hover); }
 :root[data-dsh-desktop-ui] .dsh-tavern-start-card:focus-visible { outline: var(--dsh-ui-focus-ring); outline-offset: -2px; }
+
+/* Only DshPanelHeader emits these classes. A heading and its actions can wrap
+   independently, e.g. four translated actions in a split regular expression tab. */
+@layer dsh.primitives {
+  :root[data-dsh-desktop-ui] .dsh-ui-panel-head {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--dsh-ui-space-2);
+    padding: var(--dsh-ui-space-3) var(--dsh-ui-panel-gutter);
+  }
+  :root[data-dsh-desktop-ui] .dsh-ui-panel-head.is-inset { padding-inline: 0; }
+}
+:root[data-dsh-desktop-ui] .dsh-ui-panel-head > .dsh-ui-panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--dsh-ui-space-1);
+  margin: 0 auto 0 0;
+  min-width: 0;
+  min-height: var(--dsh-ui-control-height);
+  color: var(--dsh-ui-text);
+  font: 600 var(--dsh-ui-fs-title)/1.4 var(--dsh-ui-font-sans);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+:root[data-dsh-desktop-ui] .dsh-ui-panel-head > :is(.dsh-tavern-library-head-actions, .dsh-tavern-system-prompt-top-actions) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dsh-ui-space-2);
+  min-width: 0;
+  margin: 0;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib > .ap-library {
+  padding: 0 var(--dsh-ui-panel-gutter) var(--dsh-ui-space-6);
+  max-width: var(--dsh-ui-panel-max);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-card-library > .dsh-tavern-card-org-wrap { margin: 0 var(--dsh-ui-panel-gutter) var(--dsh-ui-space-3); }
+:root[data-dsh-desktop-ui] .dsh-tavern-script-lib .dsh-tavern-card-org-wrap,
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib .ap-library > .ap-pack-toolbar { margin: 0 0 var(--dsh-ui-space-3); }
+:root[data-dsh-desktop-ui] .dsh-tavern-script-lib .dsh-tavern-card-organization { margin: 0; }
+:root[data-dsh-desktop-ui] :is(.dsh-tavern-card-organization, .dsh-tavern-wblib .ap-library > .ap-pack-toolbar) {
+  flex-wrap: wrap;
+  gap: var(--dsh-ui-space-1);
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-card-search,
+:root[data-dsh-desktop-ui] .dsh-tavern-wblib .ap-pack-toolbar > .ap-search { flex: 1 1 120px; }
+:root[data-dsh-desktop-ui] .dsh-tavern-card-org-controls { margin-inline-start: auto; flex-wrap: wrap; flex-shrink: 1; }
+:root[data-dsh-desktop-ui] .dsh-tavern-card-columns { margin: 0; }
+:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-head, .dsh-tavern-card-organization, .dsh-tavern-wblib .ap-pack-toolbar) button:focus-visible {
+  outline: var(--dsh-ui-focus-ring);
+  outline-offset: -1px;
+}
+:root[data-dsh-desktop-ui] .dsh-tavern-card-library > .dsh-tavern-resource-body { padding: 0 var(--dsh-ui-panel-gutter) var(--dsh-ui-space-6); }
+:root[data-dsh-desktop-ui] .dsh-tavern-card-library .dsh-tavern-card-masonry { padding: 0; gap: 10px; }
+:root[data-dsh-desktop-ui] .dsh-tavern-card-columns > svg { color: var(--dsh-ui-text-secondary); }
