@@ -219,3 +219,43 @@ test('返回设置时等待异步内容撑开，用户接管后不抢滚动', as
     assert.equal(await options.evaluate(el => el.scrollTop), interrupt ? 0 : 420)
   }
 })
+
+test('从模型页回到酒馆时恢复内层设置页，外层宿主滚动互不干扰', async t => {
+  const page = await openSettings(t)
+  const options = page.locator('.host_options')
+  await options.evaluate(el => {
+    el.style.cssText = 'height:300px;overflow:auto'
+    document.querySelector('.host_navList').addEventListener('click', event => {
+      el.innerHTML = event.target.id === 'dsh-tavern'
+        ? '<div class="dt-scope"><div class="dt-page" style="height:300px;overflow:auto"><div style="height:1800px"></div></div></div>'
+        : '<div style="height:1600px"></div>'
+    })
+  })
+  const choose = async id => {
+    const button = page.locator('.dsh-settings-dock [data-section="' + id + '"]')
+    await button.tap()
+    await page.locator('.dsh-settings-dock [data-section="' + id + '"][aria-current="page"]').waitFor()
+  }
+  const nested = options.locator('.dt-page')
+  await choose('dsh-tavern')
+  await nested.evaluate(el => { el.scrollTop = 750 })
+  await choose('models')
+  await options.evaluate(el => { el.scrollTop = 110 })
+  await choose('dsh-tavern')
+  assert.equal(await nested.evaluate(el => el.scrollTop), 750)
+  await choose('models')
+  await options.evaluate(() => {
+    document.querySelector('.host_navList').addEventListener('click', () => {
+      document.querySelector('.dt-page').setAttribute('aria-busy', 'true')
+    }, { once: true })
+  })
+  await choose('dsh-tavern')
+  assert.equal(await nested.evaluate(el => el.scrollTop), 0)
+  await nested.evaluate(el => {
+    el.insertAdjacentHTML('afterbegin', '<div style="height:544px"></div>')
+    el.removeAttribute('aria-busy')
+  })
+  await page.waitForFunction(() => document.querySelector('.dt-page').scrollTop === 750)
+  await choose('models')
+  assert.equal(await options.evaluate(el => el.scrollTop), 110)
+})

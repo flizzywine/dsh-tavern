@@ -583,3 +583,33 @@ function DshSection(p) {
         title: p.title || "", description: p.subtitle, action: p.actions, variant: "plain", className: p.className,
     }, p.children);
 }
+
+function restoreTavernScroll(options, target, resolve = () => options, cancelled = () => false) {
+    let scroller = resolve();
+    if (scroller) scroller.scrollTop = target;
+    const initial = scroller?.scrollTop || 0;
+    if (initial >= target - 1) return;
+
+    // A lazy section may still be showing its placeholder. Never compete
+    // with a new gesture, keyboard navigation or a host focus change.
+    const view = options.ownerDocument.defaultView;
+    const deadline = view.performance.now() + 1500;
+    const events = ["wheel", "touchstart", "pointerdown", "keydown", "focusin"];
+    let frame;
+    function stop() {
+        view.cancelAnimationFrame(frame);
+        for (const type of events) options.removeEventListener(type, stop, true);
+    }
+    function restore(now) {
+        if (now > deadline || cancelled() || (scroller && Math.abs(scroller.scrollTop - initial) > 1)) return stop();
+        scroller ||= resolve();
+        if (scroller && scroller.scrollHeight - scroller.clientHeight >= target - 1) {
+            scroller.scrollTop = target;
+            return stop();
+        }
+        frame = view.requestAnimationFrame(restore);
+    }
+    for (const type of events) options.addEventListener(type, stop, { capture: true, passive: true });
+    frame = view.requestAnimationFrame(restore);
+    return stop;
+}

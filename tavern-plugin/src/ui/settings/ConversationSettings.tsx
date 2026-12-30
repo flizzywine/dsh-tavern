@@ -168,13 +168,14 @@ const primitives = { Group, Field, PlayerNameField, Row, SwitchRow, StageRow, Pr
   Loading: PanelSkeleton, Rows, Button, Text, Badge }
 
 type PageProps = {
+  pageRef?: React.Ref<HTMLDivElement>
   playable: boolean; regionLabel: string; emptyLabel: string; scope: string; scopeHelp: string; saveState: string; saveText: string
   templateLabel: string; templateAction: string; templateActionLabel: string; saveLabel: string; restoreLabel: string
   onSave: () => void; onRestore: () => void; error: string; notice: string; children?: ReactNode
 }
-export function ConversationSettingsUi({ playable, regionLabel, emptyLabel, scope, scopeHelp, saveState, saveText, templateLabel,
+export function ConversationSettingsUi({ pageRef, playable, regionLabel, emptyLabel, scope, scopeHelp, saveState, saveText, templateLabel,
   templateAction, templateActionLabel, saveLabel, restoreLabel, onSave, onRestore, error, notice, children }: PageProps) {
-  return <TavernUiRoot><PanelPage className="dsh-session-settings" role="region" aria-label={regionLabel}>
+  return <TavernUiRoot><PanelPage ref={pageRef} className="dsh-session-settings" role="region" aria-label={regionLabel}>
     {!playable ? <Empty text={emptyLabel} /> : <>
       <PanelHeader title={regionLabel} help={scope + "。" + scopeHelp} helpLabel={helpLabel(regionLabel)}>
         <Text as="span" tone="secondary" variant="caption" role="status" data-state={saveState}>{saveText}</Text>

@@ -460,11 +460,36 @@ function createConversationSettingsModule({
             h(SessionWritingSkills, { sessionId }));
     }
 
+    // Dock removes inactive tabs. Retain offsets only, scoped to this host.
+    const scrollPositions = new Map();
     function TavernConversationSettingsTab(props) {
         const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
         const mode = useTavernSessionMode(owner);
         const playable = isPlayMode(mode);
         const saveState = useSaveState(owner);
+        const pageRef = React.useRef(null);
+        React.useLayoutEffect(() => {
+            const page = pageRef.current;
+            if (!page || !playable || !owner) return;
+            // The placeholder fields can be taller than the final controls.
+            // Restoring against them lets intermediate layouts clamp the tail.
+            const target = scrollPositions.get(owner) || 0;
+            const stop = restoreTavernScroll(page, target, () =>
+                target && page.querySelector('[data-shape="fields"][aria-busy="true"]') ? null : page);
+            // Dock can remove its header before React cleans up the tab.
+            // Read the last user-visible offset, before that extra height clamps it.
+            let lastTop;
+            const remember = () => { lastTop = page.scrollTop; };
+            page.addEventListener("scroll", remember, { passive: true });
+            return () => {
+                page.removeEventListener("scroll", remember);
+                stop?.();
+                if (lastTop == null && !page.clientHeight) return;
+                scrollPositions.delete(owner);
+                if (scrollPositions.size >= 32) scrollPositions.delete(scrollPositions.keys().next().value);
+                scrollPositions.set(owner, lastTop ?? page.scrollTop);
+            };
+        }, [owner, playable]);
         const [templateAction, setTemplateAction] = React.useState("");
         const [templateNotice, setTemplateNotice] = React.useState("");
         const [templateError, setTemplateError] = React.useState("");
@@ -506,7 +531,7 @@ function createConversationSettingsModule({
         const scopeKey = owner + (reloadKey ? ":r" + reloadKey : "");
         const regionLabel = (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置");
         return h(Modern, {
-            playable, regionLabel, emptyLabel: (globalThis.__dshTavernT?.("conversationSettings.32432bb0") ?? "请选择一个游玩对话"),
+            pageRef, playable, regionLabel, emptyLabel: (globalThis.__dshTavernT?.("conversationSettings.32432bb0") ?? "请选择一个游玩对话"),
             scope: (globalThis.__dshTavernT?.("conversationSettings.4a69040e") ?? "只影响这一局，改动自动保存"),
             scopeHelp: (globalThis.__dshTavernT?.("conversationSettings.2897704a") ?? "已有对话和变量都会保留。切换预设、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。"),
             saveState, saveText: saveState === "saving" ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : saveState === "saved" ? (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") : "",

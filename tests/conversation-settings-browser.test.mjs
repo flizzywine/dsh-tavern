@@ -32,7 +32,20 @@ test('绑定人设后直接更新本局的玩家称呼', async t => {
   const name = page.getByRole('textbox', { name: '玩家称呼' })
   await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '你')
   assert.equal(await name.evaluate(input => Boolean(input.closest('.dt-page.dsh-session-settings')) && !input.closest('.ap-stage')), true)
-  await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:player-personas'))
+  await page.addStyleTag({ content: '.dsh-session-settings{height:275px!important;overflow:auto}' })
+  const panel = page.locator('.dsh-session-settings')
+  const bottom = await panel.evaluate(async el => {
+    el.scrollTop = el.scrollHeight
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return el.scrollTop
+  })
+  assert.ok(bottom > 38)
+  await panel.evaluate(el => {
+    // The desktop dock can temporarily give the outgoing page its header space.
+    el.style.setProperty('height', '313px', 'important')
+    el.getBoundingClientRect()
+    window.__tavernTestOpenTab('dsh-tavern:player-personas')
+  })
   await page.getByRole('button', { name: '打开 诗人' }).click()
   const bind = page.getByRole('button', { name: '绑定人物卡', exact: true })
   if (!await bind.isVisible()) await page.locator('.ap-section-toggle', { hasText: '人物卡' }).click()
@@ -41,6 +54,7 @@ test('绑定人设后直接更新本局的玩家称呼', async t => {
   await page.getByRole('status').filter({ hasText: '已保存' }).waitFor()
   await page.evaluate(() => window.__tavernTestOpenTab('dsh-tavern:conversation-settings'))
   await page.waitForFunction(() => document.querySelector('[aria-label="玩家称呼"]')?.value === '诗人')
+  await page.waitForFunction(top => document.querySelector('.dsh-session-settings')?.scrollTop === top, bottom)
   assert.equal(await page.getByText('本局人设', { exact: true }).count(), 0)
   await name.fill('旅人')
   await name.press('Enter')
