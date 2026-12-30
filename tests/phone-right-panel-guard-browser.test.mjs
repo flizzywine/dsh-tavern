@@ -86,10 +86,15 @@ test('a desktop window narrowed to 375px without a reload folds the open panel, 
   assert.deepEqual(errors,[])
 })
 test('抽屉跟手区线性，边界阻力渐增，松手快慢决定阻尼曲线且无过冲', () => {
-  const { tavernDrawerTravel: travel, tavernDrawerRelease: release } = vm.runInNewContext(
+  const { tavernDrawerGrab: grab, tavernDrawerTravel: travel, tavernDrawerRelease: release } = vm.runInNewContext(
     start.slice(start.indexOf('function tavernDrawerTravel'), start.indexOf('function installTavernPhonePanelSwipe')) +
-    ';({tavernDrawerTravel, tavernDrawerRelease})')
+    ';({tavernDrawerGrab, tavernDrawerTravel, tavernDrawerRelease})')
   for (const width of [360, 430, 768]) {
+    for (const ratio of [0.2, 0.8, 0.95, 0.99]) {
+      const offset = width * ratio, origin = grab(offset, width)
+      assert.ok(Math.abs(travel(origin, width) - offset) < 0.001)
+      assert.ok(travel(origin + 10, width) > offset && travel(origin - 10, width) < offset)
+    }
     assert.equal(travel(-10, width), 0)
     assert.equal(travel(0.75 * width, width), 0.75 * width)
     assert.ok(travel(width, width) < width)
@@ -153,6 +158,25 @@ test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭�
     fire('pointerup', 100, 150)
     const reversed = panel.hasAttribute('data-sidebar-right-open')
     await Promise.all(layer.getAnimations().map(a => a.finished))
+
+    // Catch the drawer while its return transition is still in the resistant zone.
+    fire('pointerdown', 0, 150)
+    fire('pointermove', 388, 150)
+    await frame()
+    const offset = () => new DOMMatrixReadOnly(getComputedStyle(layer).transform).m41
+    const edge = offset()
+    fire('pointercancel', 388, 150)
+    const returning = layer.getAnimations().find(a => a.transitionProperty === 'transform')
+    returning.pause()
+    returning.currentTime = 0
+    fire('pointerdown', 370, 150)
+    fire('pointermove', 380, 150)
+    const caught = offset()
+    await frame()
+    const continued = offset()
+    fire('pointercancel', 380, 150)
+    await Promise.all(layer.getAnimations().map(a => a.finished))
+
     fire('pointerdown', 20, 150)
     fire('pointermove', 140, 150)
     await frame()
@@ -167,8 +191,10 @@ test('右栏纵向滚动不测量祖先，横滑按帧跟手，取消或关闭�
     panel.setAttribute('data-sidebar-right-open', '')
     const reduced = getComputedStyle(layer).transitionDuration
     stop()
-    return { verticalReads, before, drag, cancelled, easing, exit, reversed, start, release, hidden, reduced, scroll: list.scrollTop }
+    return { edge, caught, continued, verticalReads, before, drag, cancelled, easing, exit, reversed, start, release, hidden, reduced, scroll: list.scrollTop }
   })
+  assert.ok(metrics.edge > 350 && Math.abs(metrics.caught - metrics.edge) < 0.1)
+  assert.ok(metrics.continued > metrics.caught && metrics.continued < metrics.caught + 10)
   assert.equal(metrics.reversed, true)
   assert.equal(metrics.verticalReads, 0)
   assert.equal(metrics.before, '')

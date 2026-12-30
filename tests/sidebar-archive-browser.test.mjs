@@ -981,3 +981,38 @@ test('切换会话时合并重复点击，延迟返回的存档不会覆盖最�
   assert.equal(await page.locator('.dt-directory [role=alert]').count(), 0)
   assert.deepEqual(errors, [])
 })
+
+test('连续切换会话预览时标题留在原处，靠近底部只移动到刚好可读', async t => {
+  const { page } = await mountSidebar(t, {
+    archived: [], current: 'p0',
+    initialHistory: Array.from({ length: 12 }, (_, i) => ({
+      sessionId: 'p' + i, chatId: 'p' + i, mode: 'story', cardPath: 'a.png',
+      cardName: '测试卡', title: '存档' + i, createdAt: 2000 - i,
+      preview: { latest: true, floorNo: 7, turnCount: 3, lastRole: 'assistant', messageCount: 7, replyText: '风吹过窗外的银杏树。'.repeat(16) }
+    }))
+  })
+  await page.addStyleTag({ content: 'main{width:265px}.dt-directory-scroll{height:330px;flex:none;overflow-anchor:none}' })
+  const list = page.locator('.dt-directory-scroll')
+  const rows = list.locator('.dt-directory-row')
+  await rows.nth(6).waitFor()
+  const expand = async index => {
+    const row = rows.nth(index)
+    await row.hover()
+    const before = (await row.boundingBox()).y
+    await row.getByRole('button', { name: '展开预览' }).click()
+    await row.locator('[data-expanded=true]').waitFor()
+    return (await row.boundingBox()).y - before
+  }
+  await expand(1)
+  await list.evaluate(el => { el.scrollTop = 100 })
+  assert.ok(Math.abs(await expand(3)) <= 1, '展开新行时上一行收拢不应把点击位置拉走')
+  await rows.nth(3).getByRole("button", { name: "收起预览" }).click()
+  const last = rows.nth(6)
+  await last.evaluate(el => {
+    const list = el.closest('.dt-directory-scroll')
+    list.scrollTop += el.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom
+  })
+  await expand(6)
+  const bounds = await list.boundingBox(), box = await last.boundingBox()
+  assert.ok(Math.abs(bounds.y + bounds.height - box.y - box.height) <= 1)
+})

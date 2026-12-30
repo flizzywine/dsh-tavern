@@ -197,3 +197,25 @@ test('手机设置返回之前的栏目时恢复各自阅读位置', async t => 
   await choose('models')
   assert.equal(await options.evaluate(el => el.scrollTop), 210)
 })
+
+test('返回设置时等待异步内容撑开，用户接管后不抢滚动', async t => {
+  const page = await openSettings(t)
+  const options = page.locator('.host_options')
+  await options.evaluate(el => { el.style.cssText = 'height:300px;overflow:auto' })
+  const choose = async id => {
+    await page.locator('.dsh-settings-dock [data-section="' + id + '"]').tap()
+    await page.locator('.dsh-settings-dock [data-section="' + id + '"][aria-current="page"]').waitFor()
+  }
+  const height = n => options.evaluate((el, n) => { el.firstElementChild.style.height = n + 'px' }, n)
+  await choose('dream-skin')
+  for (const interrupt of [false, true]) {
+    await options.evaluate(el => { el.scrollTop = 420 })
+    await choose('models')
+    await height(80)
+    await choose('dream-skin')
+    if (interrupt) await options.dispatchEvent('wheel', { deltaY: 12 })
+    await height(1600)
+    await options.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await options.evaluate(el => el.scrollTop), interrupt ? 0 : 420)
+  }
+})

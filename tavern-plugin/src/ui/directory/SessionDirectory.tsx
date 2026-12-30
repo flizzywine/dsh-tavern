@@ -144,14 +144,16 @@ type RowProps = {
   canDelete: boolean
   t: (text: string) => string
   manageLabel: string
+  togglePreview: (id: string, row: HTMLElement | null) => void
   dispatch: (command: string, item: Game, label: string) => void
 }
 
 const DirectoryRow = React.memo(function DirectoryRow({
   item, label, description, hasPreview, saved, checked, managing, active, expanded,
-  waiting, generating, unread, disabled, canArchive, canRescue, canDelete, t, manageLabel, dispatch,
+  waiting, generating, unread, disabled, canArchive, canRescue, canDelete, t, manageLabel, togglePreview, dispatch,
 }: RowProps) {
   const id = item.sessionId
+  const row = React.useRef<HTMLDivElement>(null)
   const send = (command: string) => dispatch(command, item, label)
   const actions = [
     { id: 'rename', label: t('重命名') },
@@ -161,7 +163,7 @@ const DirectoryRow = React.memo(function DirectoryRow({
     ...(canDelete ? [{ id: 'delete', label: t('彻底删除'), danger: true }] : []),
   ]
   return (
-    <div role="listitem">
+    <div ref={row} role="listitem">
       <NavigationRow
         rowClassName="dt-directory-row"
         data-session-id={id}
@@ -193,7 +195,7 @@ const DirectoryRow = React.memo(function DirectoryRow({
         disabled={disabled || (!managing && saved && !hasPreview)}
         onClick={() => {
           if (managing) send('pick')
-          else if (saved) send('expand')
+          else if (saved) togglePreview(id, row.current)
           else send('open')
         }}
         actions={
@@ -205,7 +207,7 @@ const DirectoryRow = React.memo(function DirectoryRow({
                   name={expanded ? 'up' : 'down'}
                   label={t(expanded ? '收起预览' : '展开预览')}
                   aria-expanded={expanded}
-                  onClick={() => send('expand')}
+                  onClick={() => togglePreview(id, row.current)}
                 />
               )}
               <Dropdown
@@ -274,6 +276,22 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
   const [expanded, toggle] = useState<Record<string, boolean>>({})
   const [resultGroups, toggleResult] = useState<Record<string, boolean>>({})
   const [details, show] = useState('')
+  const previewAnchor = React.useRef<{ row: HTMLElement; top: number } | null>(null)
+  const togglePreview = React.useCallback((id: string, row: HTMLElement | null) => {
+    if (row) previewAnchor.current = { row, top: row.getBoundingClientRect().top }
+    show(previous => previous === id ? '' : id)
+  }, [])
+  React.useLayoutEffect(() => {
+    const anchor = previewAnchor.current
+    previewAnchor.current = null
+    const viewport = list.current
+    if (!anchor || !viewport?.contains(anchor.row)) return
+    // Keep the tapped title still when a previous preview above it folds.
+    const rect = anchor.row.getBoundingClientRect()
+    const top = viewport.getBoundingClientRect().top + viewport.clientTop
+    const target = Math.max(top, Math.min(anchor.top, top + viewport.clientHeight - rect.height))
+    if (Math.abs(rect.top - target) >= 1) viewport.scrollTop += rect.top - target
+  }, [details])
   const [selected, select] = useState<Game>()
   const [title, rename] = useState('')
   const [selection, setBatch] = useState<Game[]>([])
@@ -377,9 +395,6 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
         break
       case 'open':
         void Promise.resolve(a.onSelectSession(item)).catch(err => fail(String(err)))
-        break
-      case 'expand':
-        show(details === id ? '' : id)
         break
       case 'rename':
         fail('')
@@ -498,7 +513,7 @@ export function SessionDirectory({ adapter: a }: { adapter: SessionDirectoryAdap
                   unread={unread.get(id)} disabled={disabled} canArchive={!!a.onToggleArchive}
                   canRescue={!!a.onRescue && !saved && a.mode === 'play'}
                   canDelete={!!(a.onDelete || (a.onBatchDelete && item.chatId))}
-                  t={t} manageLabel={t('管理')} dispatch={dispatch}
+                  t={t} manageLabel={t('管理')} togglePreview={togglePreview} dispatch={dispatch}
                 />
               )
             }}

@@ -232,6 +232,13 @@ function tavernDrawerTravel(distance, width) {
  return edge + range * (1 - Math.exp(-(distance - edge) / range));
 }
 
+// Invert the edge resistance once when catching an in-flight drawer.
+// Applying travel directly to the painted offset would damp it twice.
+function tavernDrawerGrab(position, width) {
+ const edge = width * 0.8, range = width - edge;
+ return position <= edge ? position : edge - range * Math.log(Math.max(1e-6, (width - position) / range));
+}
+
 // Normalized critically damped spring x(t) = 1 - (1 + (w-v)t) exp(-wt).
 // Compute once on release. CSS interpolates on the compositor at the actual
 // display rate, without scheduling JS work on each frame of the settling tail.
@@ -335,8 +342,10 @@ function installTavernPhonePanelSwipe(options) {
     if (matrix && matrix !== "none" && view.DOMMatrixReadOnly) track.origin = new view.DOMMatrixReadOnly(matrix).m41;
     track.layers = layers.map(el => ({ el, transform: el.style.transform, priority: el.style.getPropertyPriority("transform"), transition: el.style.transition }));
     track.painted = Math.max(0, track.direction * track.origin);
+    track.origin = track.direction * tavernDrawerGrab(track.painted, track.width);
     for (const { el } of track.layers) {
      clearRelease(el);
+     if (track.painted) el.style.setProperty("transform", `translate3d(${track.direction * track.painted}px, 0, 0)`, "important");
      el.style.transition = "none";
     }
    }

@@ -113,7 +113,32 @@ function MobileSettingsControls({ panel, close, options, list, rows, active }) {
         const id = destination.current;
         destination.current = null;
         if (id !== active.id) return;
-        options.scrollTop = positions.current.get(id) || 0;
+        const target = positions.current.get(id) || 0;
+        options.scrollTop = target;
+        const initial = options.scrollTop;
+        if (initial >= target - 1) return;
+
+        // A lazy section may still be showing its placeholder. Never compete
+        // with a new gesture, keyboard navigation or a host focus change.
+        const view = options.ownerDocument.defaultView;
+        const deadline = view.performance.now() + 1500;
+        const events = ["wheel", "touchstart", "pointerdown", "keydown", "focusin"];
+        let frame;
+        function stop() {
+            view.cancelAnimationFrame(frame);
+            for (const type of events) options.removeEventListener(type, stop, true);
+        }
+        function restore(now) {
+            if (now > deadline || destination.current || Math.abs(options.scrollTop - initial) > 1) return stop();
+            if (options.scrollHeight - options.clientHeight >= target - 1) {
+                options.scrollTop = target;
+                return stop();
+            }
+            frame = view.requestAnimationFrame(restore);
+        }
+        for (const type of events) options.addEventListener(type, stop, { capture: true, passive: true });
+        frame = view.requestAnimationFrame(restore);
+        return stop;
     }, [active.id, options]);
 
     function select(row) {
