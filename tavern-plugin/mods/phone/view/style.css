@@ -282,6 +282,7 @@ body[data-scheme=dark] #settings-app, body[data-scheme=dark] #phone-app, body[da
 .pref-icon[data-key=statusBar], .pref-icon[data-key=clockText], .pref-icon[data-key=carrier], .pref-icon[data-key=signal] { background: #636366; }
 .pref-icon[data-key=battery] { background: #248a3d; }
 .pref-icon[data-key=sound] { background: #e82e44; }
+.pref-icon[data-key=autoPhoto] { background: var(--accent); color: var(--accent-ink); }
 .pref-icon svg, .photo-import svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 /* A row is one line, like iOS: a value never truncates (a time keeps its natural width). A colour value gives way first —
    its words wrap onto a clipped second line and the swatch alone stands for the value — so nothing shows a bare "…";
@@ -461,6 +462,28 @@ article[data-side=out].end .bubble { border-bottom-right-radius: 5px; }
 article.end .bubble::before { content: ""; position: absolute; bottom: 0; left: -5px; width: 12px; height: 13px; background: inherit; clip-path: path("M5 0H12V13H0C3.6 12.2 5 9.6 5 5.5Z"); }
 article[data-side=out].end .bubble::before { left: auto; right: -5px; transform: scaleX(-1); }
 .bubble p { margin: 0; white-space: pre-wrap; display: inline; }
+@media (orientation: landscape) {
+  body[data-surface=sheet] article[data-form=photo] .bubble, body[data-surface=sheet] .message-preview { --pt: min(1px, 100vh / 393); }
+  body[data-surface=sheet] .message-photo { max-height: 24vh; }
+}
+article[data-form=photo] .bubble { display: flex; flex-direction: column; width: calc(224 * var(--pt)); padding: calc(4 * var(--pt)); }
+article[data-form=photo] .bubble p { padding: calc(5 * var(--pt)) calc(8 * var(--pt)); }
+.message-photo { order: -1; position: relative; width: 100%; aspect-ratio: 4/3; overflow: hidden; border-radius: calc(14 * var(--pt));
+  display: flex; flex-direction: column; gap: .35em; align-items: center; justify-content: center; font-size: calc(15 * var(--pt));
+  color: var(--ink); background: linear-gradient(150deg, var(--surface), color-mix(in srgb, var(--accent) 25%, var(--surface))); }
+.message-photo:disabled { cursor: default; }
+.message-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.message-photo svg, .download-ring { width: max(36px, calc(42 * var(--pt))); aspect-ratio: 1; border-radius: 50%; }
+.message-photo svg { padding: .6em; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; fill: none; background: var(--surface); }
+.download-ring { border: 3px solid var(--app-line); border-top-color: currentColor; animation: spin .9s linear infinite; }
+body[data-motion=reduced] .download-ring { animation: none; }
+.message-preview { margin: 0; padding: var(--safe-top, 0px) 0 var(--safe-bottom, 0px); border: none; width: 100%; height: 100%; max-width: none; max-height: none;
+  background: var(--surface); color: var(--ink); font: calc(17 * var(--pt))/1.3 var(--font); }
+.message-preview[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.message-preview img { width: 100%; height: 100%; object-fit: contain; }
+.message-preview button { min-height: max(36px, calc(48 * var(--pt))); padding-inline: 1em; font-weight: 600; }
+.message-preview button:first-child { justify-self: end; }
+.message-preview [role=status] { text-align: center; color: var(--ink-2); }
 .bubble.sticker { background: none; padding: 0 2px; font-size: 44px; line-height: 1.1; }
 .bubble.sticker::before { display: none; }
 .note { flex: none; align-self: center; padding: 2px 8px; border-radius: 10px; font: 500 10.5px/15px var(--sys); color: var(--ink); background: color-mix(in srgb, var(--accent) 14%, var(--surface)); white-space: nowrap; }
