@@ -8,6 +8,9 @@ import { createWorldbookFiles } from '../tavern-plugin/lib/domain/worldbook-file
 import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook-files.js'
 import { virtualHash, virtualScope } from '../tavern-plugin/lib/domain/worldbook-virtual-state.js'
 import { installWorldbookSkillRead } from '../tavern-plugin/lib/domain/worldbook-skill-read.js'
+import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
+import { mergeWorldBooks } from '../tavern-plugin/lib/domain/worldbook-merge.js'
+import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 
 // Opt-in official-source integration: native registry, Cordis, skill catalog,
 // read definition and full tool dispatch/permission/schema/render pipeline.
@@ -196,4 +199,86 @@ test('native list, grep and read pipeline isolates files and background leases w
   failure(await query(a, { action: 'write', query: '薛姨妈' }))
   const aborted = new AbortController(); aborted.abort()
   failure(await execute(b, 'grep_lorebook', { query: 'SECRET' }, aborted.signal))
+
+  await t.test('query_lorebook read explains an exact conditional entry without disclosing its content', async () => {
+    const gated = "<%_ if ((Number(_rb['向导']) || 0) >= 40) { _%>" +
+      '受条件保护的正文<%_ } _%>'
+    const book = (name, entries) => ({ source: { kind: 'standalone', path: name + '.json' },
+      document: { name, entries: Object.fromEntries(entries.map((entry, uid) => [uid, { uid, ...entry }])) } })
+    const main = book('主册', [{ comment: '静态设定', content: '静态正文', key: ['共用别名'] }])
+    const extra = book('补充册', [
+      { comment: '人物：向导', key: ['Scout', '共用别名'], keysecondary: ['次要识别词'], content: gated },
+      { comment: '停用向导', disable: true, content: gated },
+      { comment: '[mvu_update] 结算向导', key: ['结算向导'], content: gated },
+      { comment: '[mvu_code] 程序向导', key: ['程序向导'], content: gated },
+      { comment: '[dsht-event] 插件控制', key: ['插件控制'], content: gated },
+      { comment: '隐藏_向导', content: gated },
+      { comment: '控制器', content: '<% if (getwi("secrets")) { %>保护文字<% } %>' },
+      { comment: '未知脚本', content: '<% doSomething() %>保护文字' },
+      { content: '<% if (allowed) { %>\n# 受保护的标题\n<% } %>' }
+    ])
+    const merged = mergeWorldBooks([main, extra])
+    const worldBook = { view: inspectWorldBookDocument(merged.document), mergedSources: merged.sources }
+    const game = states.get(a)
+    game.worldBook = worldBook
+    game.chat.messages = []
+    const readQuery = async (word, caller = a) => success(await query(caller, { action: 'read', query: word })).text
+    const expectMiss = async (word, caller) => assert.match(await readQuery(word, caller), /^没有匹配的世界书条目。/, word)
+    assert.equal(success(await query(a, { action: 'list' })).text, '静态设定')
+    assert.deepEqual(success(await query(a, { action: 'search', query: '人物：向导 受条件保护的正文' })),
+      { text: '没有匹配的世界书条目。', ids: [] })
+    assert.equal(await readQuery('共用别名'), '静态正文')
+    for (const word of ['人物：向', 'Sco', '次要识别词', '受条件保护的正文', '停用向导', '结算向导',
+      '程序向导', '插件控制', '隐藏_向导', '控制器', '未知脚本', '受保护的标题']) await expectMiss(word)
+    await expectMiss('人物：向导', b)
+    failure(await query(background, { action: 'read', query: 'Scout' }))
+    assert.match(output(await direct(a, 'Scout')), /^没有匹配的世界书条目。/)
+
+    // A renderer stub stands in for an eligible template's output. The tool
+    // can read a saved projection after keyword activation without rendering it.
+    const renderCalls = []
+    const project = createForegroundWorldbook({ bound: async () => worldBook, globalVariables: async () => ({}),
+      runtime: async () => ({ async render(text) {
+        renderCalls.push(text)
+        return { ok: true, text: '已经激活的快照正文', scopes: {} }
+      } }) })
+    try {
+      const unmatched = await project({ chat: game.chat, card: {}, turn: 1, requestKey: 'miss', userText: '问路' })
+      assert.equal(unmatched.error, null)
+      assert.deepEqual(renderCalls, [])
+      const activated = await project({ chat: game.chat, card: {}, turn: 2, requestKey: 'match', userText: 'Scout' })
+      assert.equal(activated.error, null)
+      assert.deepEqual(renderCalls, [gated])
+      game.chat.worldBookVirtualState = activated.virtualState
+      assert.equal(await readQuery('人物：向导'), '已经激活的快照正文')
+      assert.deepEqual(renderCalls, [gated])
+      delete game.chat.worldBookVirtualState
+    } finally {
+      project.dispose()
+    }
+
+    for (const word of ['人物:向导', ' ＳＣＯＵＴ ']) {
+      const result = await query(a, { action: 'read', query: word })
+      const value = success(result)
+      assert.deepEqual(Object.keys(value), ['text'])
+      assert.equal(result.meta?.worldbookRead, undefined)
+      assert.match(value.text, /动态条件条目.*不要.*重试.*search/)
+      assert.doesNotMatch(value.text, /向导|受条件保护的正文|<%|_rb/)
+    }
+
+    // A preprocessor can hide other entries. Missing or stale visibility
+    // fails closed, and even a valid view grants only its recorded refs.
+    worldBook.view.entries.push({ ref: 'preprocessor', content: '@@preprocessing\n<% getwi("scout") %>' })
+    await expectMiss('Scout')
+    const visible = worldBook.view.entries.find(entry => entry.title === '静态设定')
+    game.chat.worldBookVirtualState = { scope: virtualScope(game.chat), schemaVersion: 1,
+      visibility: { refs: [visible.ref], version: virtualHash(worldBook.view.entries) } }
+    assert.equal(await readQuery('静态设定'), '静态正文')
+    await expectMiss('Scout')
+    const scout = worldBook.view.entries.find(entry => entry.title === '人物：向导')
+    game.chat.worldBookVirtualState.visibility.refs.push(scout.ref)
+    assert.match(await readQuery('Scout'), /动态条件条目/)
+    game.chat.worldBookVirtualState.visibility.version = 'stale'
+    await expectMiss('Scout')
+  })
 })

@@ -18,7 +18,10 @@ export function registerWorldbookFileTools(tools, files) {
   }
 
   async function read(args, exec, { field = 'keyword', prefix = '' } = {}) {
-    const result = await files.readByKeyword({ keyword: args[field], offset: args.offset }, lookup(exec))
+    const result = await files.readByKeyword({ keyword: args[field], offset: args.offset, dynamicHint: field === 'query' }, lookup(exec))
+    if (result.status === 'dynamic_unavailable') {
+      return { text: '已匹配到动态条件条目，当前没有可读取的正文。请不要为此条目重试 read 或改用 search，使用已有上下文继续。' }
+    }
     if (result.status === 'not_found') {
       const searchTool = field === 'query' ? 'query_lorebook 的 action="search"' : 'grep_lorebook'
       return { text: `没有匹配的世界书条目。请将完整标题、别名、单个短关键词或候选 ID 原样填入 ${field}。需要用多个短词搜索时，使用 ${searchTool}。` }
