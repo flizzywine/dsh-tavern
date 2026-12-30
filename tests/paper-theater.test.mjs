@@ -6,9 +6,13 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { build } from 'esbuild'
 import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.js'
+import { packPaperTheaterArchive, unpackPaperTheaterArchive, PAPER_PACK_FORMAT } from '../tavern-plugin/lib/paper-theater/pack.js'
 import { compileReading, splitReading, marker, SCENES } from '../tavern-plugin/lib/paper-theater/contract.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { buildPaperPreviewBundle } from '../bin/build-tavern-client.mjs'
+import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
+import { decodeMedia } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/media.js'
+import { writeZip } from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 
 function makeHarness(t, cards = new Map([['s1', 'cards/雾港.json'], ['s2', 'cards/他乡.json']]), extra = {}) {
   let root
@@ -479,4 +483,281 @@ test('Web 四页管理界面支持主页、包页、新建组件、改词保别�
   const finalView = await service.request({ sessionId: 's1', op: 'read' })
   assert.equal(finalView.enabled, true)
   assert.ok(finalView.groups.find(g => g.id === 'custom').items.some(i => i.name === '港口密函'))
+})
+
+test('.dshpt 打包解包往返：内置组、本卡自建（含封面与 Rive）、跨组已选与纯文字 JSON 兼容', async t => {
+  const service = await makeHarness(t)
+  const webpBytes = await readFile(new URL('../tavern-plugin/lib/paper-theater/headland.webp', import.meta.url))
+  const riveBytes = Buffer.concat([Buffer.from('RIVE'), Buffer.from([7, 0, 0, 0, 1, 2, 3, 4])])
+  const init = await service.request({ sessionId: 's1', op: 'read' })
+
+  // 导出内置组 harbor
+  const harborPacked = await service.exportPack({ sessionId: 's1', scope: 'group', groupId: 'harbor' })
+  assert.ok(harborPacked.filename.endsWith('.dshpt'))
+  assert.equal(harborPacked.meta.format, PAPER_PACK_FORMAT)
+  const harborUnpacked = await unpackPaperTheaterArchive({ bytes: harborPacked.bytes })
+  assert.equal(harborUnpacked.items.length, 12)
+  assert.ok(harborUnpacked.stats.images > 0)
+  assert.equal(harborUnpacked.warnings.length, 0)
+
+  // 新建带上传封面与 Rive 动画的自建插画并导出 custom 组
+  await service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: init.card,
+    revision: 0,
+    enabled: false,
+    selected: [...init.selected, 'custom/harbor-shot'],
+    off: [],
+    overrides: {},
+    custom: [{
+      id: 'harbor-shot',
+      base: 'coast-etch',
+      template: 'scene',
+      name: '海港秘景',
+      trigger: '海港秘景',
+      aliases: [],
+      note: '秘景',
+      sample: ['雾中海港'],
+      cover: { upload: webpBytes.toString('base64') },
+      animation: { upload: riveBytes.toString('base64') },
+      stateMachine: 'Main'
+    }],
+    edits: {}
+  })
+  const customPacked = await service.exportPack({ sessionId: 's1', scope: 'group', groupId: 'custom' })
+  assert.equal(customPacked.reading.items[0].effect, 'rive')
+  assert.equal(customPacked.reading.items[0].stateMachine, 'Main')
+  assert.ok(Array.isArray(customPacked.reading.items[0].art) && customPacked.reading.items[0].art.length === 1)
+  const customUnpacked = await unpackPaperTheaterArchive({ bytes: customPacked.bytes })
+  assert.equal(customUnpacked.stats.images, 1)
+  assert.equal(customUnpacked.stats.animations, 1)
+
+  // 跨组导出当前卡已选组件
+  const selectedPacked = await service.exportPack({ sessionId: 's1', scope: 'selected' })
+  const selectedUnpacked = await unpackPaperTheaterArchive({ bytes: selectedPacked.bytes })
+  assert.ok(selectedUnpacked.items.some(i => i.id === 'harbor-shot'))
+  assert.ok(selectedUnpacked.items.some(i => i.id === 'chapter-rule'))
+  assert.ok(selectedUnpacked.items.some(i => i.id === 'wax-letter'))
+
+  // 宽容导入纯文字裸 reading.json
+  const bareJson = Buffer.from(JSON.stringify({
+    format: 'dsh.paper-theater/1',
+    items: [{ id: 'bare-note', name: '素笺', template: 'note', trigger: '素笺', sample: ['你好世界', '旅人'] }]
+  }), 'utf8')
+  const bareUnpacked = await unpackPaperTheaterArchive({ bytes: bareJson, filename: 'my-notes.json' })
+  assert.equal(bareUnpacked.meta.id, 'my-notes')
+  assert.equal(bareUnpacked.items.length, 1)
+  assert.equal(bareUnpacked.stats.images, 0)
+})
+
+test('.dshpt 安全与格式校验拒绝恶意/篡改/尺寸不符包', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'dshpt-neg-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const webpBytes = await readFile(new URL('../tavern-plugin/lib/paper-theater/headland.webp', import.meta.url))
+  const validReading = {
+    format: 'dsh.paper-theater/1',
+    images: [{ id: 'img1', name: '灯塔', path: 'assets/img1.webp', alt: '灯塔', width: 1280, height: 545 }],
+    items: [{ id: 's1', name: '海景', template: 'scene', trigger: '海景', sample: ['灯塔'], art: ['img1'] }]
+  }
+  const validPack = {
+    format: PAPER_PACK_FORMAT,
+    id: 'safe-pack',
+    name: '测试包'
+  }
+
+  // 非法垃圾二进制
+  await assert.rejects(() => unpackPaperTheaterArchive({ bytes: Buffer.from([0x00, 0xff, 0xfe, 0x80]) }), /不支持的文件格式/)
+
+  // 含图片的裸 reading.json 拒绝导入
+  await assert.rejects(() => unpackPaperTheaterArchive({ bytes: Buffer.from(JSON.stringify(validReading)) }), /\.dshpt/)
+
+  // 夹带 HTML 文件
+  const htmlZipPath = join(dir, 'html.dshpt')
+  await writeZip(htmlZipPath, [
+    { path: 'pack.json', data: Buffer.from(JSON.stringify(validPack)) },
+    { path: 'reading.json', data: Buffer.from(JSON.stringify(validReading)) },
+    { path: 'assets/img1.webp', data: webpBytes },
+    { path: 'evil.html', data: Buffer.from('<script>alert(1)</script>') }
+  ])
+  await assert.rejects(() => unpackPaperTheaterArchive({ filePath: htmlZipPath }), /不允许的文件/)
+
+  // 篡改 integrity 哈希
+  const badHashZipPath = join(dir, 'bad-hash.dshpt')
+  await writeZip(badHashZipPath, [
+    { path: 'pack.json', data: Buffer.from(JSON.stringify({ ...validPack, integrity: { 'assets/img1.webp': 'sha256:' + '0'.repeat(64) } })) },
+    { path: 'reading.json', data: Buffer.from(JSON.stringify(validReading)) },
+    { path: 'assets/img1.webp', data: webpBytes }
+  ])
+  await assert.rejects(() => unpackPaperTheaterArchive({ filePath: badHashZipPath }), /完整性校验失败/)
+
+  // 图片声明尺寸与实际不符
+  const badSizeReading = {
+    ...validReading,
+    images: [{ ...validReading.images[0], width: 640, height: 480 }]
+  }
+  const badSizeZipPath = join(dir, 'bad-size.dshpt')
+  await writeZip(badSizeZipPath, [
+    { path: 'pack.json', data: Buffer.from(JSON.stringify(validPack)) },
+    { path: 'reading.json', data: Buffer.from(JSON.stringify(badSizeReading)) },
+    { path: 'assets/img1.webp', data: webpBytes }
+  ])
+  await assert.rejects(() => unpackPaperTheaterArchive({ filePath: badSizeZipPath }), /尺寸与清单不符/)
+
+  // 伪造 Rive 魔数
+  const badRiveReading = {
+    ...validReading,
+    items: [{ id: 's1', name: '海景', template: 'scene', trigger: '海景', sample: ['灯塔'], art: ['img1'], effect: 'rive', rive: 'assets/fake.riv' }]
+  }
+  const badRiveZipPath = join(dir, 'bad-rive.dshpt')
+  await writeZip(badRiveZipPath, [
+    { path: 'pack.json', data: Buffer.from(JSON.stringify(validPack)) },
+    { path: 'reading.json', data: Buffer.from(JSON.stringify(badRiveReading)) },
+    { path: 'assets/img1.webp', data: webpBytes },
+    { path: 'assets/fake.riv', data: Buffer.from('FAKE_RIVE_CONTENT') }
+  ])
+  await assert.rejects(() => unpackPaperTheaterArchive({ filePath: badRiveZipPath }), /Rive/)
+
+  // 路径穿越
+  const traversalZipPath = join(dir, 'traversal.dshpt')
+  await writeZip(traversalZipPath, [
+    { path: 'pack.json', data: Buffer.from(JSON.stringify(validPack)) },
+    { path: 'reading.json', data: Buffer.from(JSON.stringify(validReading)) },
+    { path: '../evil.webp', data: webpBytes }
+  ]).catch(() => null)
+  // writeZip 本身即拒绝 ../，若已生成则解包也必须拒绝
+  const existsTraversal = await readFile(traversalZipPath).then(() => true, () => false)
+  if (existsTraversal) {
+    await assert.rejects(() => unpackPaperTheaterArchive({ filePath: traversalZipPath }))
+  }
+})
+
+test('.dshpt 与真实 Asset Pack v2 集成：导入落库绑卡、冲突跳过、scenes 透出、更新与保留两份、再导出闭环', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'paper-pack-v2-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = createProfileDataStore({ dataRoot: join(root, 'data') })
+  const assetLib = createAssetPackService({
+    assetRoot: join(root, 'assets'),
+    decodeMedia
+  })
+  t.after(() => assetLib.dispose())
+
+  const cardBindings = new Map([['cards/雾港.json', []]])
+  const service = createPaperTheater({
+    store,
+    cardFor: async id => id === 's1' ? 'cards/雾港.json' : undefined,
+    library: () => assetLib,
+    bindings: async card => cardBindings.get(card) || [],
+    bindPack: async (card, packId) => {
+      const list = cardBindings.get(card) || []
+      if (!list.includes(packId)) cardBindings.set(card, [...list, packId])
+    }
+  })
+
+  const webpBytes = await readFile(new URL('../tavern-plugin/lib/paper-theater/headland.webp', import.meta.url))
+  const v1Archive = await packPaperTheaterArchive({
+    meta: {
+      id: 'star-post',
+      name: '星邮小册',
+      description: '测试导入包',
+      version: '1.0.0',
+      author: '测试作者',
+      license: 'CC-BY-4.0',
+      defaults: { selected: ['star-scene', 'conflict-letter'] },
+      scenes: [{ id: 'demo1', title: '星邮试写', text: '【星海版画｜北岸】' }]
+    },
+    reading: {
+      format: 'dsh.paper-theater/1',
+      images: [{ id: 'north', name: '北岸', path: 'assets/north.webp', alt: '北岸', width: 1280, height: 545 }],
+      items: [
+        { id: 'star-scene', name: '星海版画', template: 'scene', trigger: '星海版画', sample: ['北岸'], art: ['north'] },
+        // 与内置默认选中的 harbor/wax-letter（火漆信）刻意冲突
+        { id: 'conflict-letter', name: '冲突信件', template: 'letter', trigger: '火漆信', sample: ['标题', '正文', '落款'] }
+      ]
+    },
+    mediaFiles: new Map([['assets/north.webp', webpBytes]])
+  })
+
+  // 第一步：预览
+  const preview = await service.inspectPack({ sessionId: 's1', bytes: v1Archive.bytes })
+  assert.equal(preview.pack.id, 'star-post')
+  assert.equal(preview.existingPack, null)
+  assert.ok(preview.conflicts.some(c => c.word === '火漆信'))
+
+  // 第二步：确认导入（默认方案 A 写入 Asset Pack v2 并绑卡）
+  const applied = await service.request({
+    sessionId: 's1',
+    op: 'applyImport',
+    card: preview.card,
+    importId: preview.importId,
+    mode: 'install',
+    bindToCard: true,
+    selectNew: true
+  })
+  assert.equal(applied.bound, true)
+  assert.equal(applied.skippedConflicts.length, 1)
+  assert.equal(applied.skippedConflicts[0].word, '火漆信')
+  assert.equal(applied.view.enabled, false, '总开关保持原状不强制开启')
+  assert.ok(applied.view.selected.includes(applied.groupId + '/star-scene'))
+  assert.ok(!applied.view.selected.includes(applied.groupId + '/conflict-letter'))
+  assert.ok(applied.view.scenes.some(s => s.title === '星邮试写'))
+
+  // 验证素材库内确实生成了标准的 other 条目
+  const snap = await assetLib.getPackSnapshot({ packId: applied.packId })
+  assert.equal(snap.manifest.assets[0].kind, 'other')
+  assert.equal(snap.manifest.assets[0].entry, 'reading.json')
+  assert.equal(snap.manifest.author, '测试作者')
+
+  // 第三步：再次导出该外部组，应保留 pack.json 元信息与试写样文
+  const reExport = await service.exportPack({ sessionId: 's1', scope: 'group', groupId: applied.groupId })
+  assert.equal(reExport.meta.id, 'star-post')
+  assert.equal(reExport.meta.author, '测试作者')
+  assert.equal(reExport.meta.scenes[0].title, '星邮试写')
+
+  // 第四步：导入 v2（同 id）应检测到 existingPack 并支持覆盖更新
+  const v2Archive = await packPaperTheaterArchive({
+    meta: { id: 'star-post', name: '星邮小册', version: '2.0.0', author: '测试作者' },
+    reading: {
+      format: 'dsh.paper-theater/1',
+      images: [{ id: 'north', name: '北岸', path: 'assets/north.webp', alt: '北岸', width: 1280, height: 545 }],
+      items: [
+        { id: 'star-scene', name: '星海版画新版', template: 'scene', trigger: '星海版画', sample: ['北岸'], art: ['north'] },
+        { id: 'extra-quote', name: '星语', template: 'quote', trigger: '星语', sample: ['星光落海', '星邮'] }
+      ]
+    },
+    mediaFiles: new Map([['assets/north.webp', webpBytes]])
+  })
+  const previewV2 = await service.inspectPack({ sessionId: 's1', bytes: v2Archive.bytes })
+  assert.equal(previewV2.existingPack.packId, applied.packId)
+  assert.equal(previewV2.existingPack.version, '1.0.0')
+  const updated = await service.request({
+    sessionId: 's1',
+    op: 'applyImport',
+    card: previewV2.card,
+    importId: previewV2.importId,
+    mode: 'update',
+    bindToCard: true,
+    selectNew: true
+  })
+  assert.equal(updated.packId, applied.packId)
+  assert.equal(updated.mode, 'update')
+  const updatedGrp = updated.view.groups.find(g => g.id === applied.groupId)
+  assert.equal(updatedGrp.items.find(i => i.id === 'star-scene').name, '星海版画新版')
+  assert.ok(updatedGrp.items.some(i => i.id === 'extra-quote'))
+
+  // 第五步：保留两份应创建全新 packId
+  const previewKeepBoth = await service.inspectPack({ sessionId: 's1', bytes: v2Archive.bytes })
+  assert.ok(previewKeepBoth.existingPack)
+  const kept = await service.request({
+    sessionId: 's1',
+    op: 'applyImport',
+    card: previewKeepBoth.card,
+    importId: previewKeepBoth.importId,
+    mode: 'keep-both',
+    bindToCard: true,
+    selectNew: false
+  })
+  assert.notEqual(kept.packId, applied.packId)
+  assert.equal(kept.mode, 'keep-both')
+  assert.equal((cardBindings.get('cards/雾港.json') || []).length, 2)
 })

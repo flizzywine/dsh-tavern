@@ -137,6 +137,25 @@ bundles/harbor-reading/
 - 跨组同名先按稳定引用区分。启用时若主词或别名冲突，保留原有效选择，为新条目提供改词或替换选择。导入的未决冲突不得靠遍历顺序猜测。历史有确定引用时依引用恢复，否则原样显示歧义标记。
 - 复制单项自动带上依赖图片、别名、说明和许可，分配新身份。编辑共享资源要列出引用它的全部条目。更新或卸载后撤销旧读权限，禁止拿同名素材顶替。
 
+### 3.4 专用导入导出包（`.dshpt`）
+
+为便于作者分发与玩家迁移，纸上剧场提供专用单文件格式 **`.dshpt`**（标准经典 ZIP 容器，UTF-8 文件名、不加密）：
+
+```text
+<pack-id>.dshpt
+├── pack.json                # 必填：dsh.paper-theater-pack/1 元信息、默认勾选、可选试写样文与 integrity
+├── reading.json             # 必填：标准 dsh.paper-theater/1 阅读清单
+└── assets/                  # 可选：所有被引用的静态图片与 .riv 动效文件
+    ├── headland.webp
+    └── lighthouse.riv
+```
+
+- `pack.json` 按 [paper-theater-pack.schema.json](paper-theater-pack.schema.json) 校验；必填 `format`、`id`、`name`，可选 `description`、`version`、`author`、`license`、`createdAt`、`entry`、`defaults.selected`、`scenes`（最多 8 段，每段正文 ≤ 16 KiB）及 `integrity`（`相对路径 -> sha256:<64位十六进制>`，导出自动生成，存在时导入强制校验）。
+- 安全与容量上限：整包 ≤ 64 MiB、文件数 ≤ 256、解压比 ≤ 200；`pack.json` ≤ 128 KiB、`reading.json` ≤ 512 KiB、单个媒体（PNG/JPEG/WebP/`.riv`）≤ 8 MiB；严禁 HTML、JS、CSS、SVG、字体、隐藏文件、绝对路径、路径穿越与未引用文件落盘。图片必须通过魔数与结构头校验且像素尺寸与清单一致；`.riv` 校验 `RIVE` 魔数。
+- 宽容兼容：纯文字且无任何图片/`.riv` 引用的裸 `reading.json` 可直接作为无媒体包导入。
+- 导入落点（方案 A）：确认导入后，宿主将 `.dshpt` 内容原子写入通用素材库（Asset Pack v2）的一个 `kind: "other"`、`entry: "reading.json"` 条目（文件置于 `bundles/<bundleKey>/`），默认绑定到当前人物卡并自动勾选无冲突条目；触发词冲突的条目跳过勾选并保留原有配置。同 `pack.id` 再次导入提供「覆盖更新」与「保留两份」。
+- 导出自包含：支持导出单个组件包（叠加本卡 `edits`）或导出当前卡全部已启用组件，自动去重收集图片与 `.riv` 到 `assets/`，将本卡上传的封面图规范化写入 `images[]`，绝不包含人物卡路径、会话 ID、书签或互动状态。
+
 ## 4. 模板与制作要求
 
 ### 4.1 第一版模板表

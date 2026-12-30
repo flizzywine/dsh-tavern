@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "纸上剧场专用导入导出包元数据 v1",
+  "description": "描述 .dshpt 压缩包根目录下的 pack.json。内层阅读清单见 paper-theater.schema.json。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "id", "name"],
+  "properties": {
+    "format": { "const": "dsh.paper-theater-pack/1" },
+    "id": { "$ref": "#/$defs/id" },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$"
+    },
+    "description": { "type": "string", "maxLength": 512 },
+    "version": { "type": "string", "minLength": 1, "maxLength": 32 },
+    "author": { "type": "string", "maxLength": 256 },
+    "license": { "type": "string", "maxLength": 256 },
+    "createdAt": { "type": "string", "maxLength": 64 },
+    "entry": { "const": "reading.json" },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "selected": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "scenes": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "text"],
+        "properties": {
+          "id": { "$ref": "#/$defs/id" },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$"
+          },
+          "shortTitle": { "type": "string", "maxLength": 64 },
+          "meta": { "type": "string", "maxLength": 128 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 16384 }
+        }
+      }
+    },
+    "integrity": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^(?:reading\\.json|(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.(?:png|jpe?g|webp|riv))$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^sha256:[0-9a-f]{64}$"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+      "not": { "enum": ["__proto__", "constructor", "prototype"] }
+    }
+  }
+}

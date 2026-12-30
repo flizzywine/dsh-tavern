@@ -310,6 +310,14 @@ export function createPaperWeb(deps) {
     const [draftDirty, setDraftDirty] = React.useState(false)
     const [draftError, setDraftError] = React.useState('')
     const [fileInputKey, setFileInputKey] = React.useState(0)
+    const [importInputKey, setImportInputKey] = React.useState(0)
+    const [importBusy, setImportBusy] = React.useState(false)
+    const [importError, setImportError] = React.useState('')
+    const [importNotice, setImportNotice] = React.useState('')
+    const [importMode, setImportMode] = React.useState('install')
+    const [importBind, setImportBind] = React.useState(true)
+    const [importSelectNew, setImportSelectNew] = React.useState(true)
+    const [exportBusy, setExportBusy] = React.useState(false)
 
     const catalogRef = React.useRef(null)
     const queueRef = React.useRef([])
@@ -319,6 +327,7 @@ export function createPaperWeb(deps) {
     const streamTimerRef = React.useRef(null)
     const coverInputRef = React.useRef(null)
     const riveInputRef = React.useRef(null)
+    const importInputRef = React.useRef(null)
     const objectUrlsRef = React.useRef([])
     catalogRef.current = catalog
 
@@ -366,8 +375,132 @@ export function createPaperWeb(deps) {
         setDraftDirty(false)
         setDraftError('')
       }
+      if (current.page === 'import' && current.preview?.importId) {
+        rpc('paperTheater', { op: 'cancelImport', importId: current.preview.importId }, sessionId).catch(() => {})
+        setImportError('')
+      }
       if (stack.length <= 1) onClose()
       else setStack(prev => prev.slice(0, -1))
+    }
+
+    function formatPackBytes(bytes) {
+      const n = Number(bytes) || 0
+      if (n < 1024) return n + ' B'
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
+      return (n / (1024 * 1024)).toFixed(2) + ' MB'
+    }
+
+    function parseDownloadFilename(header, fallback) {
+      if (!header) return fallback
+      const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header)
+      if (star) {
+        try { return decodeURIComponent(star[1].trim()) } catch {}
+      }
+      const plainMatch = /filename\s*=\s*"([^"]+)"/i.exec(header) || /filename\s*=\s*([^;\s]+)/i.exec(header)
+      return plainMatch ? plainMatch[1].trim() : fallback
+    }
+
+    async function exportPackFile({ scope, groupId }) {
+      if (exportBusy || !catalog) return
+      setExportBusy(true)
+      setSaveError('')
+      setImportNotice('')
+      try {
+        const qs = new URLSearchParams({ sessionId, scope })
+        if (scope === 'group' && groupId) qs.set('groupId', groupId)
+        const res = await fetch('/api/dsh-tavern/paper-pack-export?' + qs.toString(), { credentials: 'same-origin' })
+        if (!res.ok) {
+          const msg = await res.text().catch(() => '')
+          throw new Error(msg || '导出失败（HTTP ' + res.status + '）')
+        }
+        const blob = await res.blob()
+        const dlName = parseDownloadFilename(res.headers.get('content-disposition'), 'paper-pack.dshpt')
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = dlName
+        document.body.append(link)
+        link.click()
+        link.remove()
+        setTimeout(() => { try { URL.revokeObjectURL(url) } catch {} }, 2000)
+        if (mountedRef.current) setImportNotice('已导出：' + dlName)
+      } catch (err) {
+        if (mountedRef.current) setSaveError(err?.message || '导出失败')
+      } finally {
+        if (mountedRef.current) setExportBusy(false)
+      }
+    }
+
+    async function handlePickImportFile(event) {
+      const file = event.target.files?.[0]
+      setImportInputKey(k => k + 1)
+      if (!file) return
+      if (file.size > 64 * 1024 * 1024) {
+        setImportError('素材包须在 64 MiB 以内')
+        return
+      }
+      setImportBusy(true)
+      setImportError('')
+      setImportNotice('')
+      try {
+        const qs = new URLSearchParams({ sessionId, filename: file.name || 'pack.dshpt' })
+        const res = await fetch('/api/dsh-tavern/paper-pack-import?' + qs.toString(), {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: file
+        })
+        const data = await res.json().catch(() => null)
+        if (!res.ok || !data?.ok || !data.preview) {
+          throw new Error(data?.error || '无法解析素材包（HTTP ' + res.status + '）')
+        }
+        const preview = data.preview
+        if (!mountedRef.current) return
+        setImportMode(preview.existingPack ? 'update' : 'install')
+        setImportBind(true)
+        setImportSelectNew(true)
+        pushPage({ page: 'import', preview })
+      } catch (err) {
+        if (mountedRef.current) setImportError(err?.message || '导入预览失败')
+      } finally {
+        if (mountedRef.current) setImportBusy(false)
+      }
+    }
+
+    async function confirmImport(preview) {
+      if (importBusy || !catalog || !preview?.importId) return
+      setImportBusy(true)
+      setImportError('')
+      try {
+        const res = await rpc('paperTheater', {
+          op: 'applyImport',
+          card: catalog.card,
+          importId: preview.importId,
+          mode: importMode,
+          bindToCard: importBind,
+          selectNew: importSelectNew
+        }, sessionId)
+        if (!mountedRef.current) return
+        if (res?.view) {
+          catalogRef.current = res.view
+          setCatalog(res.view)
+          if (Array.isArray(res.view.scenes) && res.view.scenes.length) {
+            setStories(res.view.scenes.map(s => s.text))
+          }
+        }
+        refresh(catalog.card)
+        const skipped = Array.isArray(res?.skippedConflicts) ? res.skippedConflicts.length : 0
+        const modeLabel = res?.mode === 'update' ? '已更新素材包' : '已导入素材包'
+        setImportNotice(
+          modeLabel + '：' + (preview.pack?.name || '') +
+          (skipped ? '（已跳过 ' + skipped + ' 个触发词冲突组件）' : '')
+        )
+        setStack([{ page: 'home' }])
+      } catch (err) {
+        if (mountedRef.current) setImportError(err?.message || '导入失败')
+      } finally {
+        if (mountedRef.current) setImportBusy(false)
+      }
     }
 
     function drainSaveQueue() {
@@ -737,6 +870,8 @@ export function createPaperWeb(deps) {
           cardChanged && h('p', { role: 'alert', className: 'pt-mgr-alert' }, '人物卡已改变，请重新打开'),
           conflictText && h('p', { role: 'alert', className: 'pt-mgr-alert' }, conflictText),
           saveError && h('p', { role: 'alert', className: 'pt-mgr-alert' }, saveError),
+          importError && h('p', { role: 'alert', className: 'pt-mgr-alert' }, importError),
+          importNotice && h('p', { role: 'status', className: 'pt-mgr-ok' }, importNotice),
           (catalog.issues || []).map((msg, i) => h('p', { key: i, role: 'alert', className: 'pt-mgr-alert' }, msg)),
           h('div', { className: 'pt-mgr-sec' }, '基础设置'),
           h('div', { className: 'pt-mgr-row' },
@@ -805,6 +940,28 @@ export function createPaperWeb(deps) {
             className: 'pt-mgr-create',
             onClick: () => openItemEditor(null, 'custom')
           }, '＋  新建组件'),
+          h('div', { className: 'pt-mgr-actions pt-mgr-io-bar' },
+            h('input', {
+              key: 'import-' + importInputKey,
+              ref: importInputRef,
+              type: 'file',
+              className: 'pt-mgr-file',
+              accept: '.dshpt,.zip,application/zip,application/octet-stream,.json',
+              onChange: handlePickImportFile
+            }),
+            h('button', {
+              type: 'button',
+              className: 'pt-mgr-btn pt-mgr-btn-pill',
+              disabled: importBusy,
+              onClick: () => importInputRef.current?.click()
+            }, importBusy ? '读取中…' : '导入素材包 (.dshpt)'),
+            h('button', {
+              type: 'button',
+              className: 'pt-mgr-btn pt-mgr-btn-pill',
+              disabled: exportBusy || activeItems.length === 0,
+              onClick: () => exportPackFile({ scope: 'selected' })
+            }, exportBusy ? '导出中…' : '导出已选 (.dshpt)')
+          ),
           h('button', {
             type: 'button',
             className: 'pt-mgr-btn',
@@ -909,7 +1066,15 @@ export function createPaperWeb(deps) {
             type: 'button',
             className: 'pt-mgr-create',
             onClick: () => openItemEditor(null, 'custom')
-          }, '＋  新建组件')
+          }, '＋  新建组件'),
+          group.items.length > 0 && h('div', { className: 'pt-mgr-actions pt-mgr-io-bar' },
+            h('button', {
+              type: 'button',
+              className: 'pt-mgr-btn pt-mgr-btn-pill',
+              disabled: exportBusy,
+              onClick: () => exportPackFile({ scope: 'group', groupId: group.id })
+            }, exportBusy ? '导出中…' : '导出此组件包 (.dshpt)')
+          )
         )
       )
     }
@@ -1214,6 +1379,116 @@ export function createPaperWeb(deps) {
       )
     }
 
+    function renderImport() {
+      const preview = current.preview
+      if (!preview) return renderHome()
+      const pack = preview.pack || {}
+      const stats = preview.stats || {}
+      const conflicts = Array.isArray(preview.conflicts) ? preview.conflicts : []
+      const warnings = Array.isArray(preview.warnings) ? preview.warnings : []
+      const existing = preview.existingPack || null
+      return h('div', { className: 'pt-mgr' },
+        renderBar('导入素材包'),
+        h('div', { className: 'pt-mgr-body' },
+          importError && h('p', { role: 'alert', className: 'pt-mgr-alert' }, importError),
+          h('div', { className: 'pt-mgr-card' },
+            h('strong', { className: 'pt-mgr-card-title' }, pack.name || pack.id || '纸上剧场素材包'),
+            h('p', { className: 'pt-mgr-sub' }, [
+              pack.version ? 'v' + pack.version : '',
+              pack.author || '',
+              pack.license || '',
+              pack.id ? 'ID: ' + pack.id : ''
+            ].filter(Boolean).join(' · ')),
+            pack.description && h('p', { className: 'pt-mgr-note' }, pack.description),
+            h('p', { className: 'pt-mgr-meta-line' },
+              (stats.items || 0) + ' 个组件 · ' +
+              (stats.images || 0) + ' 张图片 · ' +
+              (stats.animations || 0) + ' 个动效 · ' +
+              formatPackBytes(stats.bytes)
+            )
+          ),
+          warnings.map((w, i) => h('p', { key: 'w-' + i, className: 'pt-mgr-warn' }, w)),
+          existing && h('div', { className: 'pt-mgr-box' },
+            h('div', { className: 'pt-mgr-sec', style: { marginTop: 0 } }, '检测到已安装同 ID 素材包'),
+            h('p', { className: 'pt-mgr-note' },
+              '现有素材包：' + (existing.packName || existing.packId) +
+              (existing.version ? '（v' + existing.version + '）' : '')
+            ),
+            h('label', { className: 'pt-mgr-radio' },
+              h('input', {
+                type: 'radio',
+                name: 'pt-import-mode',
+                checked: importMode === 'update',
+                onChange: () => setImportMode('update')
+              }),
+              '覆盖更新已有素材包'
+            ),
+            h('label', { className: 'pt-mgr-radio' },
+              h('input', {
+                type: 'radio',
+                name: 'pt-import-mode',
+                checked: importMode === 'keep-both',
+                onChange: () => setImportMode('keep-both')
+              }),
+              '保留两份（安装为新素材包）'
+            )
+          ),
+          conflicts.length > 0 && h('div', { className: 'pt-mgr-box pt-mgr-box-warn' },
+            h('div', { className: 'pt-mgr-sec', style: { marginTop: 0 } }, '触发词冲突（' + conflicts.length + '）'),
+            h('p', { className: 'pt-mgr-note' }, '以下触发词已在本卡生效；确认导入后冲突组件将跳过勾选，不会覆盖现有组件。'),
+            conflicts.map((c, i) => h('p', { key: 'c-' + i, className: 'pt-mgr-conflict-row' },
+              '「' + c.word + '」：' + c.incomingItemName + ' ↔ ' + c.existingGroupName + ' / ' + c.existingItemName
+            ))
+          ),
+          h('div', { className: 'pt-mgr-sec' }, '导入选项'),
+          h('label', { className: 'pt-mgr-row' },
+            h('span', null, '导入后绑定到当前人物卡'),
+            h('input', {
+              type: 'checkbox',
+              className: 'pt-mgr-switch',
+              checked: importBind,
+              onChange: () => setImportBind(v => !v)
+            })
+          ),
+          importBind && h('label', { className: 'pt-mgr-row' },
+            h('span', null, '自动勾选无冲突组件'),
+            h('input', {
+              type: 'checkbox',
+              className: 'pt-mgr-switch',
+              checked: importSelectNew,
+              onChange: () => setImportSelectNew(v => !v)
+            })
+          ),
+          h('div', { className: 'pt-mgr-sec' }, '包含组件（' + (preview.items || []).length + '）'),
+          (preview.items || []).map(it => h('div', { key: it.id, className: 'pt-mgr-row' },
+            h('span', { className: 'pt-mgr-row-text' },
+              h('strong', null, it.name),
+              h('small', null, [it.category, it.trigger ? '触发词：' + it.trigger : '自动排版'].filter(Boolean).join(' · '))
+            )
+          )),
+          Array.isArray(preview.scenes) && preview.scenes.length > 0 && h(React.Fragment, null,
+            h('div', { className: 'pt-mgr-sec' }, '附带试写样文（' + preview.scenes.length + '）'),
+            preview.scenes.map(sc => h('p', { key: sc.id, className: 'pt-mgr-note' }, '· ' + sc.title))
+          ),
+          h('div', { className: 'pt-mgr-actions', style: { marginTop: '18px' } },
+            h('button', {
+              type: 'button',
+              className: 'pt-mgr-create',
+              style: { marginTop: 0, flex: 1 },
+              disabled: importBusy,
+              onClick: () => confirmImport(preview)
+            }, importBusy ? '正在导入…' : '确认导入'),
+            h('button', {
+              type: 'button',
+              className: 'pt-mgr-btn',
+              disabled: importBusy,
+              onClick: () => popPage()
+            }, '取消')
+          )
+        )
+      )
+    }
+
     let content
     if (!catalog) {
       content = h('div', { className: 'pt-mgr-body' },
@@ -1222,6 +1497,7 @@ export function createPaperWeb(deps) {
     } else if (current.page === 'pack') content = renderPack()
     else if (current.page === 'editor') content = renderEditor()
     else if (current.page === 'preview') content = renderPreview()
+    else if (current.page === 'import') content = renderImport()
     else content = renderHome()
 
     return h(React.Fragment, null,

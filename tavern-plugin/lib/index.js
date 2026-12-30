@@ -255,7 +255,7 @@ import { modStageContributions } from './domain/mods/stage-contributions.js'
 import {createOptionalStage} from './optional-stage.js'
 import {createStageSwitch} from './stage-switch.js'
 import {createAssetEngineSettings} from './asset-engine-settings-owner.js'
-import { readCardAssetExtension } from './domain/card-asset-bindings.js'
+import { readCardAssetExtension, cardAssetRawOperations } from './domain/card-asset-bindings.js'
 import { activeStageSkin } from './domain/card-stage-settings.js'
 import {createForegroundCapabilities} from './domain/foreground-capabilities.js'
 import { createTavernScriptHostAdapter } from './domain/tavern-script-host-adapter.js'
@@ -1281,7 +1281,24 @@ export async function apply(ctx, config) {
     store: profileData,
     cardFor: async sessionId => (await chatHeaderForSession(sessionId, ['cardPath']))?.cardPath,
     bindings: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [],
-    library: () => ctx.get('assetLibrary')
+    library: () => ctx.get('assetLibrary'),
+    ensureLibrary: async () => {
+      await stageSwitch.ensure()
+      return ctx.get('assetLibrary')
+    },
+    bindPack: async (cardPath, packId) => {
+      const card = await readCardWorkspace(cardPath)
+      if (!card) throw new Error('找不到当前人物卡')
+      const extension = readCardAssetExtension(card.raw)
+      const current = extension?.assetBindings?.boundPackIds || []
+      if (current.includes(packId)) return
+      const expectedAssetRevision = cardAssetWorkspaceRevision(card)
+      const rawOperations = cardAssetRawOperations(card.raw, {
+        assetBindings: { boundPackIds: [...current, packId] }
+      })
+      await updateCard(cardPath, {}, undefined, rawOperations, { expectedAssetRevision })
+      await dialogueBubbles.sync(worldBooks, cardPath)
+    }
   })
   const pluginPackAssets = createPluginPackAssets({ scope: () => cardPlugins.scope(), library: () => ctx.get('assetLibrary'),
     boundPackIds: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [] })

@@ -123,6 +123,22 @@
           {
             "if": { "properties": { "template": { "const": "divider" } } },
             "then": { "properties": { "ornament": { "enum": ["star", "wave", "line"] } } }
+          },
+          {
+            "if": { "properties": { "template": { "enum": ["scene", "polaroid", "chapter"] } } },
+            "then": {
+              "properties": {
+                "effect": { "enum": ["still", "mist", "dust", "curl", "rive"] },
+                "rive": { "type": "string", "pattern": "^(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\\.riv$" },
+                "stateMachine": { "$ref": "#/$defs/field" }
+              },
+              "allOf": [
+                {
+                  "if": { "properties": { "effect": { "const": "rive" } }, "required": ["effect"] },
+                  "then": { "required": ["rive"] }
+                }
+              ]
+            }
           }
         ]
       },

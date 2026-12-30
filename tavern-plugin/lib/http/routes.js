@@ -516,6 +516,72 @@ export function registerTavernHttpRoutes({
             res.end(req.method === 'HEAD' ? undefined : media.bytes)
             return
           }
+          if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/dsh-tavern/paper-pack-export') {
+            try {
+              if (!paperTheater?.exportPack) throw new Error('纸上剧场导出服务未就绪')
+              const params = new URL(req.url, 'http://localhost').searchParams
+              const scope = params.get('scope') === 'selected' ? 'selected' : 'group'
+              const meta = {}
+              for (const k of ['id', 'name', 'description', 'version', 'author', 'license']) {
+                const v = params.get(k)
+                if (v) meta[k] = v
+              }
+              const packed = await paperTheater.exportPack({
+                sessionId: params.get('sessionId') || '',
+                scope,
+                groupId: params.get('groupId') || '',
+                meta
+              })
+              const dlName = packed.filename || 'paper-pack.dshpt'
+              res.writeHead(200, {
+                'Content-Type': 'application/octet-stream',
+                'Content-Length': packed.bytes.length,
+                'Cache-Control': 'private, no-store',
+                'X-Content-Type-Options': 'nosniff',
+                'Cross-Origin-Resource-Policy': 'same-origin',
+                'Content-Disposition': 'attachment; filename="paper-pack.dshpt"; filename*=UTF-8\'\'' + encodeURIComponent(dlName)
+              })
+              res.end(req.method === 'HEAD' ? undefined : packed.bytes)
+            } catch (error) {
+              res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+              res.end(String(error?.message || error))
+            }
+            return
+          }
+          if (req.method === 'POST' && pathname === '/api/dsh-tavern/paper-pack-import') {
+            const MAX_BYTES = 64 * 1024 * 1024
+            try {
+              if (!paperTheater?.inspectPack) throw new Error('纸上剧场导入服务未就绪')
+              const params = new URL(req.url, 'http://localhost').searchParams
+              const sessionId = params.get('sessionId') || ''
+              const inputName = params.get('filename') || ''
+              const declared = Number(req.headers['content-length'] || 0)
+              if (Number.isFinite(declared) && declared > MAX_BYTES) {
+                throw Object.assign(new Error('素材包超过 64 MiB 上限'), { status: 413 })
+              }
+              const chunks = []
+              let received = 0
+              for await (const chunk of req) {
+                received += chunk.length
+                if (received > MAX_BYTES) {
+                  throw Object.assign(new Error('素材包超过 64 MiB 上限'), { status: 413 })
+                }
+                chunks.push(chunk)
+              }
+              const preview = await paperTheater.inspectPack({
+                sessionId,
+                bytes: Buffer.concat(chunks),
+                filename: inputName
+              })
+              res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+              res.end(JSON.stringify({ ok: true, preview }))
+            } catch (error) {
+              const status = error?.status === 413 ? 413 : 400
+              res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' })
+              res.end(JSON.stringify({ ok: false, error: String(error?.message || error) }))
+            }
+            return
+          }
           // A file of a 其他 folder in its card's pack, for the card's plugin (tavernUi.packAssetUrl), resolved again on every request.
           if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith(PLUGIN_PACK_ASSET_PREFIX)) {
             const file = pluginPackAssets ? await pluginPackAssets.open(pathname) : undefined

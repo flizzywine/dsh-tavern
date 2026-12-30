@@ -1,5 +1,5 @@
 import { decodeMedia, imageKind } from '../../packages/dsh-asset-library/lib/pack-v2/media.js'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import {
   templates,
@@ -18,6 +18,20 @@ import {
 } from './contract.js'
 import { validateShortId } from '../../packages/dsh-presentation-protocol/src/asset-packs.js'
 import { assetContent } from '../../packages/dsh-presentation-protocol/src/asset-variant-content.js'
+import {
+  PAPER_PACK_FORMAT,
+  PAPER_PACK_LIMITS,
+  PAPER_READING_FORMAT,
+  readingGroup,
+  sanitizeLabels,
+  sanitizePins,
+  slugifyPackId,
+  validatePackMeta,
+  packPaperTheaterArchive,
+  unpackPaperTheaterArchive
+} from './pack.js'
+
+export { readingGroup }
 
 const hash = text => createHash('sha256').update(text).digest('hex')
 const local = file => readFile(new URL(file, import.meta.url))
@@ -26,7 +40,9 @@ const basicManifest = JSON.parse(await local('basic.json'))
 const filename = card => 'paper-theater/' + hash(card) + '.json'
 const field = s => typeof s === 'string' && s.trim() === s && !!s && !/[【】｜|\r\n]/.test(s)
 const check = (ok, message) => { if (!ok) throw new Error(message) }
-const accessible = (files, name) => typeof name === 'string' && /^(?:[\w-]+\/)*[\w-]+\.(?:png|jpe?g|webp|riv)$/.test(name) && files.has(name)
+const MAX_PENDING_IMPORTS = 8
+const PENDING_IMPORT_TTL_MS = 15 * 60 * 1000
+const MEDIA_KEY_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }
 
 const DEFAULT_SELECTED = [
   'harbor/coast-etch',
@@ -46,103 +62,13 @@ const DEFAULT_SELECTED = [
 const HARBOR_DESC = '海岸版画、灯塔夜景、火漆信封、明信片、船票、密电、航海图、手记、章首与旁注。'
 const BASIC_DESC = '适合大多数故事的便签、老照片、引文和章节分隔线。'
 
-function sanitizeLabels(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const out = {}
-  for (const k of ['header', 'sub', 'stamp', 'tape']) {
-    if (typeof raw[k] === 'string' && raw[k].trim() && !/[\r\n]/.test(raw[k])) out[k] = raw[k].trim().slice(0, 48)
+function mediaKeyFromSrc(src) {
+  if (typeof src !== 'string' || !src.includes('/api/dsh-tavern/paper-media?')) return ''
+  try {
+    return new URL(src, 'http://localhost').searchParams.get('key') || ''
+  } catch {
+    return ''
   }
-  return Object.keys(out).length ? out : undefined
-}
-
-function sanitizePins(raw) {
-  if (!Array.isArray(raw)) return undefined
-  const out = []
-  for (const pin of raw.slice(0, 16)) {
-    if (!pin || typeof pin !== 'object') continue
-    const name = typeof pin.name === 'string' ? pin.name.trim() : ''
-    if (!name || !Number.isFinite(pin.x) || !Number.isFinite(pin.y)) continue
-    if (pin.x < 0 || pin.x > 1 || pin.y < 0 || pin.y > 1) continue
-    out.push({ name: name.slice(0, 32), x: pin.x, y: pin.y })
-  }
-  return out.length ? out : undefined
-}
-
-// 仅投影已知字段；reading.json 中的相对路径不会直接变成 URL 或宿主文件路径。
-export function readingGroup(data, id, name, files, url, desc = '') {
-  check(data?.format === 'dsh.paper-theater/1' && Array.isArray(data.items) && data.items.length, '阅读清单格式无效')
-  const images = new Map(), ids = new Set(), words = new Set()
-  for (const image of data.images || []) {
-    validateShortId(image.id)
-    check(!images.has(image.id) && field(image.name) && image.alt?.trim() && Number.isInteger(image.width) && image.width > 0 &&
-      Number.isInteger(image.height) && image.height > 0 && accessible(files, image.path) && !image.path.endsWith('.riv'), '插画缺失或格式错误：' + image.id)
-    const aliases = image.aliases || []
-    check(Array.isArray(aliases) && aliases.every(field), '画面别名无效')
-    const focus = image.focus || [0.5, 0.5]
-    check(Array.isArray(focus) && focus.length === 2 && focus.every(n => Number.isFinite(n) && n >= 0 && n <= 1), '焦点无效')
-    images.set(image.id, { id: image.id, name: image.name, aliases, alt: image.alt, width: image.width, height: image.height, focus, src: url(image.path) })
-  }
-  const lookup = key => {
-    check(images.has(key), '找不到图片：' + key)
-    return images.get(key)
-  }
-  const items = data.items.map(x => {
-    validateShortId(x.id)
-    const t = x.template
-    check(!ids.has(x.id) && Object.hasOwn(templates, t) && x.name?.trim(), '重复 ID 或无效模板：' + x.id)
-    ids.add(x.id)
-    const item = { id: x.id, group: id, key: id + '/' + x.id, template: t, name: x.name }
-    if (t === 'dropcap') return item
-    const aliases = x.aliases ?? []
-    const bounds = fieldBounds(t)
-    check(Array.isArray(aliases) && Array.isArray(x.sample) && x.sample.length >= bounds.min && x.sample.length <= bounds.max && x.sample.every(field), '示例字段错误：' + x.id)
-    for (const word of [x.trigger, ...aliases]) {
-      check(field(word) && !words.has(word), '无效或重复触发词：' + word)
-      words.add(word)
-    }
-    check(!x.note || typeof x.note === 'string' && !/[\r\n]/.test(x.note), '使用说明须为单行')
-    Object.assign(item, { trigger: x.trigger, aliases, sample: x.sample, note: x.note || '' })
-    if (INTERACTIVE_TEMPLATES.includes(t)) {
-      if (x.skin) {
-        check(Object.hasOwn(SKIN_PRESETS, x.skin), '未知材质风格：' + x.skin)
-        item.skin = x.skin
-      }
-      if (x.emblem) {
-        check(Object.hasOwn(EMBLEM_PRESETS, x.emblem), '未知徽章：' + x.emblem)
-        item.emblem = x.emblem
-      }
-      const labels = sanitizeLabels(x.labels)
-      if (labels) item.labels = labels
-      const pins = sanitizePins(x.pins)
-      if (pins) item.pins = pins
-    }
-    if (ART_LIST_TEMPLATES.includes(t)) {
-      const names = new Set()
-      item.art = x.art.map(lookup)
-      item.artIds = [...x.art]
-      for (const image of item.art) for (const label of [image.name, ...image.aliases]) {
-        check(!names.has(label), '画面名冲突：' + label)
-        names.add(label)
-      }
-      check(names.has(x.sample[0]), '示例画面不存在：' + x.id)
-    } else if (x.image && FIXED_IMAGE_TEMPLATES.includes(t)) {
-      item.image = lookup(x.image)
-      item.imageId = x.image
-    }
-    if (['float-start', 'float-end'].includes(x.placement)) item.placement = x.placement
-    if (t === 'divider') item.ornament = x.ornament === 'wave' ? 'wave' : x.ornament === 'star' ? 'star' : 'line'
-    if (x.effect) {
-      check(EFFECT_TEMPLATES.includes(t) && Object.hasOwn(effects, x.effect), '未知画面动效')
-      item.effect = x.effect
-      if (x.effect === 'rive') {
-        check(accessible(files, x.rive) && x.rive.endsWith('.riv'), '缺少 Rive 文件')
-        item.rive = url(x.rive)
-        if (field(x.stateMachine)) item.stateMachine = x.stateMachine
-      }
-    }
-    return item
-  })
-  return { id, name, desc, items }
 }
 
 function collectArtMap(manifests, registerBuiltin) {
@@ -165,8 +91,16 @@ function collectArtMap(manifests, registerBuiltin) {
   return artMap
 }
 
-export function createPaperTheater({ store, cardFor, library, bindings }) {
+export function createPaperTheater({ store, cardFor, library, ensureLibrary, bindings, bindPack }) {
   const mediaPath = (card, digest) => 'paper-theater/media/' + hash(card) + '/' + digest
+  const pendingImports = new Map()
+
+  function sweepPendingImports() {
+    const now = Date.now()
+    for (const [id, entry] of pendingImports.entries()) {
+      if (entry.expiresAt <= now) pendingImports.delete(id)
+    }
+  }
 
   async function processMedia(entry, before, template, pending) {
     const out = {}
@@ -351,6 +285,7 @@ export function createPaperTheater({ store, cardFor, library, bindings }) {
     })
 
     const externalGroups = []
+    const extraScenes = []
     const service = library()
     if (service) {
       for (const packId of await bindings(card)) {
@@ -364,10 +299,42 @@ export function createPaperTheater({ store, cardFor, library, bindings }) {
           const files = new Map(pack.manifest.files.filter(f => f.path.startsWith(prefix)).map(f => [f.path.slice(prefix.length), f]))
           const read = file => service.readOtherFile({ packId, bundleKey, file, expectedRevision: pack.revision })
           try {
-            check(files.get(entry)?.size <= 512 * 1024, '清单缺失或超过 512 KiB')
+            check(files.get(entry)?.size <= PAPER_PACK_LIMITS.maxReadingJsonBytes, '清单缺失或超过 512 KiB')
             const data = JSON.parse(Buffer.from((await read(entry)).bytes).toString('utf8'))
             if (!data?.format?.startsWith('dsh.paper-theater/')) continue
-            externalGroups.push(readingGroup(data, id, asset.name, files, file => register(id, pack.revision, file, () => read(file)), asset.description || ''))
+            const group = readingGroup(data, id, asset.name, files, file => register(id, pack.revision, file, () => read(file)), asset.description || '')
+            if (files.has('pack.json') && files.get('pack.json').size <= PAPER_PACK_LIMITS.maxPackJsonBytes) {
+              try {
+                const rawMeta = JSON.parse(Buffer.from((await read('pack.json')).bytes).toString('utf8'))
+                if (rawMeta?.format === PAPER_PACK_FORMAT) {
+                  const packMeta = validatePackMeta(rawMeta, data)
+                  group.packMeta = {
+                    id: packMeta.id,
+                    name: packMeta.name,
+                    ...(packMeta.description ? { description: packMeta.description } : {}),
+                    ...(packMeta.version ? { version: packMeta.version } : {}),
+                    ...(packMeta.author ? { author: packMeta.author } : {}),
+                    ...(packMeta.license ? { license: packMeta.license } : {}),
+                    ...(packMeta.defaults ? { defaults: packMeta.defaults } : {}),
+                    ...(packMeta.scenes ? { scenes: packMeta.scenes } : {})
+                  }
+                  if (Array.isArray(packMeta.scenes)) {
+                    for (const sc of packMeta.scenes) {
+                      extraScenes.push({
+                        id: id + ':' + sc.id,
+                        title: sc.title,
+                        shortTitle: sc.shortTitle || sc.title,
+                        meta: sc.meta || packMeta.name,
+                        text: sc.text
+                      })
+                    }
+                  }
+                }
+              } catch {
+                // pack.json 无效时不阻塞阅读组加载。
+              }
+            }
+            externalGroups.push(group)
           } catch (error) {
             issues.push(asset.name + ' · ' + error.message)
           }
@@ -386,7 +353,7 @@ export function createPaperTheater({ store, cardFor, library, bindings }) {
     const view = {
       card,
       art: [...artMap.values()],
-      scenes: SCENES,
+      scenes: extraScenes.length ? [...SCENES, ...extraScenes] : SCENES,
       custom,
       edits,
       groups,
@@ -406,10 +373,528 @@ export function createPaperTheater({ store, cardFor, library, bindings }) {
     return catalog(card, sessionId, await store.readJson(filename(card)))
   }
 
+  async function findExistingPaperPack(packMetaId) {
+    const service = library()
+    if (!service || typeof service.listPacks !== 'function') return null
+    let packs
+    try {
+      packs = await service.listPacks()
+    } catch {
+      return null
+    }
+    for (const pack of packs || []) {
+      if (!pack?.manifest?.assets || !pack.manifest.id) continue
+      for (const asset of pack.manifest.assets) {
+        if (asset.kind !== 'other') continue
+        const { entry, bundleKey } = assetContent(asset)
+        if (entry !== 'reading.json') continue
+        const prefix = 'bundles/' + bundleKey + '/'
+        const hasPackJson = pack.manifest.files?.some(f => f.path === prefix + 'pack.json' && f.size <= PAPER_PACK_LIMITS.maxPackJsonBytes)
+        if (hasPackJson && typeof service.readOtherFile === 'function') {
+          try {
+            const raw = await service.readOtherFile({
+              packId: pack.manifest.id,
+              bundleKey,
+              file: 'pack.json',
+              expectedRevision: pack.revision
+            })
+            const parsed = JSON.parse(Buffer.from(raw.bytes).toString('utf8'))
+            if (parsed?.format === PAPER_PACK_FORMAT && parsed.id === packMetaId) {
+              return {
+                packId: pack.manifest.id,
+                packName: pack.manifest.name,
+                assetId: asset.id,
+                bundleKey,
+                revision: pack.revision,
+                version: parsed.version || ''
+              }
+            }
+          } catch {
+            // 忽略单个损坏包的 pack.json，继续扫描。
+          }
+        } else if (asset.id === packMetaId) {
+          return {
+            packId: pack.manifest.id,
+            packName: pack.manifest.name,
+            assetId: asset.id,
+            bundleKey,
+            revision: pack.revision,
+            version: ''
+          }
+        }
+      }
+    }
+    return null
+  }
+
+  function computeConflicts(incomingItems, view, excludeGroupId = '') {
+    const activeWords = new Map()
+    const selectedSet = new Set(view.selected || [])
+    const offSet = new Set(view.off || [])
+    for (const group of view.groups || []) {
+      if (excludeGroupId && group.id === excludeGroupId) continue
+      if (offSet.has(group.id)) continue
+      for (const item of group.items || []) {
+        if (item.template === 'dropcap' || !selectedSet.has(item.key)) continue
+        for (const word of [item.trigger, ...(item.aliases || [])]) {
+          if (word && !activeWords.has(word)) {
+            activeWords.set(word, { itemKey: item.key, itemName: item.name, groupName: group.name })
+          }
+        }
+      }
+    }
+    const conflicts = []
+    for (const item of incomingItems || []) {
+      if (item.template === 'dropcap') continue
+      for (const word of [item.trigger, ...(item.aliases || [])]) {
+        const hit = activeWords.get(word)
+        if (hit) {
+          conflicts.push({
+            word,
+            incomingItemId: item.id,
+            incomingItemName: item.name,
+            existingItemKey: hit.itemKey,
+            existingItemName: hit.itemName,
+            existingGroupName: hit.groupName
+          })
+        }
+      }
+    }
+    return conflicts
+  }
+
+  async function exportPack({ sessionId, scope = 'group', groupId, meta = {} }) {
+    const { view, resources } = await read(sessionId)
+    let sourceGroup = null
+    let collected = []
+    if (scope === 'selected') {
+      const selectedSet = new Set(view.selected || [])
+      const offSet = new Set(view.off || [])
+      for (const group of view.groups || []) {
+        if (offSet.has(group.id)) continue
+        const picked = (group.items || []).filter(i => selectedSet.has(i.key))
+        const hasChapter = picked.some(i => i.template === 'chapter')
+        for (const item of picked) {
+          if (item.template === 'dropcap' && !hasChapter) continue
+          collected.push({ group, item })
+        }
+      }
+      check(collected.length > 0, '当前没有可导出的已选组件')
+    } else {
+      sourceGroup = (view.groups || []).find(g => g.id === groupId)
+      check(sourceGroup, '找不到要导出的组件包')
+      collected = (sourceGroup.items || []).map(item => ({ group: sourceGroup, item }))
+      check(collected.length > 0, '该组件包为空，没有可导出的组件')
+    }
+
+    const mediaFiles = new Map()
+    const pathByHash = new Map()
+    const usedMediaPaths = new Set()
+    const imageByDigest = new Map()
+    const images = []
+    const usedImageIds = new Set()
+    const usedItemIds = new Set()
+    const usedWords = new Set()
+    const selectedSet = new Set(view.selected || [])
+
+    function uniqueId(base, used, fallback) {
+      let candidate = slugifyPackId(base, fallback)
+      if (!used.has(candidate)) { used.add(candidate); return candidate }
+      for (let i = 2; i < 1000; i++) {
+        const suffix = '-' + i
+        const trimmed = candidate.slice(0, Math.max(1, 64 - suffix.length)) + suffix
+        if (!used.has(trimmed)) { used.add(trimmed); return trimmed }
+      }
+      throw new Error('ID 冲突过多：' + base)
+    }
+
+    async function readMediaBytes(src) {
+      const key = mediaKeyFromSrc(src)
+      check(key && resources.has(key), '找不到要导出的媒体资源')
+      const loaded = await resources.get(key)()
+      check(loaded?.bytes, '无法读取媒体资源')
+      return { bytes: Buffer.isBuffer(loaded.bytes) ? loaded.bytes : Buffer.from(loaded.bytes), mime: loaded.mime || '' }
+    }
+
+    async function addMedia(bytes, hintName, ext) {
+      const digest = hash(bytes)
+      if (pathByHash.has(digest)) return pathByHash.get(digest)
+      let base = slugifyPackId(hintName, 'asset')
+      let rel = `assets/${base}.${ext}`
+      let idx = 2
+      while (usedMediaPaths.has(rel)) {
+        rel = `assets/${base.slice(0, 56)}-${idx++}.${ext}`
+      }
+      usedMediaPaths.add(rel)
+      pathByHash.set(digest, rel)
+      mediaFiles.set(rel, bytes)
+      return rel
+    }
+
+    async function registerImage(imgObj, overrideName = '') {
+      const loaded = await readMediaBytes(imgObj.src)
+      const detectedExt = imageKind(loaded.bytes) || MEDIA_KEY_EXT[loaded.mime] || 'webp'
+      const imgDigest = hash(loaded.bytes)
+      const targetName = overrideName || imgObj.name || '画面'
+      const cacheKey = imgDigest + '\n' + targetName
+      if (imageByDigest.has(cacheKey)) return imageByDigest.get(cacheKey)
+
+      const decoded = await decodeMedia(loaded.bytes, { ext: detectedExt, size: loaded.bytes.length })
+      const rel = await addMedia(loaded.bytes, imgObj.id || targetName, detectedExt === 'jpeg' ? 'jpg' : detectedExt)
+      const imgId = uniqueId(imgObj.id || targetName, usedImageIds, 'img')
+      const rawAliases = Array.isArray(imgObj.aliases) ? imgObj.aliases.filter(a => field(a) && a !== targetName) : []
+      const entry = {
+        id: imgId,
+        name: targetName,
+        ...(rawAliases.length ? { aliases: [...new Set(rawAliases)] } : {}),
+        path: rel,
+        alt: (typeof imgObj.alt === 'string' && imgObj.alt.trim()) ? imgObj.alt.trim() : targetName,
+        width: decoded.width,
+        height: decoded.height,
+        ...(Array.isArray(imgObj.focus) && imgObj.focus.length === 2 ? { focus: imgObj.focus } : {})
+      }
+      images.push(entry)
+      imageByDigest.set(cacheKey, imgId)
+      return imgId
+    }
+
+    const items = []
+    const defaultSelectedIds = []
+    for (const { group, item } of collected) {
+      const groupPrefix = slugifyPackId(group.id, 'grp')
+      const itemId = usedItemIds.has(item.id)
+        ? uniqueId(groupPrefix + '-' + item.id, usedItemIds, 'item')
+        : uniqueId(item.id, usedItemIds, 'item')
+      if (selectedSet.has(item.key)) defaultSelectedIds.push(itemId)
+
+      if (item.template === 'dropcap') {
+        items.push({ id: itemId, name: item.name, template: 'dropcap' })
+        continue
+      }
+
+      check(field(item.trigger), '组件触发词无效：' + item.name)
+      check(!usedWords.has(item.trigger), '导出触发词重复，请先在管理页调整冲突触发词：' + item.trigger)
+      usedWords.add(item.trigger)
+
+      const safeAliases = []
+      for (const alias of item.aliases || []) {
+        if (!field(alias) || alias === item.trigger || usedWords.has(alias)) continue
+        usedWords.add(alias)
+        safeAliases.push(alias)
+      }
+
+      const out = {
+        id: itemId,
+        name: item.name,
+        template: item.template,
+        trigger: item.trigger,
+        ...(safeAliases.length ? { aliases: safeAliases } : {}),
+        ...(item.note ? { note: item.note } : {}),
+        sample: [...item.sample]
+      }
+
+      if (INTERACTIVE_TEMPLATES.includes(item.template)) {
+        if (item.skin && Object.hasOwn(SKIN_PRESETS, item.skin)) out.skin = item.skin
+        if (item.emblem && Object.hasOwn(EMBLEM_PRESETS, item.emblem)) out.emblem = item.emblem
+        const labels = sanitizeLabels(item.labels)
+        if (labels) out.labels = labels
+        const pins = sanitizePins(item.pins)
+        if (pins) out.pins = pins
+      }
+
+      if (ART_LIST_TEMPLATES.includes(item.template)) {
+        if (item.art?.length) {
+          const artIds = []
+          const seenArtNames = new Set()
+          for (const imgObj of item.art) {
+            const imgId = await registerImage(imgObj)
+            const registered = images.find(i => i.id === imgId)
+            const imgNames = [registered.name, ...(registered.aliases || [])]
+            if (imgNames.some(n => seenArtNames.has(n))) continue
+            imgNames.forEach(n => seenArtNames.add(n))
+            artIds.push(imgId)
+          }
+          check(artIds.length > 0, '插画组件缺少可用画面：' + item.name)
+          out.art = artIds
+          if (!seenArtNames.has(out.sample[0])) {
+            const firstImg = images.find(i => i.id === artIds[0])
+            out.sample[0] = firstImg.name
+          }
+        } else if (item.image) {
+          const overrideName = field(item.sample?.[0]) ? item.sample[0] : item.name
+          const imgId = await registerImage(item.image, overrideName)
+          out.art = [imgId]
+          out.sample[0] = overrideName
+        } else {
+          throw new Error('插画组件缺少可用画面：' + item.name)
+        }
+      } else if (FIXED_IMAGE_TEMPLATES.includes(item.template) && item.image) {
+        out.image = await registerImage(item.image)
+      }
+
+      if (['float-start', 'float-end'].includes(item.placement)) out.placement = item.placement
+      if (item.template === 'divider' && ['line', 'star', 'wave'].includes(item.ornament)) out.ornament = item.ornament
+
+      const effectiveEffect = view.overrides?.[item.key] || item.effect
+      if (EFFECT_TEMPLATES.includes(item.template) && effectiveEffect && Object.hasOwn(effects, effectiveEffect)) {
+        if (effectiveEffect === 'rive' && item.rive) {
+          const loaded = await readMediaBytes(item.rive)
+          const rel = await addMedia(loaded.bytes, itemId + '-anim', 'riv')
+          out.effect = 'rive'
+          out.rive = rel
+          if (field(item.stateMachine)) out.stateMachine = item.stateMachine
+        } else if (effectiveEffect !== 'rive') {
+          out.effect = effectiveEffect
+        }
+      }
+
+      items.push(out)
+    }
+
+    const reading = { format: PAPER_READING_FORMAT, ...(images.length ? { images } : {}), items }
+    const inherited = sourceGroup?.packMeta || {}
+    const defaultId = scope === 'selected'
+      ? slugifyPackId(meta.id || 'paper-selected', 'paper-selected')
+      : slugifyPackId(meta.id || inherited.id || sourceGroup.id, 'paper-pack')
+    const defaultName = scope === 'selected'
+      ? String(meta.name || '已选纸上剧场组件').trim()
+      : String(meta.name || inherited.name || sourceGroup.name || '纸上剧场素材包').trim()
+
+    const packMeta = {
+      id: defaultId,
+      name: defaultName.slice(0, 64),
+      description: String(meta.description ?? inherited.description ?? sourceGroup?.desc ?? '').slice(0, 512),
+      version: String(meta.version || inherited.version || '1.0.0').slice(0, 32),
+      ...(meta.author || inherited.author ? { author: String(meta.author || inherited.author).slice(0, 256) } : {}),
+      ...(meta.license || inherited.license ? { license: String(meta.license || inherited.license).slice(0, 256) } : {}),
+      ...(defaultSelectedIds.length ? { defaults: { selected: defaultSelectedIds } } : {}),
+      ...(Array.isArray(inherited.scenes) && inherited.scenes.length ? { scenes: inherited.scenes } : {})
+    }
+
+    return packPaperTheaterArchive({ meta: packMeta, reading, mediaFiles })
+  }
+
+  async function inspectPack({ sessionId, bytes, filePath, filename: inputName = '' }) {
+    sweepPendingImports()
+    const { view } = await read(sessionId)
+    const unpacked = await unpackPaperTheaterArchive({ bytes, filePath, filename: inputName })
+    const existingPack = await findExistingPaperPack(unpacked.meta.id)
+    const excludeGroupId = existingPack ? existingPack.packId + '/' + existingPack.assetId : ''
+    const conflicts = computeConflicts(unpacked.items, view, excludeGroupId)
+
+    while (pendingImports.size >= MAX_PENDING_IMPORTS) {
+      const oldestKey = pendingImports.keys().next().value
+      if (!oldestKey) break
+      pendingImports.delete(oldestKey)
+    }
+
+    const importId = randomUUID()
+    pendingImports.set(importId, {
+      card: view.card,
+      expiresAt: Date.now() + PENDING_IMPORT_TTL_MS,
+      unpacked,
+      existingPack
+    })
+
+    return {
+      importId,
+      card: view.card,
+      pack: unpacked.meta,
+      stats: unpacked.stats,
+      items: unpacked.items,
+      scenes: unpacked.meta.scenes || [],
+      conflicts,
+      existingPack,
+      warnings: unpacked.warnings
+    }
+  }
+
   async function request(args) {
     const { sessionId, op } = args
     const { view, rawEditable, baseItems, artMap } = await read(sessionId)
     if (op === 'read') return view
+    if (op === 'cancelImport') {
+      sweepPendingImports()
+      const pending = pendingImports.get(args.importId)
+      if (pending && pending.card === view.card) pendingImports.delete(args.importId)
+      return { ok: true }
+    }
+    if (op === 'applyImport') {
+      sweepPendingImports()
+      check(view.card === args.card, '人物卡已改变')
+      const pending = pendingImports.get(args.importId)
+      check(pending && pending.card === view.card, '导入预览已过期，请重新选择文件')
+      const mode = ['install', 'update', 'keep-both'].includes(args.mode) ? args.mode : 'install'
+      const service = library() || (ensureLibrary ? await ensureLibrary() : null)
+      check(service, '素材库服务未就绪，请先启用舞台或素材库')
+
+      const { unpacked, existingPack } = pending
+      const meta = unpacked.meta
+      let installedPackId = ''
+      let assetId = ''
+      let bundleKey = ''
+
+      const makeOtherAsset = (id, bKey) => ({
+        kind: 'other',
+        id,
+        name: meta.name,
+        enabled: true,
+        recall: { mode: 'constant', keywords: [] },
+        directorNote: '',
+        bundleKey: bKey,
+        entry: 'reading.json',
+        ...(meta.description ? { description: meta.description } : {}),
+        ...(meta.author ? { author: meta.author } : {}),
+        ...(meta.license ? { license: meta.license } : {})
+      })
+
+      const fileUpdates = new Map()
+      const targetSnapshot = mode === 'update' && existingPack
+        ? await service.getPackSnapshot({ packId: existingPack.packId }).catch(() => null)
+        : null
+
+      if (mode === 'update' && targetSnapshot && existingPack) {
+        installedPackId = existingPack.packId
+        assetId = existingPack.assetId
+        bundleKey = existingPack.bundleKey
+        const prefix = 'bundles/' + bundleKey + '/'
+        const nextAssets = targetSnapshot.manifest.assets.map(a =>
+          a.kind === 'other' && a.id === assetId ? makeOtherAsset(assetId, bundleKey) : a
+        )
+        const nextBundles = {
+          ...targetSnapshot.manifest.bundles,
+          [bundleKey]: { kind: 'other', entry: 'reading.json', contentHash: '0'.repeat(64) }
+        }
+        for (const oldFile of targetSnapshot.manifest.files || []) {
+          if (oldFile.path.startsWith(prefix)) {
+            const rel = oldFile.path.slice(prefix.length)
+            if (!unpacked.bundleFiles.has(rel)) fileUpdates.set(oldFile.path, null)
+          }
+        }
+        for (const [rel, buf] of unpacked.bundleFiles.entries()) {
+          fileUpdates.set(prefix + rel, buf)
+        }
+        const patch = { assets: nextAssets, bundles: nextBundles }
+        if (meta.description) patch.description = meta.description
+        if (meta.author) patch.author = meta.author
+        if (meta.license) patch.license = meta.license
+        await service.patchPack({
+          packId: installedPackId,
+          expectedRevision: targetSnapshot.revision,
+          patch,
+          fileUpdates
+        })
+      } else {
+        assetId = slugifyPackId(meta.id, 'paper-pack')
+        bundleKey = assetId
+        const prefix = 'bundles/' + bundleKey + '/'
+        for (const [rel, buf] of unpacked.bundleFiles.entries()) {
+          fileUpdates.set(prefix + rel, buf)
+        }
+        const created = await service.createPack({
+          name: meta.name,
+          ...(meta.description ? { description: meta.description } : {}),
+          expectedRevision: null
+        })
+        installedPackId = created.snapshot.manifest.id
+        const patch = {
+          assets: [makeOtherAsset(assetId, bundleKey)],
+          bundles: { [bundleKey]: { kind: 'other', entry: 'reading.json', contentHash: '0'.repeat(64) } }
+        }
+        if (meta.author) patch.author = meta.author
+        if (meta.license) patch.license = meta.license
+        try {
+          await service.patchPack({
+            packId: installedPackId,
+            expectedRevision: created.snapshot.revision,
+            patch,
+            fileUpdates
+          })
+        } catch (error) {
+          await service.removePack({ packId: installedPackId, expectedRevision: created.snapshot.revision }).catch(() => {})
+          throw error
+        }
+      }
+
+      let bound = false
+      if (args.bindToCard !== false && bindPack) {
+        await bindPack(view.card, installedPackId)
+        bound = true
+      }
+
+      const groupId = installedPackId + '/' + assetId
+      const skippedConflicts = []
+      const shouldSelect = args.selectNew !== false && bound
+
+      if (shouldSelect) {
+        const currentSaved = await store.readJson(filename(view.card))
+        const reloaded = (await catalog(view.card, sessionId, currentSaved)).view
+        const newGroup = reloaded.groups.find(g => g.id === groupId)
+        if (newGroup) {
+          const baseSelected = new Set(reloaded.selected || [])
+          const offSet = new Set(reloaded.off || [])
+          const usedWords = new Set()
+          for (const g of reloaded.groups) {
+            if (g.id === groupId || offSet.has(g.id)) continue
+            for (const it of g.items || []) {
+              if (it.template === 'dropcap' || !baseSelected.has(it.key)) continue
+              for (const w of [it.trigger, ...(it.aliases || [])]) if (w) usedWords.add(w)
+            }
+          }
+          const wantIds = meta.defaults?.selected?.length ? new Set(meta.defaults.selected) : null
+          let changed = false
+          for (const it of newGroup.items || []) {
+            if (wantIds && !wantIds.has(it.id)) continue
+            if (baseSelected.has(it.key)) continue
+            if (it.template === 'dropcap') {
+              baseSelected.add(it.key)
+              changed = true
+              continue
+            }
+            const words = [it.trigger, ...(it.aliases || [])].filter(Boolean)
+            const hit = words.find(w => usedWords.has(w))
+            if (hit) {
+              skippedConflicts.push({ word: hit, itemId: it.id, itemName: it.name })
+              continue
+            }
+            words.forEach(w => usedWords.add(w))
+            baseSelected.add(it.key)
+            changed = true
+          }
+          if (changed) {
+            await store.updateJson(filename(view.card), cur => {
+              const base = cur || {
+                custom: [],
+                edits: {},
+                enabled: false,
+                selected: DEFAULT_SELECTED,
+                off: [],
+                overrides: {},
+                revision: 0
+              }
+              return {
+                ...base,
+                selected: [...baseSelected],
+                revision: (base.revision || 0) + 1
+              }
+            })
+          }
+        }
+      }
+
+      pendingImports.delete(args.importId)
+      const freshSaved = await store.readJson(filename(view.card))
+      const freshView = (await catalog(view.card, sessionId, freshSaved)).view
+      return {
+        packId: installedPackId,
+        groupId,
+        revision: freshView.revision,
+        view: freshView,
+        bound,
+        skippedConflicts,
+        mode: mode === 'update' && targetSnapshot ? 'update' : (mode === 'keep-both' ? 'keep-both' : 'install')
+      }
+    }
     check(op === 'save' && view.card === args.card && typeof args.enabled === 'boolean', '人物卡已改变')
     check(args.revision === view.revision && Array.isArray(args.selected) && Array.isArray(args.off), '设置已变更，请重新打开')
     const pending = new Map()
@@ -480,6 +965,8 @@ export function createPaperTheater({ store, cardFor, library, bindings }) {
     request,
     append,
     previewPage,
+    exportPack,
+    inspectPack,
     async media(sessionId, key) {
       const { resources } = await read(sessionId)
       return resources.get(key)?.()
