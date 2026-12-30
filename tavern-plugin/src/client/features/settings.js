@@ -259,7 +259,7 @@
             // title that repeats the dialog's own heading.
             const collapsible = !(props && props.collapsible === false);
             const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
-            const catalog = React.useSyncExternalStore(tavernHeaderCatalog.subscribe, tavernHeaderCatalog.snapshot, tavernHeaderCatalog.snapshot);
+            const catalog = useTavernHeaderCatalog();
             const [busy, setBusy] = React.useState(false), [notice, setNotice] = React.useState("");
             const [dragging, setDragging] = React.useState("");
             const dragRef = React.useRef("");

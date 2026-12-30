@@ -915,6 +915,8 @@ function createTavernStoryTranscriptFeature(deps) {
 		const scriptLayer = trustedCardMode && Number.isSafeInteger(helperMessageId)
 			? { sessionId: String(props.sessionId || ''), messageId: helperMessageId } : null
 		const renderOptions = {
+			paper: props.paper,
+			paperFloor: [row.key, row.uid || row.message?.uid],
 			sessionId: String(props.sessionId || ''),
 			turn: projectionTurn,
 			streaming: row.streaming === true,
@@ -926,7 +928,8 @@ function createTavernStoryTranscriptFeature(deps) {
 			deferHtml: deferHtml,
 			onFrameReady: handoffActive ? onHandoffFrameReady : undefined
 		}
-		const rendered = projection && renderProjection ? renderProjection(projection, renderOptions) : null
+		const renderable = projection || (props.paper && row.text?.includes('【') ? { text: row.text } : null)
+		const rendered = renderable && renderProjection ? renderProjection(renderable, renderOptions) : null
 		const streamingHold = handoffActive && renderProjection
 			? renderProjection({ version: 1, turn: projectionTurn, text: handoff.text, mode: 'markdown', warnings: [] }, Object.assign({}, renderOptions, {
 				streaming: true,
@@ -1511,6 +1514,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				regenCommittedKey: settledRegenKey
 			})
 		}, [rows, transitionSnapshot, hasLivePartialContent, isRegenerating, storyRevision, settledRegenUid, settledRegenKey])
+		const paper = typeof paperWeb !== 'undefined' ? paperWeb.useReading(sessionId) : null
 		const latest = rows.findLast(row => row.role === 'assistant')
 		const generating = Boolean(props.partial || streamView?.regenInProgress || (transitionSnapshot && transitionSnapshot.regenPhase !== null) || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)
@@ -1587,7 +1591,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			} else {
 				const observeRow = rowWindow.window.supported && row.role === 'assistant' && !row.streaming && Number(row.floorNo) > 0
 				if (deferred) rowWindow.window.remember(row.key, textLength)
-				items.push(h(StoryTranscriptRow, { windowRef: (deferred || observeRow) ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
+				items.push(h(StoryTranscriptRow, { paper, windowRef: (deferred || observeRow) ? rowWindow.window.refFor(row.key) : undefined, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
 					sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 					loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 					showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
@@ -1619,7 +1623,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		}
 		if (readerOpen) {
 			items.push(h(TavernStoryReader, {
-				key: 'reader:' + sessionId, root: readerRoot, sessionId, rows, projectionView, storyView: props.view,
+				key: 'reader:' + sessionId, paper, root: readerRoot, sessionId, rows, projectionView, storyView: props.view,
 				readingKey, setReadingKey, helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 				loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 				running: props.running, failure, from: transcript?.from, loadOlder: props.loadOlder,

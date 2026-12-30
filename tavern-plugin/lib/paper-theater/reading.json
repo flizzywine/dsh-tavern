@@ -1,0 +1,400 @@
+{
+  "format": "dsh.paper-theater/1",
+  "images": [
+    {
+      "id": "headland",
+      "name": "北岸灯塔",
+      "aliases": [
+        "灯塔"
+      ],
+      "path": "headland.webp",
+      "width": 1280,
+      "height": 545,
+      "focus": [
+        0.76,
+        0.28
+      ],
+      "alt": "暮色里的北岸灯塔，远处一艘白帆正驶入雾港。"
+    },
+    {
+      "id": "tern",
+      "name": "燕鸥",
+      "path": "tern.webp",
+      "width": 440,
+      "height": 259,
+      "alt": "黑顶、红喙、长尾分叉的燕鸥。"
+    },
+    {
+      "id": "letter",
+      "name": "燕鸥信封",
+      "path": "letter.webp",
+      "width": 760,
+      "height": 411,
+      "alt": "缠着细绳、夹着干花的火漆信。"
+    },
+    {
+      "id": "steps",
+      "name": "潮水尽头",
+      "path": "steps.webp",
+      "width": 1120,
+      "height": 373,
+      "alt": "退潮后露出的石阶通往一只系在岩洞边、点着灯的木船。"
+    },
+    {
+      "id": "lighthouse1",
+      "name": "北岸灯塔",
+      "aliases": [
+        "灯塔",
+        "海岸",
+        "北岸"
+      ],
+      "path": "paper-lighthouse1.webp",
+      "alt": "北岸灯塔",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "lighthouse2",
+      "name": "北岸灯塔",
+      "aliases": [
+        "灯塔",
+        "海岸",
+        "北岸"
+      ],
+      "path": "paper-lighthouse2.webp",
+      "alt": "北岸灯塔",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "pier0",
+      "name": "雾港渡口",
+      "aliases": [
+        "渡口",
+        "栈桥",
+        "雾港"
+      ],
+      "path": "paper-pier0.webp",
+      "alt": "雾港渡口",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "pier1",
+      "name": "雾港渡口",
+      "aliases": [
+        "渡口",
+        "栈桥",
+        "雾港"
+      ],
+      "path": "paper-pier1.webp",
+      "alt": "雾港渡口",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "pier2",
+      "name": "雾港渡口",
+      "aliases": [
+        "渡口",
+        "栈桥",
+        "雾港"
+      ],
+      "path": "paper-pier2.webp",
+      "alt": "雾港渡口",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "bookshop0",
+      "name": "海边书店",
+      "aliases": [
+        "书店",
+        "小店",
+        "木屋"
+      ],
+      "path": "paper-bookshop0.webp",
+      "alt": "海边书店",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "bookshop1",
+      "name": "海边书店",
+      "aliases": [
+        "书店",
+        "小店",
+        "木屋"
+      ],
+      "path": "paper-bookshop1.webp",
+      "alt": "海边书店",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "bookshop2",
+      "name": "海边书店",
+      "aliases": [
+        "书店",
+        "小店",
+        "木屋"
+      ],
+      "path": "paper-bookshop2.webp",
+      "alt": "海边书店",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "rain0",
+      "name": "雨夜车窗",
+      "aliases": [
+        "雨夜",
+        "车窗",
+        "窗外"
+      ],
+      "path": "paper-rain0.webp",
+      "alt": "雨夜车窗",
+      "width": 1050,
+      "height": 625
+    }
+  ],
+  "items": [
+    {
+      "id": "coast-etch",
+      "name": "海岸版画",
+      "template": "scene",
+      "trigger": "海岸版画",
+      "aliases": [
+        "版画",
+        "蚀刻"
+      ],
+      "art": [
+        "headland",
+        "steps",
+        "pier0",
+        "bookshop0",
+        "rain0"
+      ],
+      "note": "用于地点首次出现或转场。",
+      "sample": [
+        "潮水尽头"
+      ]
+    },
+    {
+      "id": "lighthouse-night",
+      "name": "灯塔夜景",
+      "template": "scene",
+      "trigger": "灯塔夜景",
+      "aliases": [
+        "夜景",
+        "灯塔"
+      ],
+      "note": "适合黄昏入夜、远望港口或剧情高潮前奏。",
+      "sample": [
+        "北岸灯塔"
+      ],
+      "art": [
+        "lighthouse1",
+        "pier1",
+        "bookshop1",
+        "rain0"
+      ],
+      "effect": "dust"
+    },
+    {
+      "id": "coast-color",
+      "name": "彩色海岸",
+      "template": "scene",
+      "trigger": "彩色海岸",
+      "aliases": [
+        "水彩海岸",
+        "晴海"
+      ],
+      "note": "适合白日晴朗、雨后放晴或温和尾声。",
+      "sample": [
+        "北岸灯塔"
+      ],
+      "art": [
+        "lighthouse2",
+        "pier2",
+        "bookshop2",
+        "rain0"
+      ],
+      "effect": "mist"
+    },
+    {
+      "id": "wax-letter",
+      "name": "火漆信封",
+      "template": "letter",
+      "trigger": "火漆信",
+      "aliases": [
+        "信封",
+        "来信"
+      ],
+      "skin": "vintage-cream",
+      "emblem": "tern",
+      "labels": {
+        "header": "私人信笺",
+        "sub": "SEALED LETTER"
+      },
+      "note": "角色递交信件时使用。",
+      "sample": [
+        "一封未署名的信",
+        "等灯塔第三次亮起，沿石阶往下走。别忘了带上那把钥匙。",
+        "林屿"
+      ]
+    },
+    {
+      "id": "postcard",
+      "name": "互动明信片",
+      "template": "postcard",
+      "trigger": "明信片",
+      "aliases": [
+        "风景明信片"
+      ],
+      "skin": "vintage-cream",
+      "emblem": "tern",
+      "labels": {
+        "header": "雾港邮政",
+        "sub": "POST CARD",
+        "stamp": "雾港"
+      },
+      "note": "可复用北岸灯塔、雾港渡口、海边书店作为正面插画。",
+      "sample": [
+        "北岸灯塔",
+        "这里的海和你说的一样蓝。退潮之前，我会在渡口等你。",
+        "林屿 · 寄自雾港"
+      ],
+      "art": [
+        "lighthouse2",
+        "pier2",
+        "bookshop2",
+        "rain0"
+      ]
+    },
+    {
+      "id": "ferry-ticket",
+      "name": "旧渡轮船票",
+      "template": "ticket",
+      "trigger": "船票",
+      "aliases": [
+        "车票",
+        "渡轮票"
+      ],
+      "skin": "vintage-cream",
+      "emblem": "anchor",
+      "labels": {
+        "header": "雾港轮渡公司",
+        "sub": "MIST HARBOR FERRY CO.",
+        "stamp": "验讫"
+      },
+      "note": "用于旅程启程、时间线索或道具收集；第4字段可选作撕下票根背面的暗记。",
+      "sample": [
+        "雾港渡口",
+        "白鹭岛",
+        "23:40",
+        "潮退之时，寻第三盏灯。"
+      ]
+    },
+    {
+      "id": "secret-telegram",
+      "name": "雾港密电",
+      "template": "telegram",
+      "trigger": "密电",
+      "aliases": [
+        "电报",
+        "密报"
+      ],
+      "skin": "vintage-cream",
+      "emblem": "star",
+      "labels": {
+        "header": "雾港电报局",
+        "sub": "MIST HARBOR TELEGRAPH",
+        "tape": "机 密",
+        "stamp": "递 讫"
+      },
+      "note": "角色收到电报、机密短讯或撕条揭密时使用。",
+      "sample": [
+        "0719",
+        "第三盏灯已经熄灭。不要上最后一班船。",
+        "L.Y. · 23:17"
+      ]
+    },
+    {
+      "id": "antique-map",
+      "name": "古董航海图",
+      "template": "map",
+      "trigger": "航海图",
+      "aliases": [
+        "地图",
+        "海图"
+      ],
+      "skin": "antique-vellum",
+      "emblem": "compass",
+      "labels": {
+        "header": "雾港航海图",
+        "sub": "HARBOUR & APPROACHES"
+      },
+      "pins": [
+        { "name": "雾港栈桥", "x": 0.727, "y": 0.378 },
+        { "name": "第三盏灯", "x": 0.564, "y": 0.609 },
+        { "name": "白鹭岛", "x": 0.408, "y": 0.453 }
+      ],
+      "note": "展示路线、区域与多点手记，第2字段用“地名:手记”以分号分隔。",
+      "sample": [
+        "雾港及邻海",
+        "雾港栈桥:廿三时四十分，北极燕鸥号离岸时酒馆的窗还亮着。；第三盏灯:前两盏都隐进雾里，数到第七下它又亮了。；白鹭岛:天刚发白，潮水退去，那行细脚印比我先上了岸。"
+      ]
+    },
+    {
+      "id": "private-diary",
+      "name": "私人手记",
+      "template": "diary",
+      "trigger": "手记",
+      "aliases": [
+        "日记",
+        "笔记"
+      ],
+      "skin": "vintage-cream",
+      "emblem": "compass",
+      "labels": {
+        "header": "私人手记",
+        "sub": "FIELD NOTES"
+      },
+      "note": "翻阅长篇日记或调查记录，正文可用 // 分段自动分页；第3字段可选作夹藏便笺。",
+      "sample": [
+        "十二月三日 · 西堤",
+        "雾把港口擦得只剩下三盏灯。我数了两遍，才敢在纸上画第三盏。旧灯塔早就拆了。不，拆掉的是塔，那盏灯还在。//十二月五日 · 渡口：夜航渡轮没靠岸，船尾却晾着我的蓝围巾。回来时，门缝里多了一张票。",
+        "潮退之前，去旧塔下。别看灯，看它的倒影。敲七下，我来接你。——姐"
+      ]
+    },
+    {
+      "id": "coast-heading",
+      "name": "灯塔章首",
+      "template": "chapter",
+      "trigger": "灯塔章首",
+      "image": "headland",
+      "sample": [
+        "第十二章",
+        "退潮之前",
+        "八月十七日 · 北岸灯塔"
+      ]
+    },
+    {
+      "id": "initial",
+      "name": "章首首字下沉",
+      "template": "dropcap"
+    },
+    {
+      "id": "bird-note",
+      "name": "燕鸥旁注",
+      "template": "aside",
+      "trigger": "燕鸥旁注",
+      "image": "tern",
+      "sample": [
+        "燕鸥",
+        "父亲总说，认得回家那条路的鸟，尾巴上都带着一把剪刀。"
+      ]
+    }
+  ]
+}

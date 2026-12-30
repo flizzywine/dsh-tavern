@@ -91,7 +91,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             const items = header.items;
             const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
             const theaterId = "dsh-tavern:paper-theater";
-            const theaterCard = typeof useSessionCardField === "function" ? useSessionCardField(items.includes(theaterId) && tavernNativeReader.theater() ? owner : "", "path") : "";
+            const theaterCard = typeof useSessionCardField === "function" ? useSessionCardField(items.includes(theaterId) ? owner : "", "path") : "";
             const [folded, setFolded] = React.useState([]);
             // 手机上最多保留几个快捷入口（按标题行宽实测，见下方 effect）。
             const [mobileLimit, setMobileLimit] = React.useState(TAVERN_HEADER_MOBILE_LIMIT);
@@ -237,7 +237,11 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 if (id === "dsh-tavern:status") { props.openStatus(owner); return; }
                 // 世界书按钮弹出快捷面板（「完整」再进右侧栏世界书库）。
                 if (id === "dsh-tavern:worldbooks" && node) { openWorldbooks(node, owner); return; }
-                if (id === theaterId) { tavernNativeReader.manage(owner); return; }
+                if (id === theaterId) {
+                    if (tavernNativeReader.theater()) tavernNativeReader.manage(owner);
+                    else paperWeb.manage(owner);
+                    return;
+                }
                 openPage(props.ctx, id, owner);
             }
             return { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate };

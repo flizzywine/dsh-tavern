@@ -6,7 +6,7 @@ import { FULL_PROMPT_TEMPLATE_ASSET_PREFIX, readFullPromptTemplateAsset } from '
 import { OFFICIAL_MVU_VERSION, readOfficialMvuBundle } from '../domain/official-mvu-assets.js'
 import { TAVERN_CLIENT_ASSET_PREFIX, readTavernClientAsset } from '../domain/tavern-client-assets.js'
 import { serveAssetFile } from '../http-file.js'
-import { ON_DEMAND_RUNTIME_ASSETS, TAVERN_RUNTIME_ASSET_PREFIX, readTavernRuntimeAsset, resolveTavernRuntimeAsset } from '../domain/tavern-runtime-assets.js'
+import { DEFAULT_RUNTIME_ASSETS, TAVERN_RUNTIME_ASSET_PREFIX, readTavernRuntimeAsset, resolveTavernRuntimeAsset } from '../domain/tavern-runtime-assets.js'
 import { observeHttpRequests } from '../domain/http-performance-diagnostics.js'
 import { projectCachedResourceBody, StaticAssetError } from '../domain/tavern-static-resource-cache.js'
 import { redactMvuLoadError } from '../domain/mvu-diagnostics.js'
@@ -78,6 +78,7 @@ export function registerTavernHttpRoutes({
   readPluginGalleryImage,
   pluginAssets,
   pluginPackAssets,
+  paperTheater,
   sessionResources,
   str,
   tavernRemoteAssets,
@@ -426,7 +427,7 @@ export function registerTavernHttpRoutes({
             // Optional Pixi/Three/FontAwesome binaries are omitted from runtime.zip to keep installs small:
             // fetch and SHA-256-verify them on first use, then serve the verified copy from the vendor cache.
             const relative = decodeURIComponent(pathname.slice(TAVERN_RUNTIME_ASSET_PREFIX.length))
-            const expected = Object.prototype.hasOwnProperty.call(ON_DEMAND_RUNTIME_ASSETS, relative) ? ON_DEMAND_RUNTIME_ASSETS[relative] : undefined
+            const expected = Object.prototype.hasOwnProperty.call(DEFAULT_RUNTIME_ASSETS, relative) ? DEFAULT_RUNTIME_ASSETS[relative] : undefined
             if (expected) {
               const asset = await readTavernRuntimeAsset(pathname, runtimeAssets)
               const headers = { 'Content-Type': asset.mediaType, 'Content-Length': asset.body.length, ETag: '"' + expected.sha256 + '"', 'Cache-Control': cacheControl,
@@ -495,6 +496,24 @@ export function registerTavernHttpRoutes({
             } else res.writeHead(200, { ...headers, 'Content-Length': found.size })
             if (req.method === 'HEAD' || found.size === 0) { res.end(); return }
             createReadStream(found.path, { start, end }).on('error', () => res.destroy()).pipe(res)
+            return
+          }
+          if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/dsh-tavern/paper-preview') {
+            const html = await paperTheater?.previewPage?.().catch(() => null)
+            if (!html) { res.writeHead(404); res.end(); return }
+            const bytes = Buffer.from(html, 'utf8')
+            res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': bytes.length, 'Cache-Control': 'private, no-store',
+              'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin' })
+            res.end(req.method === 'HEAD' ? undefined : bytes)
+            return
+          }
+          if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/dsh-tavern/paper-media') {
+            const params = new URL(req.url, 'http://localhost').searchParams
+            const media = await paperTheater?.media(params.get('sessionId'), params.get('key')).catch(() => null)
+            if (!media) { res.writeHead(404); res.end(); return }
+            res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': media.bytes.length, 'Cache-Control': 'private, no-store',
+              'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': 'sandbox' })
+            res.end(req.method === 'HEAD' ? undefined : media.bytes)
             return
           }
           // A file of a 其他 folder in its card's pack, for the card's plugin (tavernUi.packAssetUrl), resolved again on every request.

@@ -1491,6 +1491,12 @@ function formatTavernReasoningText(text, options = {}) {
 // @include host/chat-flow.js
 // @include modules/turn-rail.js
 // @include modules/story-transition-cover.js
+// @include-esm paper/client.js as paperWebModule
+const paperWeb = paperWebModule.createPaperWeb({
+    React, rpc, LargeModal, useSessionCardField, subscribePackChanges,
+    loadScript: forkLoadScript, loadPixi: loadPixiRuntime,
+    createRoot: element => require('react-dom/client').createRoot(element)
+});
 // @include features/story-transcript-list.js
 // @include features/story-reader.js
 

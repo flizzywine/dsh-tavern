@@ -1854,7 +1854,8 @@ export function createAssetPackService(options) {
         check(pack?.manifest.bundles[bundleKey]?.kind==='other' && descriptor && pack.local.revision===expectedRevision,'$.file','Other file unavailable','ASSET_UNAVAILABLE')
         const bytes=await storage.read('packs/'+packId+'/'+name,descriptor.size)
         check(bytes,'$.file','Other file unavailable','ASSET_UNAVAILABLE')
-        return {bytes,mime:BUNDLE_FILE_TYPES[path.posix.extname(name).slice(1).toLowerCase()]}
+        const ext = path.posix.extname(name).slice(1).toLowerCase()
+        return {bytes,mime:ext === 'riv' ? 'application/octet-stream' : BUNDLE_FILE_TYPES[ext]}
       })
     },
     leaseMedia(input) {

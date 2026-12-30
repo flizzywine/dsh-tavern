@@ -75,7 +75,7 @@ for (const check of [false, true]) {
     for (const name of ['surfaces.cjs']) {
       await copyFile(new URL('../tavern-plugin/src/client/' + name, import.meta.url), path.join(root, 'tavern-plugin/src/client', name))
     }
-    for (const name of ['tavern.css', 'theme.css', 'layered-sprite.css', 'mod-config.css']) await writeFile(path.join(root, 'tavern-plugin/lib/client-assets', name), '')
+    for (const name of ['tavern.css', 'theme.css', 'paper.css', 'layered-sprite.css', 'mod-config.css']) await writeFile(path.join(root, 'tavern-plugin/lib/client-assets', name), '')
     const lake = 'tavern-plugin/lib/client-assets/story-loading/lake.webp'
     await mkdir(path.dirname(path.join(root, lake)), { recursive: true })
     await copyFile(new URL('../' + lake, import.meta.url), path.join(root, lake))

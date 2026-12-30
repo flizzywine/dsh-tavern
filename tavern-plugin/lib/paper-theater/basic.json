@@ -1,0 +1,122 @@
+{
+  "format": "dsh.paper-theater/1",
+  "images": [
+    {
+      "id": "lighthouse2",
+      "name": "北岸灯塔",
+      "aliases": [
+        "灯塔",
+        "海岸",
+        "北岸"
+      ],
+      "path": "paper-lighthouse2.webp",
+      "alt": "北岸灯塔",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "pier2",
+      "name": "雾港渡口",
+      "aliases": [
+        "渡口",
+        "栈桥",
+        "雾港"
+      ],
+      "path": "paper-pier2.webp",
+      "alt": "雾港渡口",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "bookshop2",
+      "name": "海边书店",
+      "aliases": [
+        "书店",
+        "小店",
+        "木屋"
+      ],
+      "path": "paper-bookshop2.webp",
+      "alt": "海边书店",
+      "width": 1050,
+      "height": 625
+    },
+    {
+      "id": "rain0",
+      "name": "雨夜车窗",
+      "aliases": [
+        "雨夜",
+        "车窗",
+        "窗外"
+      ],
+      "path": "paper-rain0.webp",
+      "alt": "雨夜车窗",
+      "width": 1050,
+      "height": 625
+    }
+  ],
+  "items": [
+    {
+      "id": "sticky-note",
+      "name": "手写便签",
+      "template": "note",
+      "trigger": "便签",
+      "aliases": [
+        "纸条",
+        "留言条"
+      ],
+      "note": "适合日常对话、室内留字与备忘线索。",
+      "sample": [
+        "柜台下面留着热柠檬茶，回来记得把门铃挂回原位。",
+        "店主"
+      ]
+    },
+    {
+      "id": "polaroid",
+      "name": "老照片",
+      "template": "polaroid",
+      "trigger": "拍立得",
+      "aliases": [
+        "照片",
+        "旧照"
+      ],
+      "skin": "vintage-cream",
+      "note": "适合回忆杀、合影留念或旧物翻检。",
+      "sample": [
+        "海边书店",
+        "那年夏天我们在门廊下躲雨",
+        "2016.08.17"
+      ],
+      "art": [
+        "lighthouse2",
+        "pier2",
+        "bookshop2",
+        "rain0"
+      ],
+      "effect": "curl"
+    },
+    {
+      "id": "chapter-rule",
+      "name": "潮汐分隔",
+      "template": "divider",
+      "ornament": "wave",
+      "trigger": "章节分隔",
+      "aliases": [
+        "分隔",
+        "星辰分隔"
+      ],
+      "sample": [
+        "退潮之前"
+      ]
+    },
+    {
+      "id": "quotation",
+      "name": "引文",
+      "template": "quote",
+      "trigger": "引文",
+      "sample": [
+        "认得回家那条路的鸟，尾巴上都带着一把剪刀。",
+        "父亲的手记"
+      ]
+    }
+  ]
+}

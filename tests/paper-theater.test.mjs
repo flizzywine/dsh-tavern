@@ -1,31 +1,482 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { appendPaperTheater } from '../tavern-plugin/lib/domain/paper-theater.js'
+import { build } from 'esbuild'
+import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.js'
+import { compileReading, splitReading, marker, SCENES } from '../tavern-plugin/lib/paper-theater/contract.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
+import { buildPaperPreviewBundle } from '../bin/build-tavern-client.mjs'
 
-test('纸上剧场仅为当前卡附加原样说明，关闭、清空选择或版本不兼容时立即停用', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'paper-theater-'))
-  t.after(() => rm(dir, { recursive: true, force: true }))
-  const path = 'cards/雾港.json'
-  const filename = join(dir, createHash('sha256').update(path).digest('hex') + '.json')
-  const prompt = '纸上剧场\n【火漆信｜标题｜正文｜落款】  {{user}}'
-  const settings = { version: 1, enabled: true, prompt }
-  const base = { name: 'story', text: '正文' }
-  const read = async (card = path, root = dir) => {
-    const assembly = { sections: [base] }
-    await appendPaperTheater(assembly, card, root)
-    return assembly.sections
+function makeHarness(t, cards = new Map([['s1', 'cards/雾港.json'], ['s2', 'cards/他乡.json']]), extra = {}) {
+  let root
+  const ready = mkdtemp(join(tmpdir(), 'paper-theater-')).then(dir => {
+    root = dir
+    t.after(() => rm(dir, { recursive: true, force: true }))
+    const store = createProfileDataStore({ dataRoot: dir })
+    return createPaperTheater({
+      store,
+      cardFor: async id => cards.get(id),
+      library: () => extra.library || null,
+      bindings: async card => extra.bindings?.(card) || []
+    })
+  })
+  return ready
+}
+
+test('双包与空的本卡自建组始终存在，按卡隔离且提示词使用字面量注入', async t => {
+  const service = await makeHarness(t)
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  assert.deepEqual(view.groups.map(g => g.id), ['harbor', 'paper', 'custom'])
+  assert.equal(view.groups[0].items.length, 12)
+  assert.equal(view.groups[1].items.length, 4)
+  assert.equal(view.groups[2].items.length, 0)
+  assert.equal(view.enabled, false)
+  assert.equal(view.scenes.length, SCENES.length)
+  assert.ok(view.art.length > 0)
+
+  const assemblyOff = { sections: [] }
+  await service.append(assemblyOff, 'cards/雾港.json')
+  assert.deepEqual(assemblyOff.sections, [])
+
+  const saved = await service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: view.card,
+    revision: 0,
+    enabled: true,
+    selected: ['harbor/wax-letter', 'paper/chapter-rule'],
+    off: [],
+    overrides: {},
+    custom: [],
+    edits: {}
+  })
+  assert.equal(saved.revision, 1)
+  const assemblyOn = { sections: [{ name: 'base', text: '正文' }] }
+  await service.append(assemblyOn, 'cards/雾港.json')
+  assert.equal(assemblyOn.sections.length, 2)
+  assert.equal(assemblyOn.sections[1].name, 'tavern:paper-theater')
+  assert.equal(assemblyOn.sections[1].interpolate, false)
+  assert.match(assemblyOn.sections[1].text, /【火漆信｜标题｜信件正文｜落款】/)
+  assert.match(assemblyOn.sections[1].text, /【章节分隔｜分隔文字】/)
+  assert.match(assemblyOn.sections[1].text, /互动卡片末尾可按需附可选属性/)
+
+  // 仅启用纯排版组件时，不应附加互动卡片换皮说明
+  const onlyDivider = await service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: view.card,
+    revision: 1,
+    enabled: true,
+    selected: ['paper/chapter-rule'],
+    off: [],
+    overrides: {},
+    custom: [],
+    edits: {}
+  })
+  assert.equal(onlyDivider.revision, 2)
+  const assemblyDivider = { sections: [] }
+  await service.append(assemblyDivider, 'cards/雾港.json')
+  assert.doesNotMatch(assemblyDivider.sections[0].text, /互动卡片末尾可按需附可选属性/)
+
+  // 另一张卡不受影响
+  const other = await service.request({ sessionId: 's2', op: 'read' })
+  assert.equal(other.enabled, false)
+  const assemblyOther = { sections: [] }
+  await service.append(assemblyOther, 'cards/他乡.json')
+  assert.deepEqual(assemblyOther.sections, [])
+})
+
+test('新建自建组件、编辑内置组件改触发词保留旧词别名、上传校验封面与 Rive', async t => {
+  const service = await makeHarness(t)
+  const pngBytes = await readFile(new URL('../tavern-plugin/lib/paper-theater/headland.webp', import.meta.url))
+  const riveBytes = Buffer.concat([Buffer.from('RIVE'), Buffer.from([7, 0, 0, 0, 1, 2, 3, 4])])
+  const init = await service.request({ sessionId: 's1', op: 'read' })
+
+  // 新建带封面与 Rive 动画的自建插画
+  const created = await service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: init.card,
+    revision: 0,
+    enabled: true,
+    selected: ['harbor/wax-letter', 'custom/harbor-shot'],
+    off: [],
+    overrides: {},
+    custom: [{
+      id: 'harbor-shot',
+      base: 'coast-etch',
+      template: 'scene',
+      name: '海港秘景',
+      trigger: '海港秘景',
+      aliases: [],
+      note: '海港{{user}}场景',
+      sample: ['雾中海港'],
+      cover: { upload: pngBytes.toString('base64') },
+      animation: { upload: riveBytes.toString('base64') },
+      stateMachine: 'Main'
+    }],
+    edits: {
+      'harbor/wax-letter': {
+        name: '密函',
+        trigger: '密函',
+        aliases: [],
+        note: '递交密函',
+        sample: ['密函标题', '内容', '落款']
+      }
+    }
+  })
+  assert.equal(created.revision, 1)
+  const customItem = created.view.groups.find(g => g.id === 'custom').items[0]
+  assert.equal(customItem.art, undefined, '上传封面后应固定为 image 并移除 art')
+  assert.ok(customItem.image?.src.includes('/api/dsh-tavern/paper-media?'))
+  assert.ok(customItem.rive?.includes('/api/dsh-tavern/paper-media?'))
+  assert.equal(customItem.effect, 'rive')
+  assert.equal(customItem.stateMachine, 'Main')
+
+  // media 鉴权端点能读出已上传文件，且跨会话隔离
+  const imgKey = new URL(customItem.image.src, 'http://localhost').searchParams.get('key')
+  const imgMedia = await service.media('s1', imgKey)
+  assert.equal(imgMedia.mime, 'image/webp')
+  assert.equal(Buffer.compare(imgMedia.bytes, pngBytes), 0)
+  assert.equal(await service.media('s2', imgKey), undefined)
+
+  // 修改触发词后旧词火漆信保留为别名，新提示词只包含新词
+  const editedLetter = created.view.groups[0].items.find(i => i.id === 'wax-letter')
+  assert.ok(editedLetter.aliases.includes('火漆信'))
+  const compiled = compileReading(created.view)
+  assert.match(compiled.prompt, /【密函｜标题｜信件正文｜落款】/)
+  assert.doesNotMatch(compiled.prompt, /【火漆信｜/)
+  assert.doesNotMatch(compiled.prompt, /可选画面：.*雾中海港/)
+  assert.equal(compiled.lookup('火漆信').key, 'harbor/wax-letter')
+
+  // 非法 Rive 文件应被拒绝
+  await assert.rejects(() => service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: init.card,
+    revision: 1,
+    enabled: true,
+    selected: ['custom/bad-rive'],
+    off: [],
+    overrides: {},
+    custom: [{
+      id: 'bad-rive',
+      base: 'coast-etch',
+      template: 'scene',
+      name: '坏动画',
+      trigger: '坏动画',
+      sample: ['北岸灯塔'],
+      note: '',
+      artIds: ['headland'],
+      animation: { upload: Buffer.from('NOT_A_RIVE_FILE').toString('base64') }
+    }],
+    edits: {}
+  }), /Rive/)
+
+  // 触发词冲突时拒绝保存
+  await assert.rejects(() => service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: init.card,
+    revision: 1,
+    enabled: true,
+    selected: ['harbor/wax-letter', 'custom/dup'],
+    off: [],
+    overrides: {},
+    custom: [{
+      id: 'dup',
+      base: 'sticky-note',
+      template: 'note',
+      name: '重名',
+      trigger: '密函',
+      sample: ['正文', '署名'],
+      note: ''
+    }],
+    edits: created.view.edits
+  }), /重复/)
+})
+
+test('绑定素材包 reading.json 可接入分组且解析不跨组冲突', async t => {
+  const manifest = JSON.stringify({
+    format: 'dsh.paper-theater/1',
+    items: [{ id: 'extra-quote', name: '旅人摘记', template: 'quote', trigger: '摘记', sample: ['潮落有声', '航海日志'] }]
+  })
+  const packSnapshot = {
+    revision: 3,
+    manifest: {
+      assets: [{ kind: 'other', id: 'notes', name: '旅人包', enabled: true, bundleKey: 'notes', entry: 'reading.json' }],
+      files: [{ path: 'bundles/notes/reading.json', size: Buffer.byteLength(manifest) }]
+    }
   }
-  assert.deepEqual(await read(), [base])
-  await writeFile(filename, JSON.stringify(settings))
-  assert.deepEqual(await read(), [base, { name: 'tavern:paper-theater', text: prompt, interpolate: false }])
-  assert.deepEqual(await read('other/雾港.json'), [base])
-  assert.deepEqual(await read(path, ''), [base])
-  for (const update of [{ enabled: false }, { prompt: '' }, { version: 2 }]) {
-    await writeFile(filename, JSON.stringify({ ...settings, ...update }))
-    assert.deepEqual(await read(), [base])
-  }
+  const service = await makeHarness(t, new Map([['s1', 'cards/雾港.json']]), {
+    bindings: async () => ['pack-1'],
+    library: {
+      getPackSnapshot: async ({ packId }) => packId === 'pack-1' ? packSnapshot : null,
+      readOtherFile: async () => ({ bytes: Buffer.from(manifest), mime: 'application/json' })
+    }
+  })
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  assert.ok(view.groups.some(g => g.id === 'pack-1/notes' && g.items[0].trigger === '摘记'))
+  assert.equal(createHash('sha256').update('x').digest('hex').length, 64)
+})
+
+test('splitReading 保护代码块、流式半截行与正文括号内标记', async t => {
+  const service = await makeHarness(t)
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  view.enabled = true
+  const compiled = compileReading(view)
+  const text = [
+    '```\n【火漆信｜代码｜忽略｜我】\n```',
+    '他说「【火漆信｜对话内｜忽略｜我】」',
+    '【火漆信｜真信｜沿石阶走。｜北岸】',
+    '【船票｜雾港渡口｜北岸灯塔｜18:42'
+  ].join('\n')
+  const streamed = splitReading(text, compiled, true)
+  assert.equal(streamed.filter(b => b.item).length, 1)
+  assert.equal(streamed.find(b => b.item).item.id, 'wax-letter')
+  assert.equal(splitReading('【灯塔章首｜第十二章｜退潮｜北岸】\n\n雾散了。', compiled, false)[0].item.template, 'chapter')
+})
+
+test('互动卡片行内换皮属性解析、可变字段与 map 冒号保护', async t => {
+  const service = await makeHarness(t)
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  view.enabled = true
+  view.selected = view.groups.flatMap(g => g.items.map(i => i.key))
+  const compiled = compileReading(view)
+
+  // 火漆信末尾换皮属性应被剥离进 props，fallback 纯文本不含键值
+  const styledLetter = splitReading('【火漆信｜午夜邀约｜十二点见。｜公爵｜风格=暗夜烫金｜徽章=皇冠｜抬头=黑塔议会｜色调=绯红】', compiled, false)
+  assert.equal(styledLetter.length, 1)
+  assert.equal(styledLetter[0].fields.length, 3)
+  assert.equal(styledLetter[0].props.skin, 'midnight-foil')
+  assert.equal(styledLetter[0].props.emblem, 'crown')
+  assert.equal(styledLetter[0].props.header, '黑塔议会')
+  assert.equal(styledLetter[0].props.accent, '绯红')
+  assert.doesNotMatch(styledLetter[0].fallback, /暗夜烫金|黑塔议会/)
+
+  // 航海图中的冒号地点:手记不应被误认为样式属性
+  const mapBlocks = splitReading('【航海图｜北岸航线｜雾港栈桥:廿三时离岸；白鹭岛:潮退脚印｜风格=羊皮古卷】', compiled, false)
+  assert.equal(mapBlocks.length, 1)
+  assert.equal(mapBlocks[0].fields[1], '雾港栈桥:廿三时离岸；白鹭岛:潮退脚印')
+  assert.equal(mapBlocks[0].props.skin, 'antique-vellum')
+
+  // 船票兼容 3 字段与 4 字段；手记兼容 2 字段与 3 字段
+  const ticket3 = splitReading('【船票｜雾港｜白鹭岛｜23:40】', compiled, false)
+  const ticket4 = splitReading('【船票｜雾港｜白鹭岛｜23:40｜寻第三盏灯｜印章=已验】', compiled, false)
+  assert.equal(ticket3[0].fields.length, 3)
+  assert.equal(ticket4[0].fields.length, 4)
+  assert.equal(ticket4[0].props.stamp, '已验')
+
+  const diary2 = splitReading('【手记｜十二月三日｜雾散了。】', compiled, false)
+  const diary3 = splitReading('【手记｜十二月三日｜雾散了。｜去旧塔下。】', compiled, false)
+  assert.equal(diary2[0].fields.length, 2)
+  assert.equal(diary3[0].fields.length, 3)
+
+  // 新建带默认 skin 的自定义密电、地图、手记往返保存
+  const saved = await service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: view.card,
+    revision: 0,
+    enabled: true,
+    selected: ['custom/tg-1', 'custom/mp-1', 'custom/dr-1'],
+    off: [],
+    overrides: {},
+    custom: [
+      {
+        id: 'tg-1', base: 'secret-telegram', template: 'telegram', name: '警局急电', trigger: '急电',
+        aliases: [], note: '', sample: ['A-01', '立即撤离。', '总台'], skin: 'kraft-archive'
+      },
+      {
+        id: 'mp-1', base: 'antique-map', template: 'map', name: '街区图', trigger: '街区图',
+        aliases: [], note: '', sample: ['旧城区', '钟楼:集合点'], skin: 'modern-card'
+      },
+      {
+        id: 'dr-1', base: 'private-diary', template: 'diary', name: '实验日志', trigger: '日志',
+        aliases: [], note: '', sample: ['Day 1', '样品稳定。'], skin: 'midnight-foil'
+      }
+    ],
+    edits: {}
+  })
+  const customItems = saved.view.groups.find(g => g.id === 'custom').items
+  assert.equal(customItems.find(i => i.id === 'tg-1').skin, 'kraft-archive')
+  assert.equal(customItems.find(i => i.id === 'mp-1').skin, 'modern-card')
+  assert.equal(customItems.find(i => i.id === 'dr-1').skin, 'midnight-foil')
+})
+
+const browser = { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 45000 }
+
+test('独立预览页通过 WebMessageChannel 渲染 11 类组件、交互与高度上报', browser, async t => {
+  await buildPaperPreviewBundle({ check: false })
+  const service = await makeHarness(t)
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  view.enabled = true
+  view.selected = view.groups.flatMap(g => g.items.map(i => i.key))
+  const html = await service.previewPage()
+
+  const { chromium } = await import('playwright')
+  const browserInst = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => browserInst.close())
+  const page = await browserInst.newPage({ viewport: { width: 390, height: 820 } })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  t.after(() => assert.deepEqual(errors, []))
+
+  await page.route('http://paper.test/api/dsh-tavern/paper-preview', route =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
+  )
+  await page.route('http://paper.test/api/dsh-tavern/paper-media**', async route => {
+    const key = new URL(route.request().url()).searchParams.get('key')
+    const media = await service.media('s1', key)
+    if (!media) return route.fulfill({ status: 404 })
+    return route.fulfill({ contentType: media.mime, body: media.bytes })
+  })
+  await page.goto('http://paper.test/api/dsh-tavern/paper-preview')
+
+  const sampleText = [
+    SCENES[0].text,
+    ...view.groups.flatMap(g => g.items.filter(i => i.sample).map(marker))
+  ].join('\n\n')
+  const result = await page.evaluate(async ({ catalog, text }) => {
+    const heights = []
+    const mc = new MessageChannel()
+    let readyResolve
+    const ready = new Promise(r => { readyResolve = r })
+    mc.port1.onmessage = e => {
+      const msg = JSON.parse(e.data)
+      if (msg.type === 'ready') readyResolve()
+      if (msg.type === 'height') heights.push(msg.height)
+    }
+    window.postMessage('dsh-paper-preview-v1', '*', [mc.port2])
+    await ready
+    mc.port1.postMessage(JSON.stringify({
+      type: 'render', readingMode: 'book', dark: false, reduced: true, catalog, text, plain: false, streaming: false
+    }))
+    await new Promise(r => setTimeout(r, 120))
+    const letterBtn = document.querySelector('.pt-letter button')
+    letterBtn.click()
+    const sheetVisible = !!document.querySelector('.pt-letter .pt-sheet')
+    document.querySelector('.pt-ticket .pt-ticket-action').click()
+    const ticketEl = document.querySelector('.pt-ticket')
+    const ticketChecked = ticketEl.classList.contains('is-torn') && ticketEl.textContent.includes('已检票')
+    document.querySelector('.pt-postcard button').click()
+    const postcardFlipped = document.querySelector('.pt-postcard button').getAttribute('aria-pressed') === 'true'
+    const telegramBtn = document.querySelector('.pt-telegram button')
+    telegramBtn.click()
+    const telegramOpen = document.querySelector('.pt-telegram').classList.contains('is-open')
+    const mapRoot = document.querySelector('.pt-map')
+    const mapBtn = mapRoot.querySelector('.pt-map-btn')
+    mapBtn.click()
+    const polaroidBtn = document.querySelector('.pt-polaroid-actions button')
+    polaroidBtn.click()
+    const polaroidOut = document.querySelector('.pt-polaroid').classList.contains('is-out')
+    const diaryNext = document.querySelector('.pt-diary .pt-map-btn:last-child')
+    diaryNext.click()
+    const hasDiary = !!document.querySelector('.pt-diary canvas')
+    const dropcap = !!document.querySelector('.pt-initial')
+    await new Promise(r => setTimeout(r, 80))
+    // 切换纯文本应保留可读文字
+    mc.port1.postMessage(JSON.stringify({
+      type: 'render', readingMode: 'quiet', dark: true, reduced: true, catalog, text, plain: true, streaming: false
+    }))
+    await new Promise(r => setTimeout(r, 80))
+    const plainUnits = document.querySelectorAll('.pt-unit').length
+    const hasPlainText = document.body.textContent.includes('等灯塔第三次亮起')
+    return { heights, sheetVisible, ticketChecked, postcardFlipped, telegramOpen, polaroidOut, hasDiary, dropcap, plainUnits, hasPlainText }
+  }, { catalog: view, text: sampleText })
+
+  assert.ok(result.heights.some(h => h > 200), '应上报真实内容高度')
+  assert.equal(result.sheetVisible, true)
+  assert.equal(result.ticketChecked, true)
+  assert.equal(result.postcardFlipped, true)
+  assert.equal(result.telegramOpen, true)
+  assert.equal(result.polaroidOut, true)
+  assert.equal(result.hasDiary, true)
+  assert.equal(result.dropcap, true)
+  assert.equal(result.plainUnits, 0)
+  assert.equal(result.hasPlainText, true)
+})
+
+test('Web 四页管理界面支持主页、包页、新建组件、改词保别名与预览流式', browser, async t => {
+  const service = await makeHarness(t)
+  const bundle = await build({
+    entryPoints: ['tavern-plugin/src/client/paper/client.js'],
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'paperClientMod',
+    write: false
+  })
+  const css = await readFile(new URL('../tavern-plugin/lib/client-assets/paper.css', import.meta.url), 'utf8')
+  const { browserReactScript } = await import('./fixtures/browser-react.mjs')
+  const reactJs = await browserReactScript()
+
+  const { chromium } = await import('playwright')
+  const browserInst = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => browserInst.close())
+  const page = await browserInst.newPage({ viewport: { width: 420, height: 860 } })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  t.after(() => assert.deepEqual(errors, []))
+
+  await page.exposeFunction('__paperRpc', async (method, args, sessionId) => {
+    assert.equal(method, 'paperTheater')
+    return service.request({ ...args, sessionId })
+  })
+  await page.route('http://mgr.test/', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><meta charset="utf-8"><div id="app"></div>' }))
+  await page.route('http://mgr.test/api/dsh-tavern/paper-media**', async route => {
+    const key = new URL(route.request().url()).searchParams.get('key')
+    const media = await service.media('s1', key)
+    if (!media) return route.fulfill({ status: 404 })
+    return route.fulfill({ contentType: media.mime, body: media.bytes })
+  })
+  await page.goto('http://mgr.test/')
+  await page.addStyleTag({ content: css })
+  await page.addScriptTag({ content: reactJs + '\n' + bundle.outputFiles[0].text })
+
+  await page.evaluate(() => {
+    const React = modules.react
+    const createRoot = modules['react-dom/client'].createRoot
+    function LargeModal({ open, title, subtitle, className, onClose, children }) {
+      if (!open) return null
+      return React.createElement('div', { className: 'modal ' + (className || '') },
+        React.createElement('div', { className: 'fork-modal-body' }, children))
+    }
+    window.web = paperClientMod.createPaperWeb({
+      React,
+      rpc: (m, a, s) => window.__paperRpc(m, a, s),
+      LargeModal,
+      useSessionCardField: (_, field) => field === 'path' ? 'cards/雾港.json' : '雾港',
+      subscribePackChanges: () => () => {},
+      loadScript: () => Promise.resolve(),
+      loadPixi: () => Promise.reject(new Error('skip')),
+      createRoot
+    })
+    window.web.manage('s1')
+  })
+
+  await page.getByText('启用纸上剧场').waitFor()
+  await page.getByLabel('启用纸上剧场').check()
+  await page.getByText('已保存').waitFor()
+  await page.getByText('雾港手记').click()
+  await page.locator('strong', { hasText: '火漆信封' }).waitFor()
+  await page.getByRole('button', { name: '返回' }).click()
+  await page.getByText('＋ 新建组件').click()
+  await page.getByPlaceholder('例如 港口密函').fill('港口密函')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByText('港口密函').waitFor()
+  await page.getByRole('button', { name: '预览', exact: true }).click()
+  await page.getByText('模拟流式').waitFor()
+  await page.getByText('纯文本').click()
+  await page.getByText('查看组件').waitFor()
+  const finalView = await service.request({ sessionId: 's1', op: 'read' })
+  assert.equal(finalView.enabled, true)
+  assert.ok(finalView.groups.find(g => g.id === 'custom').items.some(i => i.name === '港口密函'))
 })

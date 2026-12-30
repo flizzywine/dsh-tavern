@@ -34,16 +34,6 @@ function storyReaderBlocks(props, floor, projection, turn, latest, pluginMedia, 
     }
     if (!row) return blocks;
     function renderMarkdown(text, key) {
-        // Prose layout joins soft line breaks and can split a long letter at
-        // sentence boundaries. Keep each marker intact for the native parser.
-        if (tavernNativeReader.theater() && text.includes("【")) {
-            const parts = text.split(/^[ \t]*(【[^【】\r\n｜|]+[｜|][^【】\r\n]*】)[ \t]*\r?$/m);
-            if (parts.length > 1) return h(React.Fragment, { key }, parts.map((part, index) =>
-                index % 2 ? part : part.trim() && markdownPart(part, index)));
-        }
-        return markdownPart(text, key);
-    }
-    function markdownPart(text, key) {
         const segments = parseBubbles(layoutTavernProseText(text), row.streaming);
         return h(React.Fragment, { key }, galParagraphs([{ segments }]).map((line, i) => {
             const value = line.kind === "line" && line.name ? line.name + "：" + line.text : line.text;
@@ -65,7 +55,8 @@ function storyReaderBlocks(props, floor, projection, turn, latest, pluginMedia, 
     }
     append(renderTavernProjection(projection || { text: row.text }, {
         ...storyRowFrameOptions(props), sessionId: props.sessionId, turn, streaming: row.streaming,
-        plugin: pluginText, eagerFrame: true, renderMarkdown
+        plugin: pluginText, eagerFrame: true, renderMarkdown,
+        paper: props.paper, paperFloor: [row.key, row.uid || row.message?.uid], paperSlot: true
     }), "reply");
     for (const item of pluginMedia.items) {
         if (!pluginText?.placed.has(item.id)) rich(h(TavernPluginMediaItem, {
@@ -142,7 +133,7 @@ function TavernStoryReaderFloor(props) {
     const { pluginMedia, pluginText } = useStoryRowMedia(reply?.key ? readerProps.sessionId : "", projectionTurn, play, reply?.streaming === true);
     const blocks = React.useMemo(
         () => storyReaderBlocks(readerProps, floor, projection, projectionTurn, latest, pluginMedia, pluginText),
-        [floor, projection, projectionTurn, latest, play, extensions, pluginMedia.items,
+        [floor, projection, projectionTurn, latest, play, extensions, pluginMedia.items, readerProps.paper,
             readerProps.helperView, readerProps.loadImage, readerProps.renderFactorySlot,
             readerProps.executeSlash, readerProps.frameOwner]
     );
@@ -195,8 +186,6 @@ function TavernStoryReaderFloor(props) {
 function TavernStoryReader(props) {
     const h = React.createElement;
     const { root, sessionId, rows, running, onClose } = props;
-    const cardPath = typeof useSessionCardField === "function" ? useSessionCardField(sessionId, "path") : "";
-    const cardName = typeof useSessionCardField === "function" ? useSessionCardField(sessionId, "name") : "";
     const prefsKey = "dsh.reader.style", positionKey = "dsh.reader.position." + sessionId;
     const prefsRef = React.useRef(null);
     if (prefsRef.current === null) prefsRef.current = storyReaderLoadPrefs(storyReaderRead(prefsKey));
@@ -282,6 +271,8 @@ function TavernStoryReader(props) {
             child.inert = !slot;
             child.style.visibility = slot ? "visible" : "hidden";
             if (Number.isInteger(data.paper)) child.style.backgroundColor = "#" + data.paper.toString(16).padStart(6, "0");
+            child.dataset.paperMode = data.mode || "book";
+            child.dataset.paperDark = String(Boolean(data.dark));
             if (!slot) continue;
             child.style.left = (slot.x - bounds.left) + "px";
             child.style.top = (slot.y - bounds.top) + "px";
@@ -296,8 +287,12 @@ function TavernStoryReader(props) {
         const currentMode = modeRef.current;
         const anchorEntry = measuredRef.current.get(floor.key);
         const baseBlocks = anchorEntry?.blocks || [];
+        const readingSummary = props.paper ? (typeof paperWeb !== "undefined" && paperWeb.summary
+            ? paperWeb.summary(props.paper.catalog)
+            : (props.paper.catalog.enabled ? "已启用" : "未启用")) : "";
         const payload = {
-            type: "floor", sessionId, cardPath, cardName,
+            type: "floor",
+            readingSummary,
             mode: currentMode,
             key: floor.key || "",
             visit,
@@ -423,6 +418,11 @@ function TavernStoryReader(props) {
                 setOriginal(true);
                 break;
             }
+            case "paperTheaterOpen":
+            case "readingSettings":
+                if (tavernNativeReader.theater()) tavernNativeReader.manage(sessionId);
+                else if (props.paper) paperWeb.manage(sessionId);
+                break;
             case "directory": directory(data); break;
             case "jump": go(floors.findIndex(f => f.key === data.target)); break;
             case "older":
@@ -573,7 +573,7 @@ function TavernStoryReader(props) {
             observer.disconnect();
             window.removeEventListener("resize", onResize);
         };
-    }, [ready, original, cardPath, cardName, mode, windowFloors, visit, floor, latest, running, props.loading, props.from, props.historyError, props.failure]);
+    }, [ready, original, props.paper, mode, windowFloors, visit, floor, latest, running, props.loading, props.from, props.historyError, props.failure]);
 
     React.useLayoutEffect(() => {
         if (original) return;
@@ -617,6 +617,14 @@ const tavernNativeReader = (() => {
         port?.postMessage(JSON.stringify({ ...data, request }));
         return request;
     }
+    function readPaperCatalog(sessionId) {
+        if (typeof paperWeb !== "undefined" && paperWeb.read) return paperWeb.read(sessionId);
+        return typeof rpc === "function" ? rpc("paperTheater", { op: "read" }, sessionId) : Promise.reject(new Error("纸上剧场服务不可用"));
+    }
+    function savePaperCatalog(sessionId, payload) {
+        if (typeof paperWeb !== "undefined" && paperWeb.save) return paperWeb.save(sessionId, payload);
+        return typeof rpc === "function" ? rpc("paperTheater", { op: "save", ...payload }, sessionId) : Promise.reject(new Error("纸上剧场服务不可用"));
+    }
     function install(view) {
         if (!view.DshTavernNative || view !== view.top) return;
         function detach() {
@@ -636,6 +644,15 @@ const tavernNativeReader = (() => {
                 const data = JSON.parse(message.data);
                 if (data.type === "attached") { ready = true; theater = data.paperTheater === 1; notify(); }
                 else if (data.type === "off") detach();
+                else if (data.type === "paperTheaterSave") {
+                    // 未打开阅读模式时 active 为空，必须在通道顶层直接处理原生管理页保存请求。
+                    savePaperCatalog(data.sessionId, data.payload).then(res => {
+                        if (typeof paperWeb !== "undefined" && paperWeb.refresh) paperWeb.refresh(data.payload?.card);
+                        if (channel === port) send({ type: "paperTheaterSaved", requestId: data.requestId, ok: true, catalog: res?.view });
+                    }).catch(err => {
+                        if (channel === port) send({ type: "paperTheaterSaved", requestId: data.requestId, ok: false, error: String(err?.message || err) });
+                    });
+                }
                 else if (ready) active?.(data, message);
             };
             send({ type: "ready" });
@@ -654,10 +671,22 @@ const tavernNativeReader = (() => {
             const card = liveTavernView.getSnapshot(sessionId)?.view?.card;
             if (!card?.path) return;
             const style = getComputedStyle(document.body);
-            send({ type: "paperTheater", sessionId, cardPath: card.path, cardName: card.name,
+            const meta = {
+                type: "paperTheater",
+                sessionId,
+                cardPath: card.path,
+                cardName: card.name,
+                baseUrl: typeof location !== "undefined" ? location.origin : "",
                 reduced: document.documentElement.dataset.dshMotion === "reduced" || matchMedia("(prefers-reduced-motion: reduce)").matches,
-                bg: style.backgroundColor, ink: style.color,
-                accent: style.getPropertyValue("--dsw-alias-brand-primary").trim() });
+                bg: style.backgroundColor,
+                ink: style.color,
+                accent: style.getPropertyValue("--dsw-alias-brand-primary").trim()
+            };
+            readPaperCatalog(sessionId).then(catalog => {
+                send({ ...meta, catalog });
+            }).catch(err => {
+                send({ ...meta, error: String(err?.message || err) });
+            });
         },
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
         listen(fn) {

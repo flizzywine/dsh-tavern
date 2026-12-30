@@ -193,26 +193,36 @@ test('只有本机主文档端口确认后才提供阅读入口，断开时撤�
   assert.deepEqual(messages, ['ready', 'close'])
 })
 
-test('纸上剧场入口与阅读器传递同一人物卡，正文标记保留为独立段落', browser, async t => {
+test('阅读器未打开时 paperTheaterSave 仍可保存并回传结果，阅读器传递人物卡摘要', browser, async t => {
   const page = await setup(t)
-  const marker = '【火漆信｜故人的信｜沿石阶走。｜林屿】'
-  await page.evaluate(marker => {
+  await page.evaluate(() => send('close'))
+  const saved = await page.evaluate(async () => {
+    const refreshed = []
+    window.paperWeb = {
+      save: async (sessionId, payload) => ({ revision: 2, view: { card: payload.card, revision: 2, enabled: payload.enabled } }),
+      refresh: card => refreshed.push(card),
+      read: async () => ({ card: 'cards/雾港.json', revision: 1, enabled: true, groups: [] }),
+      summary: () => '3 个组件'
+    }
     window.liveTavernView = { getSnapshot: () => ({ view: { card: { name: '雾港', path: 'cards/雾港.json' } } }) }
-    window.useSessionCardField = (id, field) => liveTavernView.getSnapshot(id).view.card[field]
-    tavernNativeReader.manage('demo')
     send('attached', { paperTheater: 1 })
+    send('paperTheaterSave', { sessionId: 'demo', requestId: 9, payload: { card: 'cards/雾港.json', enabled: true, revision: 1 } })
+    await new Promise(r => setTimeout(r, 30))
     tavernNativeReader.manage('demo')
-    render({ rows: [{ role: 'assistant', key: 'a', text: '开头。\n' + marker + '\n结尾。' }] })
-  }, marker)
-  await page.waitForFunction(() => floor.cardPath && floor.blocks.length)
-  const { floor, entries } = await page.evaluate(() => ({ floor, entries: packets.filter(p => p.type === 'paperTheater') }))
-  assert.equal(entries.length, 1)
-  for (const item of [floor, entries[0]]) {
-    assert.equal(item.cardPath, 'cards/雾港.json')
-    assert.equal(item.cardName, '雾港')
-    assert.equal(item.sessionId, 'demo')
-  }
-  assert.deepEqual(floor.blocks.map(b => b.text), ['开头。', marker, '结尾。'])
+    await new Promise(r => setTimeout(r, 30))
+    return {
+      refreshed,
+      savedPacket: packets.findLast(p => p.type === 'paperTheaterSaved'),
+      openPacket: packets.findLast(p => p.type === 'paperTheater')
+    }
+  })
+  assert.deepEqual(saved.refreshed, ['cards/雾港.json'])
+  assert.equal(saved.savedPacket.requestId, 9)
+  assert.equal(saved.savedPacket.ok, true)
+  assert.equal(saved.savedPacket.catalog.revision, 2)
+  assert.equal(saved.openPacket.cardPath, 'cards/雾港.json')
+  assert.equal(saved.openPacket.cardName, '雾港')
+  assert.equal(saved.openPacket.catalog.card, 'cards/雾港.json')
 })
 
 test('正文只发给原生分页器，保存旧格式位置，忽略上一楼迟到的排版', browser, async t => {
@@ -534,7 +544,6 @@ test('Android 实测分页、重排、控件命中与取消翻页', { skip: !pro
   try {
     runAndroidInstrumentation({
       repo: fileURLToPath(new URL('../', import.meta.url)), tmp, serial: process.env.DSH_ANDROID_TEST_SERIAL,
-      assets: fileURLToPath(new URL('../android/native/app/assets/', import.meta.url)),
       fixtureJava: fileURLToPath(new URL('fixtures/NativeStoryReaderTest.java', import.meta.url)),
       fixtureClass: 'io.github.flizzywine.dshtavern.bionic.NativeStoryReaderTest', okMarker: 'READER_OK'
     })

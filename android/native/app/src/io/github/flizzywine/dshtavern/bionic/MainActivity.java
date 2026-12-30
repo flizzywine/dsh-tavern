@@ -2499,6 +2499,11 @@ public final class MainActivity extends Activity {
                 root.reader.receiveImage(data.getData());
             return;
         }
+        if (requestCode == PaperManager.PICK_RIVE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && root.reader != null)
+                root.reader.receiveRive(data.getData());
+            return;
+        }
         if (requestCode == SAVE_RESCUE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 copyRescueTo(data.getData());

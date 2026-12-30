@@ -95,112 +95,59 @@ public final class NativeStoryReaderTest extends Instrumentation {
         throw new AssertionError("missing text: " + label);
     }
 
-    private static void readLetter(PaperProp letter, String body) {
-        letter.open();
-        for (View window : android.view.inspector.WindowInspector.getGlobalWindowViews()) {
-            ArrayList<View> views = new ArrayList<>();
-            window.findViewsWithText(views, "收起信件", View.FIND_VIEWS_WITH_TEXT);
-            if (views.isEmpty()) continue;
-            layout(window);
-            TextView text = byText(window, body);
-            check(text.isTextSelectable(), "letter text cannot be selected");
-            if (body.length() > 1000) {
-                View scroll = (View) text.getParent().getParent();
-                check(scroll.canScrollVertically(1), "long letter cannot scroll");
-                scroll.scrollTo(0, text.getHeight());
-                check(scroll.getScrollY() > 0 && views.get(0).isShown(), "cannot reach signature and close");
-            }
-            views.get(0).performClick();
-            return;
-        }
-        throw new AssertionError("letter did not open");
-    }
-
     private static void theater(Activity activity) throws Exception {
-        PaperTheater catalog = new PaperTheater(activity, "雾港.json");
+        JSONObject harbor = new JSONObject()
+                .put("id", "harbor").put("name", "雾港手记").put("desc", "雾港组件")
+                .put("items", new JSONArray()
+                        .put(new JSONObject().put("id", "wax-letter").put("group", "harbor").put("key", "harbor/wax-letter")
+                                .put("name", "火漆信封").put("template", "letter").put("trigger", "火漆信")
+                                .put("aliases", new JSONArray().put("来信")).put("note", "递信时使用")
+                                .put("sample", new JSONArray().put("未署名的信").put("沿石阶往下走。").put("北岸"))));
+        JSONObject custom = new JSONObject()
+                .put("id", "custom").put("name", "本卡自建").put("desc", "自建组件").put("custom", true)
+                .put("items", new JSONArray());
+        JSONObject view = new JSONObject()
+                .put("card", "cards/雾港.json").put("cardName", "雾港").put("enabled", false).put("revision", 0)
+                .put("selected", new JSONArray().put("harbor/wax-letter"))
+                .put("off", new JSONArray()).put("overrides", new JSONObject()).put("edits", new JSONObject())
+                .put("custom", new JSONArray()).put("art", new JSONArray()).put("issues", new JSONArray())
+                .put("scenes", new JSONArray().put(new JSONObject().put("id", "ch12").put("shortTitle", "退潮之前")
+                        .put("text", "【火漆信｜故人的信｜沿石阶往下走。｜林屿】")))
+                .put("groups", new JSONArray().put(harbor).put(custom));
+        PaperCatalog catalog = PaperCatalog.forTest(activity, view);
         check(!catalog.enabled && catalog.prompt().isEmpty(), "theater must opt in per card");
         catalog.enabled = true;
-        check(catalog.prompt().contains("【火漆信｜标题｜信件正文｜落款】")
-                && !catalog.prompt().contains("【便签｜"), "prompt must match selected components");
+        check(catalog.prompt().contains("【火漆信｜标题｜信件正文｜落款】"), "prompt missing selected letter");
         PaperManager manager = new PaperManager(catalog, new JSONObject().put("cardName", "雾港"));
         manager.show();
         try {
             View window = manager.getWindow().getDecorView();
             check(findByDesc(window, "启用纸上剧场") != null, "manager missing master switch");
             byText(window, "预览").performClick();
-            check(findByDesc(window, "火漆信封 · 一封未署名的信") != null, "preview did not render letter");
+            check(hasVisibleText(window, "模拟流式"), "preview missing stream button");
             manager.onBackPressed();
-            check(findByDesc(window, "启用纸上剧场") != null, "back did not restore manager");
+            check(findByDesc(window, "启用纸上剧场") != null, "back did not restore manager home");
+            byText(window, "雾港手记").performClick();
+            check(hasVisibleText(window, "火漆信封"), "pack page missing item");
+            manager.onBackPressed();
             byText(window, "＋  新建组件").performClick();
-            byText(window, "火漆信封").performClick();
             ArrayList<android.widget.EditText> fields = new ArrayList<>();
             collectInputs(window, fields);
             fields.get(0).setText("港口密函");
             byText(window, "保存").performClick();
-            check(catalog.prompt().contains("【港口密函｜标题｜信件正文｜落款】"), "custom template missing");
-            ((View) byText(window, "港口密函").getParent()).performClick();
-            byText(window, "港口密函").setText("未送达的信");
+            check(catalog.prompt().contains("【港口密函｜标题｜信件正文｜落款】"), "custom item missing from prompt");
+            byText(window, "港口密函").performClick();
             fields.clear();
             collectInputs(window, fields);
+            fields.get(0).setText("未送达的信");
             fields.get(1).setText("密函");
             byText(window, "保存").performClick();
             check(catalog.prompt().contains("【密函｜") && !catalog.prompt().contains("【港口密函｜")
-                    && catalog.lookup("密函") == catalog.lookup("港口密函"), "trigger rename broke history");
-            PaperTheater.IO.submit(() -> {}).get(3, java.util.concurrent.TimeUnit.SECONDS);
-            PaperTheater restored = new PaperTheater(activity, catalog.path);
-            check(restored.prompt().equals(catalog.prompt()) && restored.data.getString("prompt").equals(catalog.prompt()),
-                    "restored selection and published prompt disagree");
-            check(!new PaperTheater(activity, "另一张卡.json").enabled, "settings leaked to another card");
+                    && catalog.lookup("密函") != null && catalog.lookup("港口密函") != null,
+                    "trigger rename broke alias history");
         } finally {
             manager.dismiss();
         }
-        View target = new View(activity);
-        for (JSONObject item : catalog.items) {
-            PaperProp sample = catalog.parse(PaperTheater.sample(item), null, 0, target);
-            check(sample != null && sample.item == item && sample.key == null, "preview must not affect saved state");
-            Bitmap tile = Bitmap.createBitmap(360, sample.height(360, 1), Bitmap.Config.ARGB_8888);
-            sample.draw(new Canvas(tile), 360, tile.getHeight(), 0xff112233);
-            check(leftPixel(tile, 0, tile.getHeight()) >= 0, "empty artwork " + item);
-            tile.recycle();
-        }
-        check(catalog.parse("【未知｜正文】", null, 0, target) == null
-                && catalog.parse("【火漆信｜未写完】", null, 0, target) == null, "malformed marker consumed");
-        String letter = "【来信｜故人的信｜" + "别忘了那把钥匙。".repeat(180) + "｜林屿】";
-        JSONArray blocks = new JSONArray()
-                .put(new JSONObject().put("paragraph", 0).put("player", true).put("text", "推开书店大门。"))
-                .put(new JSONObject().put("paragraph", 1).put("text", letter))
-                .put(new JSONObject().put("paragraph", 2).put("text", "天亮了。"));
-        BookPaper stream = new BookPaper(activity, false, "stream");
-        ReaderPages pages = new ReaderPages(blocks, 360, 540, 1, 17, stream, false, 1, false, catalog, "s1/f1", target);
-        ReaderPages.Piece prop = pages.pages.get(0).get(1);
-        PaperProp preview = catalog.parse("【火漆信｜来信｜试读｜北岸】", null, 0, target);
-        check(prop.prop != null && prop.height == preview.height(360,1)
-                && prop.height == 172, "long letter changed inline height");
-        catalog.reduced = true;
-        readLetter(preview, "试读");
-        check(catalog.progress.getAll().isEmpty(), "preview persisted a broken seal");
-        Bitmap sealed = Bitmap.createBitmap(360, prop.height, Bitmap.Config.ARGB_8888);
-        prop.prop.draw(new Canvas(sealed), 360, prop.height, 0);
-        readLetter(prop.prop, "别忘了那把钥匙。".repeat(180));
-        check(catalog.progress.getBoolean(prop.prop.key,false), "opening did not persist");
-        PaperProp reopened = catalog.parse(letter, "s1/f1", 1, target);
-        Bitmap broken = Bitmap.createBitmap(360, prop.height, Bitmap.Config.ARGB_8888);
-        reopened.draw(new Canvas(broken), 360, prop.height, 0);
-        check(!sealed.sameAs(broken), "opened letter still shows intact seal");
-        catalog.reduced = false;
-        readLetter(reopened, "别忘了那把钥匙。".repeat(180));
-        JSONObject mark = pages.bookmarkAtY(prop.y + 15);
-        check(pages.locateY(mark) == prop.y, "stream jumped over prop");
-        check(!prop.prop.key.equals(catalog.parse(letter, "s2/f1", 1, target).key), "state leaked across games");
-        BookPaper theme = new BookPaper(activity, false, "book");
-        ReaderPages book = new ReaderPages(blocks, 360, 200, 1, 17, theme, false, 1, false, catalog, "s1/f1", target);
-        check(book.locate(mark) == 1 && book.pages.get(1).get(0).prop != null, "lost prop switching to book");
-        catalog.pack(prop.prop.item).put("enabled", false);
-        check(!catalog.prompt().contains("火漆信"), "disabled pack still prompted");
-        ReaderPages plain = new ReaderPages(blocks, 360, 540, 1, 17, stream, false, 1, false, catalog, "s1/f1", target);
-        ReaderPages.Piece readable = plain.pages.get(0).get(1);
-        check(plain.locateY(mark) == readable.y && readable.layout.getText().toString().endsWith("别忘了那把钥匙。\n林屿"),
-                "disabled pack lost its letter or position");
     }
 
     private static void exercise(Activity activity) throws Exception {

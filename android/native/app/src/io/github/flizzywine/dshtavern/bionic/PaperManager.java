@@ -5,8 +5,12 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -17,18 +21,20 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -45,29 +51,31 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import static io.github.flizzywine.dshtavern.bionic.PaperTheater.put;
+import static io.github.flizzywine.dshtavern.bionic.PaperCatalog.put;
 
-/** Both the toolbar and the book present this same native page over the caller. */
+/** 原生四页纸上剧场管理页；组件编辑预览与试读区运行 Web 组件引擎。 */
 final class PaperManager extends Dialog {
     static final int PICK_IMAGE = 7302;
+    static final int PICK_RIVE = 7303;
     private static final int MATCH = -1, WRAP = -2;
     private static final Pattern RGB = Pattern.compile("rgba?[(](\\d+), ?(\\d+), ?(\\d+)");
-    private final PaperTheater model;
+
+    private final PaperCatalog model;
     private final String card;
     private final int bg, ink, secondary, surface, accent, line, tint;
-    private final boolean motion;
+    private final boolean motion, dark;
     private final FrameLayout root;
     private final List<Page> stack = new ArrayList<>();
     private final List<String> stories = new ArrayList<>();
     private LinearLayout column, body;
     private ScrollView scroll;
     private TextView saved;
+    private PaperPreviewWebView activePreview;
     private String filter = "", search = "";
     private boolean promptExpanded, plain;
     private int scene, previewMode;
-    private BookPaper previewPaper;
     private Runnable applyDraft, stopStream;
-    private Consumer<String> imageResult;
+    private Consumer<JSONObject> imageResult, riveResult;
     private float startX, startY;
     private boolean dragging, edge;
 
@@ -77,12 +85,12 @@ final class PaperManager extends Dialog {
         Page(Runnable render) { this.render = render; }
     }
 
-    PaperManager(PaperTheater model, JSONObject data) {
+    PaperManager(PaperCatalog model, JSONObject data) {
         super(model.activity, android.R.style.Theme_Material_Light_NoActionBar);
         this.model = model;
-        card = data.optString("cardName", "");
+        card = data.optString("cardName", model.cardName);
         bg = color(data.optString("bg"), 0xfffafafa);
-        boolean dark = Color.luminance(bg) < .4;
+        dark = Color.luminance(bg) < .4;
         ink = color(data.optString("ink"), dark ? Color.WHITE : 0xff202124);
         accent = color(data.optString("accent"), dark ? 0xff83adff : 0xff2468da);
         surface = mix(bg, ink, .045f);
@@ -91,6 +99,7 @@ final class PaperManager extends Dialog {
         tint = mix(bg, accent, .12f);
         motion = !data.optBoolean("reduced") && ValueAnimator.areAnimatorsEnabled();
         for (JSONObject story : model.scenes) stories.add(story.optString("text"));
+        if (stories.isEmpty()) stories.add("");
         root = new FrameLayout(getContext());
         root.setBackgroundColor(bg);
         Window window = getWindow();
@@ -104,6 +113,9 @@ final class PaperManager extends Dialog {
         });
         setContentView(root);
         window.getInsetsController().setSystemBarsAppearance(dark ? 0 : bars, bars);
+        model.setStatusListener(state -> {
+            if (isShowing() && saved != null) saved.setText(state);
+        });
         push(this::home);
     }
 
@@ -116,14 +128,21 @@ final class PaperManager extends Dialog {
     }
 
     private static int mix(int a, int b, float f) {
-        return Color.rgb(Math.round(Color.red(a)*(1-f)+Color.red(b)*f),
-                Math.round(Color.green(a)*(1-f)+Color.green(b)*f),
-                Math.round(Color.blue(a)*(1-f)+Color.blue(b)*f));
+        return Color.rgb(Math.round(Color.red(a) * (1 - f) + Color.red(b) * f),
+                Math.round(Color.green(a) * (1 - f) + Color.green(b) * f),
+                Math.round(Color.blue(a) * (1 - f) + Color.blue(b) * f));
     }
 
     private int dp(int n) { return Math.round(n * getContext().getResources().getDisplayMetrics().density); }
     private void notice(String text) { Toast.makeText(getContext(), text, Toast.LENGTH_SHORT).show(); }
-    private Page top() { return stack.get(stack.size()-1); }
+    private Page top() { return stack.get(stack.size() - 1); }
+
+    private void disposePreview() {
+        if (activePreview != null) {
+            activePreview.dispose();
+            activePreview = null;
+        }
+    }
 
     private void push(Runnable render) {
         if (scroll != null) top().y = scroll.getScrollY();
@@ -138,14 +157,14 @@ final class PaperManager extends Dialog {
 
     private void pop() {
         if (stack.size() == 1) { dismiss(); return; }
-        stack.remove(stack.size()-1);
+        stack.remove(stack.size() - 1);
         top().render.run();
     }
 
     @Override public void onBackPressed() {
         if (applyDraft == null) pop();
         else new AlertDialog.Builder(getContext()).setTitle("放弃这次编辑？")
-                .setNegativeButton("继续编辑", null).setPositiveButton("放弃", (d,i) -> pop()).show();
+                .setNegativeButton("继续编辑", null).setPositiveButton("放弃", (d, i) -> pop()).show();
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
@@ -157,7 +176,7 @@ final class PaperManager extends Dialog {
         }
         float dx = e.getX() - startX;
         if (edge && action == MotionEvent.ACTION_MOVE && !dragging) {
-            if (Math.abs(e.getY()-startY) > dp(16)) edge = false;
+            if (Math.abs(e.getY() - startY) > dp(16)) edge = false;
             else if (dx > dp(10)) {
                 dragging = true;
                 MotionEvent cancel = MotionEvent.obtain(e);
@@ -171,19 +190,21 @@ final class PaperManager extends Dialog {
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             dragging = edge = false;
             column.animate().translationX(0).setDuration(motion ? 120 : 0).start();
-            if (action == MotionEvent.ACTION_UP && dx > root.getWidth()*.28f) onBackPressed();
+            if (action == MotionEvent.ACTION_UP && dx > root.getWidth() * .28f) onBackPressed();
         }
         return true;
     }
 
     @Override protected void onStop() {
         if (stopStream != null) stopStream.run();
+        disposePreview();
         super.onStop();
     }
 
     private void page(String title, String action, Runnable run) {
         if (stopStream != null) stopStream.run();
-        applyDraft = null; imageResult = null; stopStream = null;
+        disposePreview();
+        applyDraft = null; imageResult = null; riveResult = null; stopStream = null;
         if (root.getWindowToken() != null)
             getContext().getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
         root.removeAllViews();
@@ -191,31 +212,36 @@ final class PaperManager extends Dialog {
         column.setBackgroundColor(bg);
         root.addView(column, MATCH, MATCH);
         LinearLayout bar = row(column);
-        bar.setPadding(dp(4),dp(4),dp(8),dp(4));
+        bar.setPadding(dp(4), dp(4), dp(8), dp(4));
         TextView back = button(bar, "‹", this::onBackPressed);
         back.setTextSize(30);
         back.setContentDescription("返回");
-        expand(label(bar,title,18,ink,true));
-        saved = label(bar,model.status,12,secondary,false);
+        expand(label(bar, title, 18, ink, true));
+        saved = label(bar, model.status, 12, "保存失败".equals(model.status) ? 0xffcc5145 : secondary, false);
         saved.setOnClickListener(v -> { if ("保存失败".equals(model.status)) commit(); });
-        if (run != null) button(bar,action,run);
+        if (run != null) button(bar, action, run);
         rule(column);
         scroll = new ScrollView(getContext());
         scroll.setClipToPadding(false);
         body = vertical();
-        body.setPadding(dp(18),0,dp(18),dp(32));
-        scroll.addView(body,MATCH,WRAP);
-        column.addView(scroll,MATCH,MATCH);
+        body.setPadding(dp(18), 0, dp(18), dp(32));
+        scroll.addView(body, MATCH, WRAP);
+        column.addView(scroll, MATCH, MATCH);
         int old = top().y;
         if (old > 0) {
             ScrollView current = scroll;
-            current.post(() -> current.scrollTo(0,old));
+            current.post(() -> current.scrollTo(0, old));
         }
     }
 
     private void commit() {
-        model.save(state -> { if (isShowing()) saved.setText(state); });
-        saved.setText(model.status);
+        model.save(state -> {
+            if (isShowing() && saved != null) {
+                saved.setText(state);
+                saved.setTextColor("保存失败".equals(state) ? 0xffcc5145 : secondary);
+            }
+        });
+        if (saved != null) saved.setText(model.status);
     }
 
     private void change() {
@@ -228,13 +254,12 @@ final class PaperManager extends Dialog {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
         shape.setCornerRadius(dp(10));
-        if (stroke) shape.setStroke(Math.max(1,dp(1)),line);
+        if (stroke) shape.setStroke(Math.max(1, dp(1)), line);
         return shape;
     }
 
     private void click(View v, Runnable action) {
-        int ripple = v instanceof Tile && "letter".equals(((Tile)v).prop.kind) ? 0x307e2913 : tint;
-        v.setForeground(new RippleDrawable(ColorStateList.valueOf(ripple),null,round(Color.WHITE,false)));
+        v.setForeground(new RippleDrawable(ColorStateList.valueOf(tint), null, round(Color.WHITE, false)));
         v.setOnClickListener(button -> action.run());
     }
 
@@ -247,16 +272,16 @@ final class PaperManager extends Dialog {
     private LinearLayout row(LinearLayout parent) {
         LinearLayout group = new LinearLayout(getContext());
         group.setGravity(Gravity.CENTER_VERTICAL);
-        parent.addView(group,MATCH,WRAP);
+        parent.addView(group, MATCH, WRAP);
         return group;
     }
 
-    private void expand(View v) { v.setLayoutParams(new LinearLayout.LayoutParams(0,WRAP,1)); }
-    private void gap(LinearLayout parent, int size) { parent.addView(new View(getContext()),MATCH,dp(size)); }
+    private void expand(View v) { v.setLayoutParams(new LinearLayout.LayoutParams(0, WRAP, 1)); }
+    private void gap(LinearLayout parent, int size) { parent.addView(new View(getContext()), MATCH, dp(size)); }
     private void rule(LinearLayout parent) {
         View v = new View(getContext());
         v.setBackgroundColor(line);
-        parent.addView(v,MATCH,1);
+        parent.addView(v, MATCH, 1);
     }
 
     private TextView label(LinearLayout parent, String title, int size, int color, boolean bold) {
@@ -266,33 +291,33 @@ final class PaperManager extends Dialog {
         t.setTextColor(color);
         t.setGravity(Gravity.CENTER_VERTICAL);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(0,dp(5),0,dp(5));
-        parent.addView(t,WRAP,WRAP);
+        t.setPadding(0, dp(5), 0, dp(5));
+        parent.addView(t, WRAP, WRAP);
         return t;
     }
 
     private TextView button(LinearLayout parent, String title, Runnable action) {
-        TextView t = label(parent,title,14,accent,true);
+        TextView t = label(parent, title, 14, accent, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(dp(10),0,dp(10),0);
+        t.setPadding(dp(10), 0, dp(10), 0);
         t.setMinHeight(dp(44));
         t.setMinWidth(dp(44));
-        click(t,action);
+        click(t, action);
         return t;
     }
 
     private void section(String title) {
-        gap(body,16);
-        label(body,title,16,ink,true);
-        gap(body,3);
+        gap(body, 16);
+        label(body, title, 16, ink, true);
+        gap(body, 3);
     }
 
     private LinearLayout strip() {
         HorizontalScrollView scroller = new HorizontalScrollView(getContext());
         scroller.setHorizontalScrollBarEnabled(false);
         LinearLayout group = new LinearLayout(getContext());
-        scroller.addView(group,WRAP,WRAP);
-        body.addView(scroller,MATCH,WRAP);
+        scroller.addView(group, WRAP, WRAP);
+        body.addView(scroller, MATCH, WRAP);
         return group;
     }
 
@@ -301,14 +326,14 @@ final class PaperManager extends Dialog {
         control.setContentDescription(title);
         control.setChecked(on);
         control.setMinHeight(dp(48));
-        int[][] states = {{android.R.attr.state_checked},{}};
-        control.setThumbTintList(new ColorStateList(states,new int[]{accent,secondary}));
-        control.setTrackTintList(new ColorStateList(states,new int[]{mix(bg,accent,.45f),line}));
-        control.setOnCheckedChangeListener((v,value) -> {
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        control.setThumbTintList(new ColorStateList(states, new int[]{accent, secondary}));
+        control.setTrackTintList(new ColorStateList(states, new int[]{mix(bg, accent, .45f), line}));
+        control.setOnCheckedChangeListener((v, value) -> {
             HapticSoundEngine.sessionSelected(getContext());
             update.accept(value);
         });
-        parent.addView(control,WRAP,WRAP);
+        parent.addView(control, WRAP, WRAP);
     }
 
     private EditText input(String hint, String value, boolean multi, Consumer<String> update) {
@@ -316,441 +341,860 @@ final class PaperManager extends Dialog {
         edit.setTextSize(15); edit.setTextColor(ink); edit.setHintTextColor(secondary);
         edit.setHint(hint); edit.setSingleLine(!multi);
         edit.setFilters(new InputFilter[]{new InputFilter.LengthFilter(multi ? 8192 : 256)});
-        edit.setPadding(dp(12),dp(11),dp(12),dp(11));
-        edit.setBackground(round(surface,true));
+        edit.setPadding(dp(12), dp(11), dp(12), dp(11));
+        edit.setBackground(round(surface, true));
         edit.setText(value);
         edit.addTextChangedListener(new TextWatcher() {
-            public void beforeTextChanged(CharSequence s,int a,int b,int c) {}
-            public void onTextChanged(CharSequence s,int a,int b,int c) { update.accept(s.toString()); }
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            public void onTextChanged(CharSequence s, int a, int b, int c) { update.accept(s.toString()); }
             public void afterTextChanged(Editable e) {}
         });
-        body.addView(edit,MATCH,WRAP);
+        body.addView(edit, MATCH, WRAP);
         return edit;
     }
 
-    private final class Tile extends View {
-        PaperProp prop;
-        final boolean thumb;
-        int textColor = ink;
-        Tile(JSONObject item, boolean thumb) {
-            super(PaperManager.this.getContext());
-            this.thumb = thumb;
-            sample(item);
-        }
-        void sample(JSONObject p) {
-            prop = new PaperProp(model,p,defaults(p),null,this);
-            prop.thumbnail = thumb;
-            setContentDescription(p.optString("name"));
-            requestLayout();
-            invalidate();
-        }
-        @Override protected void onMeasure(int w, int h) {
-            int width = MeasureSpec.getSize(w);
-            setMeasuredDimension(width,thumb ? MeasureSpec.getSize(h) : prop.height(width,dp(1)));
-        }
-        @Override protected void onDraw(Canvas canvas) {
-            if (!thumb) { prop.draw(canvas,getWidth(),getHeight(),textColor); return; }
-            int width = dp(300), height = prop.height(width,dp(1));
-            float scale = Math.min(getWidth()/(float)width,getHeight()/(float)height);
-            canvas.translate((getWidth()-width*scale)/2,(getHeight()-height*scale)/2);
-            canvas.scale(scale,scale);
-            prop.draw(canvas,width,height,ink);
-        }
-    }
+    /** 列表与网格的轻量缩略图：有图加载真实采样图，无图绘制迷你卡片缩影。 */
+    private final class ThumbView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Rect srcRect = new Rect();
+        private final RectF dstRect = new RectF();
+        private final String url, tag;
 
-    private static String[] defaults(JSONObject p) {
-        JSONArray a = p.optJSONArray("defaults");
-        String[] values = new String[a.length()];
-        for (int i=0; i<values.length; i++) values[i] = a.optString(i);
-        return values;
+        ThumbView(JSONObject item) {
+            super(PaperManager.this.getContext());
+            url = PaperCatalog.thumbUrlOf(item);
+            tag = item == null ? "＋" : PaperCatalog.categoryOf(item.optString("template"));
+            setContentDescription(item == null ? "缩略图" : item.optString("name"));
+        }
+
+        ThumbView(String url, String tag) {
+            super(PaperManager.this.getContext());
+            this.url = url == null ? "" : url;
+            this.tag = tag == null ? "" : tag;
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            float w = getWidth(), h = getHeight(), r = dp(6);
+            dstRect.set(1, 1, w - 1, h - 1);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(surface);
+            canvas.drawRoundRect(dstRect, r, r, paint);
+            Bitmap bmp = url.isEmpty() ? null : model.thumb(url, this);
+            if (bmp != null) {
+                int bw = bmp.getWidth(), bh = bmp.getHeight();
+                float s = Math.max(w / bw, h / bh);
+                int dx = Math.max(0, (bw - Math.round(w / s)) / 2);
+                int dy = Math.max(0, (bh - Math.round(h / s)) / 2);
+                srcRect.set(dx, dy, bw - dx, bh - dy);
+                canvas.save();
+                android.graphics.Path clip = new android.graphics.Path();
+                clip.addRoundRect(dstRect, r, r, android.graphics.Path.Direction.CW);
+                canvas.clipPath(clip);
+                canvas.drawBitmap(bmp, srcRect, dstRect, paint);
+                canvas.restore();
+            } else {
+                paint.setColor(secondary);
+                paint.setTextSize(dp(11));
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTypeface(Typeface.DEFAULT_BOLD);
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                canvas.drawText(tag, w / 2f, h / 2f - (fm.ascent + fm.descent) / 2f, paint);
+            }
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1, dp(1)));
+            paint.setColor(line);
+            canvas.drawRoundRect(dstRect, r, r, paint);
+        }
     }
 
     private void home() {
-        page("纸上剧场","预览",() -> push(this::preview));
-        if (!card.isEmpty()) label(body,"当前人物卡 · " + card,13,secondary,false);
+        page("纸上剧场", "预览", () -> push(this::preview));
+        if (!card.isEmpty()) label(body, "当前人物卡 · " + card, 13, secondary, false);
+        List<String> dup = model.conflicts();
+        if (!dup.isEmpty()) label(body, "触发词重复，请只选择一项：" + String.join("、", dup), 13, 0xffcc5145, false);
+        for (String issue : model.issues) label(body, issue, 13, 0xffcc5145, false);
         section("基础设置");
         LinearLayout settings = row(body);
-        expand(label(settings,"启用纸上剧场",15,ink,false));
-        toggle(settings,"启用纸上剧场",model.enabled,on -> { model.enabled = on; change(); });
+        expand(label(settings, "启用纸上剧场", 15, ink, false));
+        toggle(settings, "启用纸上剧场", model.enabled, on -> { model.enabled = on; change(); });
         rule(body);
         String prompt = model.prompt();
         LinearLayout stats = row(body);
-        expand(label(stats,"提示词占用",14,secondary,false));
-        label(stats,"约 " + Math.round(prompt.length()*.7) + " tokens",14,secondary,false);
+        expand(label(stats, "提示词占用", 14, secondary, false));
+        label(stats, "约 " + Math.round(prompt.length() * .7) + " tokens", 14, secondary, false);
         section("组件包");
-        for (JSONObject pack : model.packs) {
+        for (JSONObject pack : model.groups) {
+            String packId = pack.optString("id");
             String name = pack.optString("name");
-            int total = 0, count = 0;
+            List<JSONObject> items = model.itemsOf(pack);
+            int total = items.size(), count = 0;
             JSONObject first = null;
-            for (JSONObject p : model.items) if (model.pack(p) == pack) {
-                if (first == null) first = p;
-                total++;
-                if (model.selected.contains(p.optString("id"))) count++;
+            for (JSONObject p : items) {
+                if (first == null && !PaperCatalog.thumbUrlOf(p).isEmpty()) first = p;
+                if (model.selected.contains(p.optString("key"))) count++;
             }
+            if (first == null && !items.isEmpty()) first = items.get(0);
             LinearLayout row = row(body);
-            row.setPadding(0,dp(6),0,dp(6));
+            row.setPadding(0, dp(6), 0, dp(6));
             LinearLayout link = row(row);
             expand(link);
-            if (first != null) link.addView(new Tile(first,true),dp(62),dp(48));
-            else label(link,"  ＋  ",20,secondary,false).setWidth(dp(62));
+            link.addView(new ThumbView(first), dp(62), dp(48));
             LinearLayout info = vertical();
-            info.setPadding(dp(10),0,0,0);
+            info.setPadding(dp(10), 0, 0, 0);
             link.addView(info); expand(info);
-            label(info,name,15,ink,true);
-            label(info,count + " / " + total + " 个组件",13,secondary,false);
+            label(info, name, 15, ink, true);
+            label(info, count + " / " + total + " 个组件", 13, secondary, false);
             Runnable open = () -> {
                 filter = search = "";
-                push(() -> packPage(pack));
+                push(() -> packPage(packId));
             };
-            click(link,open);
-            toggle(row,name,pack.optBoolean("enabled"),on -> {
-                put(pack,"enabled",on);
+            click(link, open);
+            toggle(row, name, !model.off.contains(packId), on -> {
+                if (on) model.off.remove(packId);
+                else model.off.add(packId);
                 change();
             });
-            button(row,"›",open).setTextSize(22);
+            button(row, "›", open).setTextSize(22);
             rule(body);
         }
-        section((model.enabled ? "本卡已启用组件  " : "本卡已选组件  ") + model.count());
-        if (!model.enabled) label(body,"开启后，模型可在正文里使用这些组件。关闭时仍可阅读原文。",14,secondary,false);
-        if (model.count() == 0) label(body,"点开组件包，选择适合这张卡的组件。",14,secondary,false);
+        int activeCount = model.count();
+        section((model.enabled ? "本卡已启用组件  " : "本卡已选组件  ") + activeCount);
+        if (!model.enabled) label(body, "开启后，模型可在正文里使用这些组件。关闭时仍可阅读原文。", 14, secondary, false);
+        if (activeCount == 0) label(body, "点开组件包，选择适合这张卡的组件。", 14, secondary, false);
         int i = 0;
         LinearLayout grid = null;
-        for (JSONObject p : model.items) if (model.active(p)) {
+        for (JSONObject p : model.allItems()) if (model.active(p)) {
             if (i++ % 3 == 0) grid = row(body);
             LinearLayout tile = vertical();
             grid.addView(tile); expand(tile);
             tile.setGravity(Gravity.CENTER);
-            tile.setPadding(dp(5),dp(6),dp(5),dp(6));
-            tile.addView(new Tile(p,true),MATCH,dp(48));
-            label(tile,p.optString("name"),13,ink,false).setSingleLine();
-            click(tile,() -> edit(p));
+            tile.setPadding(dp(5), dp(6), dp(5), dp(6));
+            tile.addView(new ThumbView(p), MATCH, dp(48));
+            label(tile, p.optString("name"), 13, ink, false).setSingleLine();
+            click(tile, () -> edit(p));
         }
         if (grid != null) while (i++ % 3 != 0) { View v = new View(getContext()); grid.addView(v); expand(v); }
         createButton();
-        gap(body,10);
-        TextView show = button(body,"发给模型的提示词    " + (promptExpanded ? "⌃" : "⌄"),() -> {
+        gap(body, 10);
+        TextView show = button(body, "发给模型的提示词    " + (promptExpanded ? "⌃" : "⌄"), () -> {
             promptExpanded = !promptExpanded;
             top().y = scroll.getScrollY();
             home();
         });
-        show.setPadding(0,0,0,0);
-        if (promptExpanded) label(body,prompt.isEmpty() ? "当前不会附加组件说明" : prompt,14,secondary,false).setTextIsSelectable(true);
+        show.setPadding(0, 0, 0, 0);
+        if (promptExpanded) label(body, prompt.isEmpty() ? "当前不会附加组件说明" : prompt, 14, secondary, false).setTextIsSelectable(true);
     }
 
     private void createButton() {
-        gap(body,12);
-        TextView create = button(body,"＋  新建组件",() -> edit(null));
-        create.setBackground(round(tint,false));
-        create.setLayoutParams(new LinearLayout.LayoutParams(MATCH,dp(48)));
+        gap(body, 12);
+        TextView create = button(body, "＋  新建组件", () -> edit(null));
+        create.setBackground(round(tint, false));
+        create.setLayoutParams(new LinearLayout.LayoutParams(MATCH, dp(48)));
     }
 
-    private void packPage(JSONObject pack) {
-        page(pack.optString("name"),"预览",() -> push(this::preview));
+    private void packPage(String packId) {
+        JSONObject pack = model.findGroup(packId);
+        if (pack == null) { pop(); return; }
+        page(pack.optString("name"), "预览", () -> push(this::preview));
+        boolean packEnabled = !model.off.contains(packId);
         LinearLayout header = row(body);
-        expand(label(header,"启用组件包",15,ink,true));
-        toggle(header,"启用组件包",pack.optBoolean("enabled"),on -> { put(pack,"enabled",on); change(); });
-        label(body,pack.optBoolean("enabled") ? pack.optString("desc") : "已关闭，保留包内的勾选。",13,secondary,false);
-        gap(body,8);
+        expand(label(header, "启用组件包", 15, ink, true));
+        toggle(header, "启用组件包", packEnabled, on -> {
+            if (on) model.off.remove(packId);
+            else model.off.add(packId);
+            change();
+        });
+        label(body, packEnabled ? pack.optString("desc", "开启后本卡可选组件会进入提示词。") : "已关闭，保留包内的勾选。", 13, secondary, false);
+        gap(body, 8);
         LinearLayout results = vertical();
-        input("搜索名称、触发词或别名",search,false,s -> { search = s; results(pack,results); });
+        input("搜索名称、触发词或别名", search, false, s -> { search = s; results(packId, results); });
         LinearLayout tabs = strip();
-        String[] kinds = {"","scene","prop","paper","decor"};
-        String[] labels = {"全部","插画","互动","纸品","装饰"};
-        for (int i=0;i<kinds.length;i++) {
-            String kind = kinds[i];
-            if (!kind.isEmpty() && model.items.stream().noneMatch(p -> model.pack(p)==pack && kind.equals(p.optString("kind")))) continue;
-            TextView tab = button(tabs,labels[i],() -> { filter = kind; packPage(pack); });
-            if (filter.equals(kind)) tab.setBackground(round(tint,false));
+        List<JSONObject> all = model.itemsOf(pack);
+        List<String> tabList = new ArrayList<>();
+        tabList.add("");
+        for (String cat : PaperCatalog.CATEGORIES) {
+            boolean has = false;
+            for (JSONObject p : all) if (cat.equals(PaperCatalog.categoryOf(p.optString("template")))) { has = true; break; }
+            if (has) tabList.add(cat);
         }
-        body.addView(results,MATCH,WRAP);
-        results(pack,results);
-        if ("custom".equals(pack.optString("id"))) createButton();
+        if (tabList.size() > 2) {
+            for (String cat : tabList) {
+                TextView tab = button(tabs, cat.isEmpty() ? "全部" : cat, () -> { filter = cat; packPage(packId); });
+                if (filter.equals(cat)) tab.setBackground(round(tint, false));
+            }
+        }
+        body.addView(results, MATCH, WRAP);
+        results(packId, results);
+        if ("custom".equals(packId)) createButton();
     }
 
-    private void results(JSONObject pack, LinearLayout group) {
+    private void results(String packId, LinearLayout group) {
         group.removeAllViews();
+        JSONObject pack = model.findGroup(packId);
+        if (pack == null) return;
         List<JSONObject> matches = new ArrayList<>();
-        for (JSONObject p : model.items) {
-            if (model.pack(p)!=pack || (!filter.isEmpty() && !filter.equals(p.optString("kind")))) continue;
-            if (!(p.optString("name")+p.optString("trigger")+p.optString("aliases")).contains(search.trim())) continue;
+        String q = search.trim();
+        for (JSONObject p : model.itemsOf(pack)) {
+            if (!filter.isEmpty() && !filter.equals(PaperCatalog.categoryOf(p.optString("template")))) continue;
+            if (!q.isEmpty()) {
+                String hay = p.optString("name") + p.optString("trigger") + String.join("", PaperCatalog.stringList(p.optJSONArray("aliases")));
+                if (!hay.contains(q)) continue;
+            }
             matches.add(p);
         }
-        if (matches.isEmpty()) { label(group,"没有匹配的组件",14,secondary,false); return; }
-        boolean all = matches.stream().allMatch(p -> model.selected.contains(p.optString("id")));
+        if (matches.isEmpty()) { label(group, "没有匹配的组件", 14, secondary, false); return; }
+        boolean all = matches.stream().allMatch(p -> model.selected.contains(p.optString("key")));
         LinearLayout actions = row(group);
-        expand(label(actions,"共 " + matches.size() + " 个组件",14,secondary,false));
-        button(actions,all ? "全不选" : "全选",() -> {
-            for (JSONObject p : matches) select(p,!all);
+        expand(label(actions, "共 " + matches.size() + " 个组件", 14, secondary, false));
+        button(actions, all ? "全不选" : "全选", () -> {
+            for (JSONObject p : matches) select(p.optString("key"), !all);
             commit();
-            results(pack,group);
+            results(packId, group);
         });
         for (JSONObject p : matches) {
             rule(group);
+            String key = p.optString("key");
+            boolean isDropcap = "dropcap".equals(p.optString("template"));
             LinearLayout entry = row(group);
             CheckBox box = new CheckBox(getContext());
             box.setContentDescription("选择" + p.optString("name"));
-            box.setChecked(model.selected.contains(p.optString("id")));
+            box.setChecked(model.selected.contains(key));
             box.setButtonTintList(ColorStateList.valueOf(accent));
-            box.setOnCheckedChangeListener((v,on) -> { select(p,on); commit(); results(pack,group); });
-            entry.addView(box,dp(42),dp(60));
-            Tile image = new Tile(p,true);
-            entry.addView(image,dp(70),dp(58));
-            click(image,image.prop::open);
+            box.setOnCheckedChangeListener((v, on) -> { select(key, on); commit(); results(packId, group); });
+            entry.addView(box, dp(42), dp(60));
+            ThumbView image = new ThumbView(p);
+            entry.addView(image, dp(70), dp(58));
+            if (!isDropcap) click(image, () -> quickPreview(p));
             LinearLayout text = vertical();
             entry.addView(text); expand(text);
-            text.setPadding(dp(10),dp(5),0,dp(5));
-            label(text,p.optString("name"),15,ink,true);
-            label(text,p.optString("syntax"),12,secondary,false);
-            click(text,() -> edit(p));
-            button(entry,"编辑",() -> edit(p));
+            text.setPadding(dp(10), dp(5), 0, dp(5));
+            label(text, p.optString("name"), 15, ink, true);
+            label(text, PaperCatalog.syntax(p), 12, secondary, false);
+            if (!isDropcap) {
+                click(text, () -> edit(p));
+                button(entry, "编辑", () -> edit(p));
+            }
         }
     }
 
-    private void select(JSONObject item,boolean selected) {
-        if (selected) model.selected.add(item.optString("id"));
-        else model.selected.remove(item.optString("id"));
+    private void quickPreview(JSONObject item) {
+        PaperPreviewWebView view = new PaperPreviewWebView(getContext(), model.baseUrl);
+        JSONObject payload = new JSONObject();
+        put(payload, "readingMode", "book");
+        put(payload, "dark", dark);
+        put(payload, "reduced", model.reduced);
+        put(payload, "catalog", model.toPreviewCatalog());
+        put(payload, "text", PaperCatalog.sample(item));
+        put(payload, "plain", false);
+        put(payload, "streaming", false);
+        view.render(payload);
+        AlertDialog dialog = new AlertDialog.Builder(getContext())
+                .setTitle(item.optString("name"))
+                .setView(view)
+                .setPositiveButton("关闭", null)
+                .create();
+        dialog.setOnDismissListener(d -> view.dispose());
+        dialog.show();
     }
 
-    private static JSONObject copy(JSONObject item) {
-        try { return new JSONObject(item.toString()); }
-        catch (JSONException e) { throw new IllegalArgumentException(e); }
+    private void select(String key, boolean selected) {
+        if (selected) model.selected.add(key);
+        else model.selected.remove(key);
     }
 
     void receiveImage(Uri uri) {
-        Consumer<String> result = imageResult;
+        Consumer<JSONObject> result = imageResult;
         if (result == null) return;
-        model.importImage(uri, key -> {
-            if (isShowing() && result == imageResult) result.accept(key);
+        model.importImage(uri, info -> {
+            if (isShowing() && result == imageResult) result.accept(info);
         });
     }
 
-    private void edit(JSONObject original) {
-        JSONObject draft = copy(original == null ? model.items.get(0) : original);
-        if (original == null) {
-            put(draft,"id",UUID.randomUUID().toString());
-            put(draft,"packId","custom");
-            draft.remove("image");
-            for (String key : new String[]{"name","trigger","note","desc"}) put(draft,key,"");
-            put(draft,"aliases",new JSONArray());
+    void receiveRive(Uri uri) {
+        Consumer<JSONObject> result = riveResult;
+        if (result == null) return;
+        model.importRive(uri, info -> {
+            if (isShowing() && result == riveResult) result.accept(info);
+        });
+    }
+
+    private JSONObject findTemplateSource(String template) {
+        for (JSONObject item : model.allItems()) {
+            if (template.equals(item.optString("template")) && !"dropcap".equals(template)) return item;
         }
-        push(() -> editor(original,draft));
+        return null;
+    }
+
+    private void edit(JSONObject original) {
+        JSONObject draft;
+        if (original == null) {
+            JSONObject base = findTemplateSource("scene");
+            if (base == null) {
+                for (JSONObject item : model.allItems()) {
+                    if (!"dropcap".equals(item.optString("template"))) { base = item; break; }
+                }
+            }
+            if (base == null) return;
+            draft = PaperCatalog.emptyEditCopy(base);
+            put(draft, "id", "c-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+            put(draft, "group", "custom");
+            put(draft, "key", "custom/" + draft.optString("id"));
+            put(draft, "name", "");
+            put(draft, "trigger", "");
+            put(draft, "note", "");
+            put(draft, "aliases", new JSONArray());
+            draft.remove("coverDigest");
+            draft.remove("animationDigest");
+            draft.remove("coverSrc");
+            draft.remove("hasRive");
+        } else {
+            draft = PaperCatalog.emptyEditCopy(original);
+        }
+        push(() -> editor(original, draft));
+    }
+
+    private JSONObject buildPreviewPayload(JSONObject draft, boolean creating) {
+        String template = draft.optString("template");
+        String trigger = draft.optString("trigger").trim();
+        if (trigger.isEmpty()) trigger = draft.optString("name").trim();
+        if (trigger.isEmpty()) trigger = "预览";
+
+        JSONObject item = new JSONObject();
+        String key = creating ? "custom/preview" : draft.optString("key");
+        put(item, "id", draft.optString("id", "preview"));
+        put(item, "group", creating ? "custom" : draft.optString("group"));
+        put(item, "key", key);
+        put(item, "template", template);
+        put(item, "name", draft.optString("name").trim().isEmpty() ? "未命名组件" : draft.optString("name").trim());
+        put(item, "trigger", trigger);
+        put(item, "aliases", new JSONArray());
+        put(item, "note", draft.optString("note"));
+        JSONArray sample = draft.optJSONArray("sample") != null ? new JSONArray(PaperCatalog.stringList(draft.optJSONArray("sample"))) : new JSONArray();
+        put(item, "sample", sample);
+
+        JSONObject uploads = new JSONObject();
+        if (PaperCatalog.supportsSkin(template)) {
+            put(item, "skin", draft.optString("skin", "vintage-cream"));
+            if (!draft.optString("emblem").isEmpty()) put(item, "emblem", draft.optString("emblem"));
+            if (draft.optJSONObject("labels") != null) put(item, "labels", PaperCatalog.copy(draft.optJSONObject("labels")));
+            if (draft.optJSONArray("pins") != null) put(item, "pins", draft.optJSONArray("pins"));
+        }
+        if (draft.has("coverUpload")) {
+            JSONObject img = new JSONObject();
+            put(img, "name", sample.length() > 0 ? sample.optString(0) : item.optString("name"));
+            put(img, "alt", item.optString("name"));
+            put(img, "width", draft.optInt("coverWidth", 800));
+            put(img, "height", draft.optInt("coverHeight", 500));
+            put(img, "focus", new JSONArray(java.util.Arrays.asList(0.5, 0.5)));
+            put(img, "src", "upload:cover");
+            put(item, "image", img);
+            JSONObject up = new JSONObject();
+            put(up, "data", draft.optString("coverUpload"));
+            put(up, "mime", draft.optString("coverMime", "image/webp"));
+            put(uploads, "cover", up);
+        } else if (!draft.optString("coverSrc").isEmpty() && !draft.optString("coverDigest").isEmpty()) {
+            JSONObject img = new JSONObject();
+            put(img, "name", sample.length() > 0 ? sample.optString(0) : item.optString("name"));
+            put(img, "alt", item.optString("name"));
+            put(img, "width", 800);
+            put(img, "height", 500);
+            put(img, "focus", new JSONArray(java.util.Arrays.asList(0.5, 0.5)));
+            put(img, "src", draft.optString("coverSrc"));
+            put(item, "image", img);
+        } else if (PaperCatalog.usesArtList(template)) {
+            JSONArray artList = new JSONArray();
+            List<String> artIds = PaperCatalog.stringList(draft.optJSONArray("artIds"));
+            for (String id : artIds) {
+                JSONObject a = model.findArt(id);
+                if (a != null) artList.put(a);
+            }
+            if (artList.length() == 0 && !model.art.isEmpty()) artList.put(model.art.get(0));
+            put(item, "art", artList);
+            if (artList.length() > 0) {
+                String cur = sample.optString(0);
+                boolean matched = false;
+                for (int i = 0; i < artList.length(); i++) {
+                    JSONObject a = artList.optJSONObject(i);
+                    if (a != null && cur.equals(a.optString("name"))) { matched = true; break; }
+                }
+                if (!matched && artList.optJSONObject(0) != null) {
+                    try { sample.put(0, artList.optJSONObject(0).optString("name")); } catch (JSONException ignored) {}
+                }
+            }
+        } else if (PaperCatalog.usesFixedImage(template)) {
+            String imageId = draft.optString("imageId");
+            if (!imageId.isEmpty()) {
+                JSONObject a = model.findArt(imageId);
+                if (a != null) put(item, "image", a);
+            }
+        }
+
+        if (draft.has("riveUpload")) {
+            put(item, "rive", "upload:rive");
+            put(item, "effect", "rive");
+            JSONObject up = new JSONObject();
+            put(up, "data", draft.optString("riveUpload"));
+            put(up, "mime", draft.optString("riveMime", "application/octet-stream"));
+            put(uploads, "rive", up);
+        } else if (PaperCatalog.supportsEffects(template)) {
+            String eff = draft.optString("effect", "still");
+            if ("rive".equals(eff) && !draft.optBoolean("hasRive")) eff = "still";
+            put(item, "effect", eff);
+        }
+
+        JSONObject grp = new JSONObject();
+        put(grp, "id", item.optString("group"));
+        put(grp, "name", "预览");
+        put(grp, "items", new JSONArray().put(item));
+        JSONObject cat = new JSONObject();
+        put(cat, "enabled", true);
+        put(cat, "selected", new JSONArray().put(key));
+        put(cat, "off", new JSONArray());
+        put(cat, "overrides", new JSONObject());
+        put(cat, "groups", new JSONArray().put(grp));
+
+        JSONObject payload = new JSONObject();
+        put(payload, "readingMode", "book");
+        put(payload, "dark", dark);
+        put(payload, "reduced", model.reduced);
+        put(payload, "catalog", cat);
+        put(payload, "text", PaperCatalog.sample(item));
+        put(payload, "plain", false);
+        put(payload, "streaming", false);
+        if (uploads.length() > 0) put(payload, "uploads", uploads);
+        return payload;
     }
 
     private void editor(JSONObject original, JSONObject draft) {
         boolean creating = original == null;
-        page(creating ? "新建组件" : "编辑组件","保存",() -> applyDraft.run());
-        Tile example = new Tile(draft,false);
-        gap(body,12);
-        body.addView(example,MATCH,WRAP);
-        click(example,() -> example.prop.open());
-        TextView syntax = label(body,"",13,secondary,false);
+        page(creating ? "新建组件" : "编辑组件", "保存", () -> applyDraft.run());
+        PaperPreviewWebView previewView = new PaperPreviewWebView(getContext(), model.baseUrl);
+        activePreview = previewView;
+        gap(body, 10);
+        body.addView(previewView, MATCH, WRAP);
+        TextView syntax = label(body, "", 13, secondary, false);
         Runnable refresh = () -> {
             String trigger = draft.optString("trigger").trim();
             if (creating && trigger.isEmpty()) trigger = draft.optString("name").trim();
-            String format = draft.optString("syntax");
-            put(draft,"syntax","【"+(trigger.isEmpty() ? "触发词" : trigger)+format.substring(format.indexOf('｜')));
-            syntax.setText(draft.optString("syntax"));
-            example.sample(draft);
+            JSONObject copy = PaperCatalog.copy(draft);
+            put(copy, "trigger", trigger.isEmpty() ? "触发词" : trigger);
+            syntax.setText(PaperCatalog.syntax(copy));
+            previewView.render(buildPreviewPayload(draft, creating));
         };
         refresh.run();
+
+        String template = draft.optString("template");
         if (creating) {
             section("显示样式");
             LinearLayout types = strip();
-            LinkedHashSet<String> seen = new LinkedHashSet<>();
-            for (JSONObject item : model.items) {
-                if (!seen.add(item.optString("template"))) continue;
-                TextView choice = button(types,item.optString("name"),() -> {
-                    for (String key : new String[]{"kind","template","syntax","defaults","reusableArt","artId","mode"})
-                        put(draft,key,item.opt(key));
+            for (String tpl : PaperCatalog.TEMPLATE_ORDER) {
+                JSONObject src = findTemplateSource(tpl);
+                if (src == null) continue;
+                TextView choice = button(types, src.optString("name"), () -> {
+                    put(draft, "base", src.optString("id"));
+                    put(draft, "template", tpl);
+                    put(draft, "sample", new JSONArray(PaperCatalog.stringList(src.optJSONArray("sample"))));
+                    if (src.optJSONArray("artIds") != null)
+                        put(draft, "artIds", new JSONArray(PaperCatalog.stringList(src.optJSONArray("artIds"))));
+                    else draft.remove("artIds");
+                    put(draft, "imageId", src.optString("imageId"));
+                    draft.remove("coverUpload");
+                    draft.remove("coverDigest");
+                    draft.remove("coverSrc");
+                    draft.remove("riveUpload");
+                    draft.remove("animationDigest");
+                    draft.remove("hasRive");
+                    put(draft, "effect", src.optString("effect", "still"));
+                    if (PaperCatalog.supportsSkin(tpl)) put(draft, "skin", src.optString("skin", "vintage-cream"));
+                    else draft.remove("skin");
                     top().y = 0;
-                    editor(null,draft);
+                    editor(null, draft);
                 });
-                if (item.optString("template").equals(draft.optString("template"))) choice.setBackground(round(tint,false));
+                if (tpl.equals(template)) choice.setBackground(round(tint, false));
             }
         }
-        if (draft.optBoolean("reusableArt") || "scene".equals(draft.optString("template"))) {
-            section("画面");
-            LinearLayout styles = strip();
-            String[] modes = {"版画","夜景","彩色"};
-            for (int i=0; i<modes.length; i++) {
-                int mode = i;
-                TextView style = button(styles,modes[i],() -> {
-                    draft.remove("image");
-                    put(draft,"mode",mode);
-                    top().y = scroll.getScrollY();
-                    editor(original,draft);
-                });
-                if (!draft.has("image") && draft.optInt("mode")==i) style.setBackground(round(tint,false));
+
+        if (PaperCatalog.supportsSkin(template)) {
+            section("默认材质风格");
+            Spinner skinSpinner = new Spinner(getContext());
+            ArrayAdapter<String> skinAdapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, PaperCatalog.SKIN_LABELS);
+            skinSpinner.setAdapter(skinAdapter);
+            int curSkin = 0;
+            String wantSkin = draft.optString("skin", "vintage-cream");
+            for (int i = 0; i < PaperCatalog.SKIN_KEYS.length; i++) {
+                if (PaperCatalog.SKIN_KEYS[i].equals(wantSkin)) { curSkin = i; break; }
             }
-            LinearLayout choices = strip();
-            for (JSONObject image : model.art) {
-                button(choices,image.optString("name"),() -> {
-                    draft.remove("image");
-                    put(draft,"artId",image.optString("id"));
-                    JSONArray values = new JSONArray(java.util.Arrays.asList(defaults(draft)));
-                    try { values.put(0,image.optString("name")); } catch (JSONException e) { throw new IllegalStateException(e); }
-                    put(draft,"defaults",values);
-                    top().y = scroll.getScrollY();
-                    editor(original,draft);
-                });
+            skinSpinner.setSelection(curSkin);
+            skinSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                    String nextSkin = PaperCatalog.SKIN_KEYS[pos];
+                    if (!nextSkin.equals(draft.optString("skin"))) {
+                        put(draft, "skin", nextSkin);
+                        refresh.run();
+                    }
+                }
+                public void onNothingSelected(AdapterView<?> parent) {}
+            });
+            body.addView(skinSpinner, MATCH, WRAP);
+            label(body, "模型生成时可随剧情自动切换材质、抬头、印章、封条与徽章，此处仅作为默认兜底。", 13, secondary, false);
+        }
+
+        if (PaperCatalog.usesArtList(template) || PaperCatalog.usesFixedImage(template)) {
+            section(PaperCatalog.supportsSkin(template) && !PaperCatalog.usesArtList(template) ? "表面纹理 / 底图（可选）" : "画面");
+            boolean hasCustomCover = draft.has("coverUpload") || !draft.optString("coverDigest").isEmpty();
+            if (!hasCustomCover) {
+                LinearLayout choices = strip();
+                if (PaperCatalog.usesFixedImage(template)) {
+                    String curImg = draft.optString("imageId");
+                    TextView none = button(choices, "无图", () -> {
+                        put(draft, "imageId", "");
+                        top().y = scroll.getScrollY();
+                        editor(original, draft);
+                    });
+                    if (curImg.isEmpty()) none.setBackground(round(tint, false));
+                    for (JSONObject image : model.art) {
+                        String id = image.optString("id");
+                        TextView btn = button(choices, image.optString("name"), () -> {
+                            put(draft, "imageId", id);
+                            top().y = scroll.getScrollY();
+                            editor(original, draft);
+                        });
+                        if (id.equals(curImg)) btn.setBackground(round(tint, false));
+                    }
+                } else {
+                    List<String> selectedIds = new ArrayList<>(PaperCatalog.stringList(draft.optJSONArray("artIds")));
+                    for (JSONObject image : model.art) {
+                        String id = image.optString("id");
+                        String labelName = image.optString("name");
+                        TextView btn = button(choices, labelName, () -> {
+                            if (selectedIds.contains(id)) {
+                                if (selectedIds.size() <= 1) return;
+                                selectedIds.remove(id);
+                            } else {
+                                selectedIds.add(id);
+                            }
+                            put(draft, "artIds", new JSONArray(selectedIds));
+                            top().y = scroll.getScrollY();
+                            editor(original, draft);
+                        });
+                        if (selectedIds.contains(id)) btn.setBackground(round(tint, false));
+                    }
+                }
             }
-            imageResult = key -> {
-                put(draft,"image",key);
+            LinearLayout mediaActions = row(body);
+            imageResult = info -> {
+                put(draft, "coverUpload", info.optString("upload"));
+                put(draft, "coverMime", info.optString("mime"));
+                put(draft, "coverWidth", info.optInt("width"));
+                put(draft, "coverHeight", info.optInt("height"));
+                draft.remove("coverDigest");
+                draft.remove("coverSrc");
                 top().y = scroll.getScrollY();
-                editor(original,draft);
+                editor(original, draft);
             };
-            button(body,"上传图片",() -> {
+            button(mediaActions, "上传图片", () -> {
                 Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
-                try { model.activity.startActivityForResult(intent,PICK_IMAGE); }
+                try { model.activity.startActivityForResult(intent, PICK_IMAGE); }
                 catch (android.content.ActivityNotFoundException error) { notice("未找到系统文件选择器"); }
             });
-        } else draft.remove("image");
+            if (hasCustomCover) {
+                button(mediaActions, "清除上传图", () -> {
+                    draft.remove("coverUpload");
+                    draft.remove("coverMime");
+                    draft.remove("coverDigest");
+                    draft.remove("coverSrc");
+                    top().y = scroll.getScrollY();
+                    editor(original, draft);
+                });
+            }
+        }
+
+        if (PaperCatalog.supportsEffects(template)) {
+            section("画面动效");
+            boolean canRive = draft.has("riveUpload") || draft.optBoolean("hasRive") || !draft.optString("animationDigest").isEmpty();
+            List<String> keys = new ArrayList<>();
+            List<String> labels = new ArrayList<>();
+            for (int i = 0; i < PaperCatalog.EFFECT_KEYS.length; i++) {
+                if ("rive".equals(PaperCatalog.EFFECT_KEYS[i]) && !canRive) continue;
+                keys.add(PaperCatalog.EFFECT_KEYS[i]);
+                labels.add(PaperCatalog.EFFECT_LABELS[i]);
+            }
+            Spinner spinner = new Spinner(getContext());
+            ArrayAdapter<String> adapter = new ArrayAdapter<>(getContext(), android.R.layout.simple_spinner_dropdown_item, labels);
+            spinner.setAdapter(adapter);
+            int selectedIdx = Math.max(0, keys.indexOf(draft.optString("effect", "still")));
+            spinner.setSelection(selectedIdx);
+            spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                    String nextEff = keys.get(pos);
+                    if (!nextEff.equals(draft.optString("effect"))) {
+                        put(draft, "effect", nextEff);
+                        refresh.run();
+                    }
+                }
+                public void onNothingSelected(AdapterView<?> parent) {}
+            });
+            body.addView(spinner, MATCH, WRAP);
+            LinearLayout riveRow = row(body);
+            riveResult = info -> {
+                put(draft, "riveUpload", info.optString("upload"));
+                put(draft, "riveMime", info.optString("mime"));
+                put(draft, "hasRive", true);
+                put(draft, "effect", "rive");
+                draft.remove("animationDigest");
+                top().y = scroll.getScrollY();
+                editor(original, draft);
+            };
+            button(riveRow, "上传 Rive 动画 (.riv)", () -> {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try { model.activity.startActivityForResult(intent, PICK_RIVE); }
+                catch (android.content.ActivityNotFoundException error) { notice("未找到系统文件选择器"); }
+            });
+            if (canRive) {
+                button(riveRow, "清除动画", () -> {
+                    draft.remove("riveUpload");
+                    draft.remove("animationDigest");
+                    draft.remove("hasRive");
+                    put(draft, "effect", "still");
+                    top().y = scroll.getScrollY();
+                    editor(original, draft);
+                });
+                section("状态机名称");
+                input("可选，如 State Machine 1", draft.optString("stateMachine"), false, s -> put(draft, "stateMachine", s));
+            }
+        }
+
         section("组件名称");
-        input("例如 港口密函",draft.optString("name"),false,s -> { put(draft,"name",s); refresh.run(); });
+        input("例如 港口密函", draft.optString("name"), false, s -> { put(draft, "name", s); refresh.run(); });
         section("触发词");
-        input(creating ? "留空时使用组件名称" : "例如 密函",draft.optString("trigger"),false,s -> { put(draft,"trigger",s); refresh.run(); });
+        input(creating ? "留空时使用组件名称" : "例如 密函", draft.optString("trigger"), false, s -> { put(draft, "trigger", s); refresh.run(); });
         section("别名");
-        JSONArray names = draft.optJSONArray("aliases");
-        List<String> initial = new ArrayList<>();
-        for (int i=0; i<names.length(); i++) initial.add(names.optString(i));
-        input("多个别名用逗号分隔",String.join("，",initial),false,s -> {
+        input("多个别名用逗号分隔", String.join("，", PaperCatalog.stringList(draft.optJSONArray("aliases"))), false, s -> {
             LinkedHashSet<String> list = new LinkedHashSet<>();
             for (String value : s.split("[,，、]")) if (!value.trim().isEmpty()) list.add(value.trim());
-            put(draft,"aliases",new JSONArray(list));
+            put(draft, "aliases", new JSONArray(list));
         });
         section("给模型的使用说明");
-        input("什么时候适合使用这个组件",draft.optString("note"),true,s -> put(draft,"note",s)).setMinLines(2);
-        if (!creating && model.selected.contains(original.optString("id"))) {
-            button(body,"移出本卡",() -> { select(original,false); commit(); pop(); }).setTextColor(0xffcc5145);
+        input("什么时候适合使用这个组件", draft.optString("note"), true, s -> put(draft, "note", s)).setMinLines(2);
+
+        if (!creating && original != null) {
+            String key = original.optString("key");
+            if (model.selected.contains(key)) {
+                button(body, "移出本卡", () -> { select(key, false); commit(); pop(); }).setTextColor(0xffcc5145);
+            }
+            if (original.optBoolean("custom")) {
+                button(body, "删除自建组件", () -> {
+                    model.custom.removeIf(c -> original.optString("id").equals(c.optString("id")));
+                    select(key, false);
+                    model.overrides.remove(key);
+                    model.rebuildLocalGroups();
+                    commit();
+                    pop();
+                }).setTextColor(0xffcc5145);
+            } else if (original.optBoolean("edited")) {
+                button(body, "恢复默认设置", () -> {
+                    model.edits.remove(key);
+                    model.overrides.remove(key);
+                    commit();
+                    pop();
+                });
+            }
         }
+
         applyDraft = () -> {
-            String name = draft.optString("name").trim(), trigger = draft.optString("trigger").trim();
+            String name = draft.optString("name").trim();
+            String trigger = draft.optString("trigger").trim();
             if (trigger.isEmpty() && creating) trigger = name;
             if (name.isEmpty() || trigger.isEmpty()) { notice("请填写组件名称和触发词"); return; }
             LinkedHashSet<String> words = new LinkedHashSet<>();
             words.add(trigger);
-            JSONArray aliases = draft.optJSONArray("aliases");
-            for (int i=0; i<aliases.length(); i++) words.add(aliases.optString(i));
-            if (!creating) words.add(original.optString("trigger"));
+            for (String alias : PaperCatalog.stringList(draft.optJSONArray("aliases"))) words.add(alias);
+            if (!creating && original != null) {
+                String oldTrigger = original.optString("trigger");
+                if (!oldTrigger.isEmpty()) words.add(oldTrigger);
+            }
             for (String word : words) {
                 if (word.matches(".*[【】｜|,，、].*")) { notice("触发词和别名不能包含括号或分隔符"); return; }
                 JSONObject other = model.lookup(word);
-                if (other != null && other != original) { notice("「"+word+"」已用于"+other.optString("name")); return; }
+                if (other != null && (creating || !other.optString("key").equals(original.optString("key")))) {
+                    notice("「" + word + "」已用于" + other.optString("name"));
+                    return;
+                }
             }
             words.remove(trigger);
-            put(draft,"name",name);
-            put(draft,"trigger",trigger);
-            put(draft,"aliases",new JSONArray(words));
-            refresh.run();
-            if (creating) {
-                model.items.add(draft);
-                select(draft,true);
-                put(model.pack(draft),"enabled",true);
-                filter = search = "";
-            } else model.items.set(model.items.indexOf(original),draft);
+            JSONArray sample = draft.optJSONArray("sample") != null
+                    ? new JSONArray(PaperCatalog.stringList(draft.optJSONArray("sample"))) : new JSONArray();
+            if (!draft.has("coverUpload") && PaperCatalog.usesArtList(template)) {
+                List<String> artIds = PaperCatalog.stringList(draft.optJSONArray("artIds"));
+                if (!artIds.isEmpty()) {
+                    boolean matched = false;
+                    for (String id : artIds) {
+                        JSONObject a = model.findArt(id);
+                        if (a != null && sample.optString(0).equals(a.optString("name"))) { matched = true; break; }
+                    }
+                    if (!matched && model.findArt(artIds.get(0)) != null) {
+                        try { sample.put(0, model.findArt(artIds.get(0)).optString("name")); } catch (JSONException ignored) {}
+                    }
+                }
+            }
+            JSONObject entry = new JSONObject();
+            put(entry, "name", name);
+            put(entry, "trigger", trigger);
+            put(entry, "aliases", new JSONArray(words));
+            put(entry, "note", draft.optString("note").replaceAll("[\\r\\n]+", " ").trim());
+            put(entry, "sample", sample);
+            if (draft.has("coverUpload")) {
+                JSONObject c = new JSONObject();
+                put(c, "upload", draft.optString("coverUpload"));
+                put(entry, "cover", c);
+            } else if (!draft.optString("coverDigest").isEmpty()) {
+                JSONObject c = new JSONObject();
+                put(c, "digest", draft.optString("coverDigest"));
+                put(entry, "cover", c);
+            } else if (PaperCatalog.usesArtList(template) && draft.optJSONArray("artIds") != null) {
+                put(entry, "artIds", draft.optJSONArray("artIds"));
+            } else if (PaperCatalog.usesFixedImage(template)) {
+                put(entry, "imageId", draft.optString("imageId"));
+            }
+            if (draft.has("riveUpload")) {
+                JSONObject a = new JSONObject();
+                put(a, "upload", draft.optString("riveUpload"));
+                put(entry, "animation", a);
+            } else if (!draft.optString("animationDigest").isEmpty()) {
+                JSONObject a = new JSONObject();
+                put(a, "digest", draft.optString("animationDigest"));
+                put(entry, "animation", a);
+            }
+            if (!draft.optString("stateMachine").trim().isEmpty())
+                put(entry, "stateMachine", draft.optString("stateMachine").trim());
+            if (PaperCatalog.supportsEffects(template))
+                put(entry, "effect", draft.optString("effect", "still"));
+            if (PaperCatalog.supportsSkin(template))
+                put(entry, "skin", draft.optString("skin", "vintage-cream"));
+            if (!draft.optString("emblem").isEmpty())
+                put(entry, "emblem", draft.optString("emblem"));
+            if (draft.optJSONObject("labels") != null)
+                put(entry, "labels", PaperCatalog.copy(draft.optJSONObject("labels")));
+            if (draft.optJSONArray("pins") != null)
+                put(entry, "pins", draft.optJSONArray("pins"));
+
+            if (creating || (original != null && original.optBoolean("custom"))) {
+                String id = creating ? draft.optString("id") : original.optString("id");
+                put(entry, "id", id);
+                put(entry, "base", draft.optString("base"));
+                put(entry, "template", template);
+                if (creating) {
+                    model.custom.add(entry);
+                    select("custom/" + id, true);
+                    model.off.remove("custom");
+                    filter = search = "";
+                } else {
+                    for (int i = 0; i < model.custom.size(); i++) {
+                        if (id.equals(model.custom.get(i).optString("id"))) {
+                            model.custom.set(i, entry);
+                            break;
+                        }
+                    }
+                }
+                model.overrides.remove("custom/" + id);
+            } else if (original != null) {
+                String key = original.optString("key");
+                put(model.edits, key, entry);
+                model.overrides.remove(key);
+            }
+            model.rebuildLocalGroups();
             commit();
             pop();
         };
     }
 
     private void preview() {
-        page("预览效果","完成",this::pop);
+        page("预览效果", "完成", this::pop);
         LinearLayout scenes = strip();
-        for (int i=0; i<stories.size(); i++) {
+        for (int i = 0; i < model.scenes.size(); i++) {
             int index = i;
-            TextView which = button(scenes,model.scenes.get(i).optString("shortTitle"),() -> {
+            TextView which = button(scenes, model.scenes.get(i).optString("shortTitle"), () -> {
                 scene = index;
                 top().y = 0;
                 preview();
             });
-            if (scene==i) which.setBackground(round(tint,false));
+            if (scene == i) which.setBackground(round(tint, false));
         }
         section("试写正文");
-        LinearLayout reading = vertical();
-        EditText edit = input("在这里输入故事和组件",stories.get(scene),true,s -> {
+        PaperPreviewWebView previewView = new PaperPreviewWebView(getContext(), model.baseUrl);
+        activePreview = previewView;
+        Runnable renderNow = () -> renderStory(previewView, stories.get(scene), false);
+        EditText edit = input("在这里输入故事和组件", stories.get(scene), true, s -> {
             if (stopStream != null) stopStream.run();
-            stories.set(scene,s);
-            renderStory(reading,s);
+            stories.set(scene, s);
+            renderStory(previewView, s, false);
         });
         edit.setMaxLines(6);
         edit.setVerticalScrollBarEnabled(true);
         LinearLayout insert = strip();
-        for (JSONObject p : model.items) if (model.active(p)) {
-            button(insert,"＋ "+p.optString("trigger"),() -> {
-                int at = Math.max(0,edit.getSelectionEnd());
-                edit.getText().insert(at,"\n\n"+PaperTheater.sample(p)+"\n\n");
+        for (JSONObject p : model.allItems()) if (model.active(p)) {
+            button(insert, "＋ " + p.optString("trigger"), () -> {
+                int at = Math.max(0, edit.getSelectionEnd());
+                edit.getText().insert(at, "\n\n" + PaperCatalog.sample(p) + "\n\n");
             });
         }
-        if (previewPaper == null) previewPaper = new BookPaper(getContext(),false,"book");
         LinearLayout modes = strip();
-        String[] names = {"书卷","藏栏","连读"};
-        for (int i=0; i<names.length; i++) {
+        String[] names = {"书卷", "藏栏", "连读"};
+        for (int i = 0; i < names.length; i++) {
             int index = i;
-            TextView tab = button(modes,names[i],() -> {
+            TextView tab = button(modes, names[i], () -> {
                 previewMode = index;
-                previewPaper = new BookPaper(getContext(),index == 1,index == 1 ? "quiet" : index == 2 ? "stream" : "book");
                 top().y = scroll.getScrollY();
                 preview();
             });
-            if (previewMode == i) tab.setBackground(round(tint,false));
+            if (previewMode == i) tab.setBackground(round(tint, false));
         }
-        if (!model.enabled) label(body,"仅试读已选组件，本卡仍未开启。",13,secondary,false);
+        if (!model.enabled) label(body, "仅试读已选组件，本卡仍未开启。", 13, secondary, false);
         LinearLayout actions = strip();
-        button(actions,"恢复默认",() -> edit.setText(model.scenes.get(scene).optString("text")));
-        button(actions,plain ? "查看组件" : "纯文本",() -> {
+        button(actions, "恢复默认", () -> {
+            if (scene < model.scenes.size()) edit.setText(model.scenes.get(scene).optString("text"));
+        });
+        button(actions, plain ? "查看组件" : "纯文本", () -> {
             plain = !plain;
             top().y = scroll.getScrollY();
             preview();
         });
-        TextView stream = button(actions,"模拟流式",() -> {});
+        TextView stream = button(actions, "模拟流式", () -> {});
         class Playback implements Runnable {
             int length;
             public void run() {
                 String story = stories.get(scene);
-                length = Math.min(story.length(),length+6);
-                renderStory(reading,story.substring(0,length));
-                if (length < story.length()) reading.postDelayed(this,65);
+                length = Math.min(story.length(), length + 6);
+                renderStory(previewView, story.substring(0, length), length < story.length());
+                if (length < story.length()) previewView.postDelayed(this, 65);
                 else { length = 0; stream.setText("模拟流式"); }
             }
         }
         Playback play = new Playback();
-        stopStream = () -> { reading.removeCallbacks(play); play.length = 0; stream.setText("模拟流式"); };
-        click(stream,() -> {
+        stopStream = () -> { previewView.removeCallbacks(play); play.length = 0; stream.setText("模拟流式"); };
+        click(stream, () -> {
             if (play.length > 0) {
                 stopStream.run();
-                renderStory(reading,stories.get(scene));
+                renderNow.run();
             } else {
                 stream.setText("停止流式");
                 play.run();
             }
         });
-        gap(body,10);
-        reading.setBackground(previewPaper.background());
-        reading.setPadding(dp(14),dp(14),dp(14),dp(14));
-        body.addView(reading,MATCH,WRAP);
-        renderStory(reading,stories.get(scene));
+        gap(body, 10);
+        body.addView(previewView, MATCH, WRAP);
+        renderNow.run();
     }
 
-    private void renderStory(LinearLayout reading, String story) {
-        reading.removeAllViews();
-        for (String line : story.split("\\n")) {
-            if (line.trim().isEmpty()) continue;
-            PaperProp prop = model.parse(line,null,0,reading);
-            if (prop != null && !plain && model.active(prop.item)) {
-                Tile tile = new Tile(prop.item,false);
-                tile.textColor = previewPaper.ink;
-                tile.prop = new PaperProp(model,prop.item,prop.fields,null,tile);
-                tile.setContentDescription(prop.item.optString("name")+" · "+prop.fields[0]);
-                click(tile,tile.prop::open);
-                gap(reading,10);
-                reading.addView(tile,MATCH,WRAP);
-                gap(reading,10);
-            } else {
-                String text = prop == null ? line : String.join("\n",prop.fields);
-                TextView paragraph = label(reading,text,17,previewPaper.ink,false);
-                paragraph.setLineSpacing(0,1.5f);
-                paragraph.setTypeface(previewMode == 0 ? previewPaper.song : Typeface.DEFAULT);
-            }
-        }
+    private void renderStory(PaperPreviewWebView view, String story, boolean streaming) {
+        JSONObject payload = new JSONObject();
+        put(payload, "readingMode", previewMode == 1 ? "quiet" : previewMode == 2 ? "stream" : "book");
+        put(payload, "dark", previewMode == 1 || (previewMode == 0 && dark));
+        put(payload, "reduced", model.reduced);
+        put(payload, "catalog", model.toPreviewCatalog());
+        put(payload, "text", story);
+        put(payload, "plain", plain);
+        put(payload, "streaming", streaming);
+        view.render(payload);
     }
 }

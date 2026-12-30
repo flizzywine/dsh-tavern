@@ -47,7 +47,7 @@
         "id": { "$ref": "#/$defs/id" },
         "name": { "$ref": "#/$defs/text" },
         "template": {
-          "enum": ["scene", "polaroid", "letter", "postcard", "ticket", "chapter", "aside", "note", "quote", "divider", "dropcap"]
+          "enum": ["scene", "polaroid", "letter", "postcard", "ticket", "telegram", "map", "diary", "chapter", "aside", "note", "quote", "divider", "dropcap"]
         }
       },
       "if": { "properties": { "template": { "const": "dropcap" } } },
@@ -58,16 +58,49 @@
           "trigger": { "$ref": "#/$defs/field" },
           "aliases": { "$ref": "#/$defs/aliases" },
           "note": { "type": "string", "pattern": "^[^\\r\\n]+$" },
-          "sample": { "type": "array", "items": { "$ref": "#/$defs/field" } }
+          "sample": { "type": "array", "items": { "$ref": "#/$defs/field" } },
+          "skin": { "enum": ["vintage-cream", "kraft-archive", "midnight-foil", "modern-card", "antique-vellum"] },
+          "emblem": { "enum": ["tern", "anchor", "compass", "star", "crown", "feather", "wreath", "none"] },
+          "labels": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "header": { "type": "string" },
+              "sub": { "type": "string" },
+              "stamp": { "type": "string" },
+              "tape": { "type": "string" }
+            }
+          },
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "x", "y"],
+              "properties": {
+                "name": { "type": "string" },
+                "x": { "type": "number", "minimum": 0, "maximum": 1 },
+                "y": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          }
         },
         "allOf": [
           {
             "if": { "properties": { "template": { "enum": ["scene", "divider"] } } },
             "then": { "properties": { "sample": { "minItems": 1, "maxItems": 1 } } },
             "else": {
-              "if": { "properties": { "template": { "enum": ["aside", "note", "quote"] } } },
+              "if": { "properties": { "template": { "enum": ["aside", "note", "quote", "map"] } } },
               "then": { "properties": { "sample": { "minItems": 2, "maxItems": 2 } } },
-              "else": { "properties": { "sample": { "minItems": 3, "maxItems": 3 } } }
+              "else": {
+                "if": { "properties": { "template": { "const": "ticket" } } },
+                "then": { "properties": { "sample": { "minItems": 3, "maxItems": 4 } } },
+                "else": {
+                  "if": { "properties": { "template": { "const": "diary" } } },
+                  "then": { "properties": { "sample": { "minItems": 2, "maxItems": 3 } } },
+                  "else": { "properties": { "sample": { "minItems": 3, "maxItems": 3 } } }
+                }
+              }
             }
           },
           {
@@ -80,11 +113,11 @@
             }
           },
           {
-            "if": { "properties": { "template": { "enum": ["chapter", "letter", "aside"] } } },
+            "if": { "properties": { "template": { "enum": ["chapter", "letter", "aside", "ticket", "telegram", "map", "diary"] } } },
             "then": { "properties": { "image": { "$ref": "#/$defs/id" } } }
           },
           {
-            "if": { "properties": { "template": { "enum": ["scene", "polaroid", "letter", "postcard", "ticket", "note"] } } },
+            "if": { "properties": { "template": { "enum": ["scene", "polaroid", "letter", "postcard", "ticket", "telegram", "note"] } } },
             "then": { "properties": { "placement": { "enum": ["block", "float-start", "float-end"] } } }
           },
           {

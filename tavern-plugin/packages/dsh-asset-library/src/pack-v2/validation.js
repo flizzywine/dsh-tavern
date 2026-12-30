@@ -245,6 +245,14 @@ export async function verifyBytes(manifest, files, {limits = PACK_LIMITS, decode
       check(assets.some(asset => asset.kind === 'other'), prefix, 'An other bundle belongs to an other entry', 'MISSING_DEPENDENCY')
       for (const [name] of entries) {
         const ext = path.posix.extname(name).slice(1).toLowerCase()
+        if (ext === 'riv' && bundle.entry === 'reading.json') {
+          if (!unchanged(name)) {
+            const bytes = await materialize(name)
+            check(bytes.length <= 8 * 1024 * 1024 && bytes.length > 8 && bytes.subarray(0,4).toString('hex') === '52495645',
+              name, 'Expected a Rive animation of at most 8 MiB')
+          }
+          continue
+        }
         check(Object.hasOwn(BUNDLE_FILE_TYPES, ext), name, 'An other folder holds only JSON, pictures (PNG, WebP, JPEG) and sounds')
         if (ext === 'json') { readDocument(files.get(name)); continue }
         if (unchanged(name)) continue

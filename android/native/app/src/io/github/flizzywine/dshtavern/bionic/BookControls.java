@@ -408,8 +408,8 @@ final class BookControls {
                 choice(effects, names[i], style.equals(host.style), () -> host.style = style);
             }
         }
-        String summary = host.theaterSummary();
-        if (summary != null) {
+        String summary = host.floor.optString("readingSummary");
+        if (!summary.isEmpty()) {
             LinearLayout theater = row(sheet, 48);
             TextView label = button(theater, "纸上剧场", 0, host::manageTheater);
             label.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);

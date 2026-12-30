@@ -40,6 +40,7 @@ import { createPluginAssets } from './domain/plugin-assets.js'
 import { createPluginPackAssets } from './domain/plugin-pack-assets.js'
 import { registerModelStreamHooks } from './hooks/model-stream.js'
 import { bindPlayerInbox, registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
+import { createPaperTheater } from './paper-theater/service.js'
 import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
 import { isSurfaceEditTurn } from './domain/session-events.js'
@@ -1276,6 +1277,12 @@ export async function apply(ctx, config) {
   // An open page asks for the browser halves of the plugins Tavern just enabled or removed (page-plugin-graph.js).
   const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.syncIfChanged || cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins, cardPlugins })
   // tavernUi.packAssetUrl: a card plugin's files from the 其他 folders of the packs its card binds.
+  const paperTheater = createPaperTheater({
+    store: profileData,
+    cardFor: async sessionId => (await chatHeaderForSession(sessionId, ['cardPath']))?.cardPath,
+    bindings: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [],
+    library: () => ctx.get('assetLibrary')
+  })
   const pluginPackAssets = createPluginPackAssets({ scope: () => cardPlugins.scope(), library: () => ctx.get('assetLibrary'),
     boundPackIds: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [] })
   const cardPluginUploads = createUploads({ root: path.join(tmpdir(), 'dsh-card-plugin-update', castAssets.keyOf(dataRoot)), maxAgeMs: 10 * 60 * 1000 })
@@ -3340,6 +3347,7 @@ export async function apply(ctx, config) {
   cardRecoveryTimer.unref?.()
   ctx.effect(() => () => clearTimeout(cardRecoveryTimer), 'dsh-tavern: deferred card update recovery')
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
+  rpcHandlers.paperTheater = paperTheater.request
   rpcHandlers.openReadingVoice = async args => speech.openReading(args && Object.hasOwn(args, 'figure') ? args.figure : undefined)
   rpcHandlers.resolveSpeakerColors = async (args, method, serverTemplate, authority) => {
     if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
@@ -3528,6 +3536,7 @@ export async function apply(ctx, config) {
     exposeHandler: handle => { tavernHttpHandle = handle },
     pluginAssets: createPluginAssets({ pluginsDir: userPluginPaths(dataRoot).plugins }),
     pluginPackAssets,
+    paperTheater,
     dispatch,
     fileResources,
     helperHistoryAccess,
@@ -3770,6 +3779,7 @@ export async function apply(ctx, config) {
     getRouting: (provider, model) => resolveModelProviderRouting(tavernSettings.snapshot(), provider, model),
   })
   registerTurnLifecycleHooks({
+    appendReading: paperTheater.append,
     foregroundWorldbookLimit,
     pluginBodyGeneration,
     toolNetworkFor: name => pluginApi.toolNetworkFor(name),
