@@ -105,6 +105,7 @@ const header = { getBoundingClientRect: () => ({ bottom: 44 }) }
 function installPin(options, ResizeObserver) {
   const doc = makeDocument()
   const harness = makeView(doc, options)
+  if (options?.media) harness.view.matchMedia = () => options.media
   if (options?.bridge) harness.view.DshTavernNative = options.bridge
   if (ResizeObserver) harness.view.ResizeObserver = ResizeObserver
   doc.view = harness.view
@@ -206,6 +207,40 @@ test('漏掉一次 resize 事件也能在后续帧里自己纠正（不顶上去
   harness.flush()
   assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
 })
+
+test('地址栏收起后根高度未变，可视高度跟随展开的外壳', () => {
+  const { doc, harness, style, release } = installPin({ height: 720 })
+  doc.documentElement.clientHeight = 720
+  harness.view.innerHeight = harness.vv.height = 800
+  harness.vv.dispatch('scroll')
+  assert.equal(style.getPropertyValue('--dsh-shell-height'), '100%')
+  assert.equal(style.getPropertyValue('--dsh-vv-height'), '800px')
+  release()
+})
+
+for (const exit of [false, true]) {
+  test(`${exit ? '退出手机布局' : '键盘滚动'}写入样式后不再读取根高度`, () => {
+    const media = { matches: true, addEventListener(_, fn) { this.change = fn }, removeEventListener() {} }
+    const { doc, harness, style, release } = installPin({ media })
+    const ops = []
+    Object.defineProperty(doc.documentElement, 'clientHeight', { get() { ops.push('read'); return 800 } })
+    for (const key of ['setProperty', 'removeProperty']) {
+      const write = style[key]
+      style[key] = (...args) => { ops.push('write'); return write(...args) }
+    }
+    if (exit) {
+      media.matches = false
+      media.change()
+      harness.flush()
+    } else {
+      Object.assign(harness.vv, { height: 400, offsetTop: 80 })
+      harness.vv.dispatch('scroll')
+    }
+    assert.ok(ops.includes('write'))
+    assert.ok(ops.lastIndexOf('read') < ops.indexOf('write'), ops.join(' → '))
+    release()
+  })
+}
 
 for (const offsetTop of [0, 120]) {
   test(`双指放大两倍后平移不测量根高度或追踪键盘（偏移 ${offsetTop}）`, () => {
