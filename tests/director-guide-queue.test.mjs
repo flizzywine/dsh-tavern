@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
-import { buildUpdatedGuideQueue, createDirectorGuideQueues, guideTextForChatTurn, inspectGuideQueue } from '../tavern-plugin/lib/domain/director-guide-queue.js'
+import { buildUpdatedGuideQueue, committedStoryTurns, createDirectorGuideQueues, guideTextForChatTurn, inspectGuideQueue } from '../tavern-plugin/lib/domain/director-guide-queue.js'
 import { createPluginData } from '../tavern-plugin/lib/domain/plugin-data.js'
 import { createPluginTurnReader } from '../tavern-plugin/lib/domain/plugin-turns.js'
 import { registerRunningUserPlugin } from '../tavern-plugin/lib/domain/user-plugins.js'
@@ -54,6 +54,47 @@ test('真实尾部回退只重放对应轮的 Guide，未保存不扣，保存�
   assert.equal(guideTextForChatTurn(chat, queue, 4), 'fourth')
   chat.messages.push(reply(4))
   assert.equal(guideTextForChatTurn(chat, queue, 5), 'next')
+})
+
+test('无开场白首轮和未提交跳号轮次仍取队首待用 Guide', () => {
+  const chat = { messages: [{ role: 'user', text: '开局输入' }] }
+  const queue = { afterTurn: 0, pending: ['first', 'second'] }
+  assert.equal(guideTextForChatTurn(chat, queue, 2), 'first')
+  assert.equal(guideTextForChatTurn(chat, queue, 3), 'second')
+  const gapped = { messages: [reply(1), { role: 'user', text: 'u1' }, { role: 'assistant', turn: 2, incomplete: true, text: '半截' }, { role: 'user', text: 'u2' }] }
+  assert.equal(guideTextForChatTurn(gapped, { afterTurn: 1, pending: ['first', 'second'] }, 3), 'first')
+})
+
+test('同时存在未记账历史轮次与尾部回退时先扣历史再前置退回项并保持升序', () => {
+  const queue = { afterTurn: 1, used: [{ turn: 5, text: 'fifth' }, { turn: 4, text: 'fourth' }], pending: ['second', 'third', 'next'] }
+  const chat = { messages: [reply(2), reply(3)] }
+  const inspected = inspectGuideQueue(chat, queue)
+  assert.deepEqual(inspected.used, [{ turn: 2, text: 'second' }, { turn: 3, text: 'third' }])
+  assert.deepEqual(inspected.pending, ['fourth', 'fifth', 'next'])
+})
+
+test('无显式 turn 的隐藏消息在含/不含隐藏视图中保持一致轮次并清空 pendingUser', () => {
+  const chat = {
+    messages: [
+      { role: 'user', text: '秘密输入', hidden: true },
+      { role: 'assistant', text: '秘密回复', hidden: true },
+      { role: 'user', text: '可见输入' },
+      { role: 'assistant', text: '可见回复' },
+    ],
+  }
+  const visible = committedStoryTurns(chat)
+  const all = committedStoryTurns(chat, { includeHidden: true })
+  assert.equal(visible.length, 1)
+  assert.equal(visible[0].turn, all.at(-1).turn)
+  assert.equal(visible[0].input, '可见输入')
+  const mixed = {
+    messages: [
+      { role: 'user', text: '旧可见输入' },
+      { role: 'assistant', text: '隐藏回复', is_hidden: true },
+      { role: 'assistant', text: '后续回复' },
+    ],
+  }
+  assert.equal(committedStoryTurns(mixed)[0].input, '')
 })
 
 async function fixture(t) {
