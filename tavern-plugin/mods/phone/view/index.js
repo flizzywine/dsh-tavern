@@ -466,7 +466,8 @@
         if(v && Object.hasOwn(v,layer))return v[layer];
         return layer==='global' ? (field?.auto ? {auto:true} : {fixed:field?.default}) : undefined;
     }
-    function scopedDraft(key,layer=settingScope) {
+    const settingLayer=key=>key==='autoPhoto' ? 'global' : settingScope;
+    function scopedDraft(key,layer=settingLayer(key)) {
         const pending=pendingSettings.get(layer+':'+key);
         if(pending)return pending.value;
         return layerHolds(key,layer) ?? layerHolds(key,'global');
@@ -487,7 +488,7 @@
         return new Promise((resolve,reject)=>waiting.set(requestId,{resolve,reject}));
     }
     // The adapter serializes CAS writes. Keep the newest local edit while older acknowledgements arrive.
-    async function writeSetting(key,value,layer=settingScope) {
+    async function writeSetting(key,value,layer=settingLayer(key)) {
         const id=layer+':'+key,serial=++writeSerial;
         pendingSettings.set(id,{value,serial});settingsError=null;
         if(detail?.key===key)detail.draft=scopedDraft(key);
@@ -546,7 +547,8 @@
                 // iOS: a binary setting is a switch in its row and applies on toggle; everything else pushes a page.
                 if(fieldOf(key).type==='boolean'){
                     const on=draftValue(key,scopedDraft(key))!==false;main.classList.add('switch-row');main.setAttribute('role','switch');main.setAttribute('aria-checked',String(on));
-                    main.append(icon,make('span','pref-label',labelOf(key)),make('i','switch'));main.onclick=()=>void writeSetting(key,{fixed:!on});row.append(main);group.append(row);continue;
+                    main.append(icon,make('span','pref-label',labelOf(key)));
+                    main.append(make('i','switch'));main.onclick=()=>void writeSetting(key,{fixed:!on});row.append(main);group.append(row);continue;
                 }
                 const chev=make('span','chev');chev.setAttribute('aria-hidden','true');chev.innerHTML='<svg viewBox="0 0 8 13"><path d="M1.5 1.5 6.5 6.5l-5 5"/></svg>';
                 main.append(icon,make('span','pref-label',labelOf(key)),valueNode(key),chev);main.onclick=()=>openDetail(key);row.append(main);group.append(row);

@@ -335,10 +335,15 @@
   "preferences": {
     "schema": {
       "type": "object",
-      "properties": {},
+      "properties": {
+        "autoPhoto": {
+          "type": "boolean",
+          "title": "自动配图"
+        }
+      },
       "additionalProperties": false
     },
-    "defaults": {}
+    "defaults": {"autoPhoto": true}
   },
   "dataVersion": 1,
   "assetKinds": [

@@ -97,7 +97,10 @@ export function createManagedModProduction({ctx,settingsOwner=ctx,cardPlugins,up
       const state=await selection(context.cardPath,{sessionId:chat?.sessionId}),manifest=state.manifests.find(row=>row.id===modId)
       if(!manifest)return resolvedValues
       const card=rawData(workspace.raw).extensions?.dsh_tavern?.modSystem || emptyCardMods(),skin=await skinFor({cardId:workspace.meta.id,sessionId:chat?.sessionId})
-      return resolveConfig(manifest,state.global,card,{resolvedValues,skin:state.resolution.enabled.includes(modId)?skin?.document?.mods?.[modId]:undefined,assetAvailable:key=>Object.hasOwn(skin?.document?.assets || {},key)}).values
+      // The settings editor lists both layers together; only config keys are skin options.
+      const config=Object.fromEntries(Object.entries(resolvedValues).filter(([key])=>!Object.hasOwn(manifest.preferences.schema.properties,key)))
+      const {values,preferences}=resolveConfig(manifest,state.global,card,{resolvedValues:config,skin:state.resolution.enabled.includes(modId)?skin?.document?.mods?.[modId]:undefined,assetAvailable:key=>Object.hasOwn(skin?.document?.assets || {},key)})
+      return {...values,...preferences}
     },
     assetReader:input=>createManagedConfigAssetReader({...input,getAssetLibrary:()=>ctx.get('assetLibrary')}),
     async request(chat,options) {
