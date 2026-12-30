@@ -1786,4 +1786,6 @@ test('story rewind: provider-gap suffix edit restores retained storyTip state', 
   compact.commit()
   assert.equal(getAntigravityCacheMeta(switched).turnSeq, 2)
   assert.equal(getAntigravityCacheMeta(switched).tailSkippedUnits, 1)
+  assert.equal(switched.agyStoryTurn.tailAfter(undefined, full), undefined)
+  assert.equal(switched.agyStoryTurn.tailAfter('', full), undefined)
 })
