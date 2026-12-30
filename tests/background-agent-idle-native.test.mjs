@@ -81,3 +81,47 @@ test('native stalled model times out, releases the queue and retries on a new se
   assert.ok(children.some(child=>child.id===result.traceSessionId))
   assert.equal(children.some(child=>child.id===failedId),false)
 })
+
+test('native settlement stops an endless worldbook list loop and accepts the next task', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+  let repeating = true, attempt = 0, submitted = false
+  const runtime = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
+    residentOptions: { resolveWorldbookSkills: () => true },
+    modelResponse(input) {
+      const step = ++attempt
+      if (repeating && step > 40) return [{ type: 'text', text: 'Fixture safety stop' }]
+      const [name, args] = repeating || step === 1
+        ? ['query_lorebook', { action: 'list' }]
+        : step === 2
+          ? ['query_lorebook', { action: 'read', query: 'Synthetic entry' }]
+          : ['fixture_submit', {}]
+      assert.ok(input.tools.some(tool => tool.name === name), name)
+      return [{ type: 'tool-call', id: 'settlement-' + String(repeating) + '-' + step, name, arguments: JSON.stringify(args) }]
+    }
+  })
+  t.after(() => runtime.dispose())
+  const input = {
+    sessionId: 'scene-parent', task: 'settlement', persistent: true,
+    selection: { provider: 'scene-fixture', model: 'fixture-text' }, messages: [],
+    tools: [{ name: 'fixture_submit', description: 'Finish the synthetic settlement', parameters: { type: 'object' } }],
+    stopToolsWhen: () => submitted, acceptWithoutText: () => submitted,
+    onToolCall({ name }) {
+      assert.equal(name, 'fixture_submit')
+      submitted = true
+      return 'submitted'
+    }
+  }
+  let failedId
+  await assert.rejects(runtime.runBackground({ ...input, turn: 1 }), error => {
+    failedId = error.traceSessionId
+    return /32 步/.test(error.message)
+  })
+  assert.equal(attempt, 32)
+  assert.equal(submitted, false)
+
+  repeating = false
+  attempt = 0
+  const recovered = await runtime.runBackground({ ...input, turn: 2, persistentSessionId: failedId, rewindTo: -1 })
+  assert.ok(recovered.traceSessionId)
+  assert.equal(attempt, 3)
+  assert.equal(submitted, true)
+})

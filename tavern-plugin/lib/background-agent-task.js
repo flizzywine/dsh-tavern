@@ -27,6 +27,7 @@ import reminders from './domain/system-reminders.cjs'
 
 const CANDIDATE_REQUEST_PROJECTED = 'tavern-candidate-request-projection'
 const BACKGROUND_CONTEXT_POLICY = 'tavern-background-context-policy'
+const MAX_SETTLEMENT_STEPS = 32
 const BACKGROUND_TAVERN_PRODUCERS = new Set([
   'dsh-tavern', 'dsh-tavern-regen', 'dsh-tavern-replay', 'dsh-tavern-pure-writer', 'dsh-tavern-white-glove'
 ])
@@ -452,7 +453,12 @@ export function createBackgroundAgentTask(options) {
       // Allowlist background messages at pre-step: block unneeded skill catalogs and any
       // host-injected user/developer reminders (PTC, CUA, runtime-context, future DSH updates)
       // before DSH records them onto the background session surface.
-      childCtx.on('agent/pre-step', async function (_payload, next) {
+      childCtx.on('agent/pre-step', async function ({ step }, next) {
+        // Native lookups and plugin tools can continue the DSH loop without
+        // passing through the settlement task's own tool-call budget.
+        if (state.input.task === 'settlement' && step > MAX_SETTLEMENT_STEPS) {
+          throw new Error(`后台结算已达 ${MAX_SETTLEMENT_STEPS} 步上限，任务已停止，可重新结算。`)
+        }
         const decision = await next()
         if (decision.kind !== 'enter') return decision
         const allowed = decision.messages.filter(message => isAllowedBackgroundMessage(message, state.input))
