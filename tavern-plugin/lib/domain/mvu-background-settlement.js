@@ -474,11 +474,52 @@ function receiptPointers(before, after, operations) {
   return pointers
 }
 
+// Only a complete sequence of real numeric writes to the same scalar can explain
+// a missing final diff. Keep normal receipt attribution and all gate rules.
+function provenNetZeroPaths(before, after, operations, executedRows) {
+  const proven = new Set()
+  if (!executedRows?.length || executedRows.length > operations.length) return proven
+  const rowsByIndex = new Map()
+  for (const [order, row] of executedRows.entries()) {
+    if (!Number.isInteger(row?.index) || row.index < 0 || row.index >= operations.length || rowsByIndex.has(row.index)) return proven
+    rowsByIndex.set(row.index, { ...row, order })
+  }
+  const paths = operations.map(operationPointers)
+  for (const [index, row] of rowsByIndex) {
+    const path = variablesPointer(operations[index].path)
+    if (proven.has(path) || !Number.isFinite(row.before)) continue
+    const initial = valueAtPointer(before, path).value
+    if (!Number.isFinite(initial) || initial !== valueAtPointer(after, path).value) continue
+    const expectedPath = pointerSegments(path).slice(1)
+    let value = initial, count = 0, lastOrder = -1, valid = true
+    for (const [step, operation] of operations.entries()) {
+      if (!paths[step].some(pointer => pathsOverlap(pointer, path))) continue
+      const executed = rowsByIndex.get(step)
+      if (paths[step].length !== 1 || paths[step][0] !== path || !executed || executed.order <= lastOrder || executed.before !== value
+        || !sameValue(executed.path, expectedPath) || !Number.isFinite(operation.value)
+        || !['replace', 'delta'].includes(operation.op)) {
+        valid = false
+        break
+      }
+      const expected = operation.op === 'delta' ? Number((value + operation.value).toPrecision(12)) : operation.value
+      if (!Number.isFinite(executed.after) || executed.after !== expected || executed.after === value) {
+        valid = false
+        break
+      }
+      value = executed.after
+      lastOrder = executed.order
+      count++
+    }
+    if (valid && count > 1 && value === initial) proven.add(path)
+  }
+  return proven
+}
+
 /** Attribute final state changes to submitted operations and expose silent runtime rejection
  * and values outside the card's declared limits. */
 // The gate groups model and program operations separately. Audit them in the order sent to MVU. The gate's
 // segments say which of the background's operations failed; a failure outside them (the card's own scripts) fails the batch.
-function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged, { forceBypass, wireOperations }) {
+function auditMvuSettlement(before, after, operations, gate, target, ruleOperations, unchanged, { forceBypass, wireOperations, executedRows }) {
   const allChanges = diffValues(before, after)
   const claimed = new Set()
   const additional = new Map()
@@ -505,6 +546,7 @@ function auditMvuSettlement(before, after, operations, gate, target, ruleOperati
     : gate.check({ source: 'settlement', before, after, operations, ruleOperations })
   const failures = [...checked.failures]
   const targets = receiptPointers(before, after, wireOperations)
+  const netZeroPaths = provenNetZeroPaths(before, after, wireOperations, executedRows)
   for (const [index, operation] of wireOperations.entries()) {
     const eventCommits = shenghaoEventCommits(before, after, operation, target)
     const pointers = [...targets[index], ...eventCommits]
@@ -512,7 +554,7 @@ function auditMvuSettlement(before, after, operations, gate, target, ruleOperati
     for (const pointer of pointers) if (claim(pointer)) matched = true
     // A numeric batch can intentionally end where it started, including after a maxStep clamp.
     const keepsValue = ['replace', 'delta', 'add', 'insert'].includes(operation.op) && unchanged.has(variablesPointer(operation.path))
-    if (!matched && eventCommits.length === 0 && !keepsValue && operationNeedsMutation(operation, before)) {
+    if (!matched && eventCommits.length === 0 && !keepsValue && !netZeroPaths.has(variablesPointer(operation.path)) && operationNeedsMutation(operation, before)) {
       const segment = checked.segments.find(item => item.operations.includes(operation))
       const failure = { operation: operation.op, path: operation.path, rule: 'no-effect',
         message: '提交后该路径没有变化：路径不存在，或卡的脚本拒收了它。路径写错就照 existingKeys 改正后重交；路径和值都对却被拒收，说明卡不接受这次改动，原样重交不会有用，不交它即可',
@@ -1795,7 +1837,7 @@ export function createMvuSettlementModule(options = {}) {
       // Card constraints must see the same setup/Helper facts as the model, including durable retries.
       storyText: [...frame.taskRules.helperContext, frame.foregroundOutput.storyText].filter(Boolean).join('\n\n'),
       command: formatMvuUpdateCommand({ operations: wireOperations }),
-      validate: ({ before, after }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass, wireOperations })
+      validate: ({ before, after, executedRows }) => auditMvuSettlement(before, after, background, gate, input, allRuleOps, preparedUnchanged, { forceBypass, wireOperations, executedRows })
     })
     if (applied.deferred === true || applied.stale === true) return { applied, damper, forceBypass, protectedDerivePaths, delivery }
     const projected = applied.context?.messages?.[input.messageId]
