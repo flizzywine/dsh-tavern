@@ -12,7 +12,7 @@ function rng(s) {
   return () => (s = (Math.imul(1664525, s) + 1013904223) >>> 0) / 4294967296
 }
 function canvas(w, h) {
-  const c = document.createElement('canvas')
+  const c = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   c.width = w
   c.height = h
   return c
@@ -1149,7 +1149,15 @@ function normal(v = {}) {
 const verbs = ['向右展开', '向下展开', '翻至背面', '翻回正面'],
   hints = ['拉住左下纸角，向右展开', '拉住右上纸角，向下展开', '正面 · 向左拉角翻面', '背面 · 向右拉角翻回'],
   arrows = ['→', '↓', '←', '→']
+export function preparePlates({ skin }) {
+  const tile = grain(skinOf(skin))
+  return { tile, key: tiles.keys().next().value }
+}
 export function mountComponent(root, initialProps = {}) {
+  if (initialProps.prepared) {
+    const { key, tile } = initialProps.prepared
+    tiles.set(key, tile)
+  }
   const host = document.createElement('div')
   host.style.cssText = 'display:block;width:100%;min-width:0'
   root.append(host)

@@ -4,7 +4,7 @@ import { drawCoverImage } from '../surface.js'
 /* DSH Tavern    纸上剧场  /  V    雾港旧日相片
    Original offline darkroom. The coast, emulsion, sleeve and handwriting are
    drawn here. Only immutable printing plates are shared between instances. */
-export function create(host, { block, progress, photo }) {
+export function create(host, { prepared, block, progress, photo }) {
   const fields = block.fields
 
   const { PI, abs, min, max, round, floor, ceil, sin, cos, sqrt, hypot, exp, pow, atan2 } = Math,
@@ -51,7 +51,7 @@ export function create(host, { block, progress, photo }) {
     return n
   }
   function canvas(w, h, d = 1) {
-    let c = document.createElement('canvas')
+    let c = host ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     c.width = round(w * d)
     c.height = round(h * d)
     c.w = w
@@ -1845,5 +1845,11 @@ export function create(host, { block, progress, photo }) {
       g = null
     }
   }
+  if (!host) {
+    make()
+    delete plates.room.c
+    return plates
+  }
+  plates = prepared
   return new InstantPhoto()
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // 构建、校验、安装与打包独立纸上剧场插件 dsh-tavern-paper-theater。
+import { paperWorkerDefine } from '../../../bin/lib/paper-worker.mjs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import os from 'node:os'
@@ -149,6 +150,7 @@ async function buildClient({ check = false } = {}) {
     legalComments: 'none',
     charset: 'utf8',
     define: {
+      ...await paperWorkerDefine(esbuild.build),
       __PAPER_THEATER_CSS__: JSON.stringify(paperCss)
     },
     plugins: [hostExternalsPlugin],

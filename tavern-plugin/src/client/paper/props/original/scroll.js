@@ -12,7 +12,7 @@ function random(n) {
   return () => (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 function surface(w, h, d = 2) {
-  const c = document.createElement('canvas')
+  const c = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   c.width = Math.ceil(w * d)
   c.height = Math.ceil(h * d)
   const g = c.getContext('2d')
@@ -1063,7 +1063,15 @@ function loadImage(src, signal) {
   })
 }
 const css = `:host{display:block;min-width:0;width:100%;max-width:680px;margin-inline:auto;font:14px/1.5 system-ui,sans-serif;--fg:#433922;--dim:#655942;--hair:#82683e55;--accent:#754023;--bg:transparent;color:var(--fg)}:host([night]){--fg:#ebdfc6;--dim:#cabda5;--hair:#e0bf8666;--accent:#f3c789}:host([mode=quiet]){--bg:#24272a;--fg:#dfded7;--dim:#bfbdb1;--hair:#ddd4bf46;--accent:#dec59a}*{box-sizing:border-box}.object{position:relative;touch-action:pan-y;overflow:hidden;overflow-anchor:none;background:var(--bg);color:var(--fg);padding:4px 0 10px}.stage{position:relative;overflow:hidden;min-height:108px;touch-action:pan-y}canvas{display:block;width:100%;height:auto;pointer-events:none}.hit{position:absolute;appearance:none;background:none;border:0;border-radius:36px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;padding:0}.hit:active{cursor:grabbing}button:focus-visible,.object:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}button{font:inherit;color:inherit;cursor:pointer}button:disabled{opacity:.38;cursor:default}.keys{display:flex;gap:5px;align-items:center;justify-content:center;padding:4px 8px;flex-wrap:wrap}.keys button{border:1px solid var(--hair);background:transparent;color:var(--accent);min-height:38px;min-width:44px;border-radius:30px;padding:6px 13px;font-size:13px}.keys button:hover:not(:disabled){background:#b4975720}.hint{text-align:center;font-size:12px;color:var(--dim);margin:0 6px 6px;letter-spacing:.035em}.track{width:80%;margin:0 auto 9px;background:var(--hair);height:1px}.track i{display:block;height:1px;background:var(--accent)}.pct{font:12px ui-monospace,monospace;min-width:4ch;text-align:center;color:var(--dim)}.sr{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden;white-space:nowrap}.copy{font:17px/1.95 ${song};padding:1em 6%;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}.copy h2{font-size:1.45em;line-height:1.5}.copy footer{text-align:right}.copy small{color:var(--dim)}:host([mode=stream]) .object{padding:0;background:transparent}:host([mode=stream]) .keys button{border-color:transparent;padding:4px 8px}:host([mode=stream]) .hint{margin-bottom:0}[hidden]{display:none!important}`
+export function preparePlates({ skin }) {
+  const tile = stock(resolveSkin(skin))
+  return { tile, key: stocks.keys().next().value }
+}
 export function mountComponent(root, initialProps = {}) {
+  if (initialProps.prepared) {
+    const { key, tile } = initialProps.prepared
+    stocks.set(key, tile)
+  }
   const host = document.createElement('div'),
     dom = host.attachShadow({ mode: 'open' })
   root.append(host)

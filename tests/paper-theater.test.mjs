@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { build } from 'esbuild'
+import { paperWorkerDefine } from '../bin/lib/paper-worker.mjs'
 import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.js'
 import { packPaperTheaterArchive, unpackPaperTheaterArchive, PAPER_PACK_FORMAT } from '../tavern-plugin/lib/paper-theater/pack.js'
 import { compileReading, splitReading, marker, SCENES } from '../tavern-plugin/lib/paper-theater/contract.js'
@@ -342,6 +343,7 @@ test('不同信件独立显示和恢复，短篇手记不会读到另一篇的�
   await page.route('https://paper.test/', route => route.fulfill({ contentType: 'text/html', body: '<main></main>' }))
   await page.goto('https://paper.test/')
   const bundle = await build({
+    define: await paperWorkerDefine(build),
     entryPoints: ['tavern-plugin/src/client/paper/mount.js'],
     bundle: true, platform: 'browser', format: 'iife', globalName: 'paper', write: false
   })
@@ -368,13 +370,17 @@ test('不同信件独立显示和恢复，短篇手记不会读到另一篇的�
   const first = page.locator('.pt-letter').first()
   const second = page.locator('.pt-letter').last()
   await first.locator('button').click()
+  await page.locator('.pt-diary').last().scrollIntoViewIfNeeded()
   await page.locator('.pt-diary').last().locator('nav button').click()
   await page.waitForFunction(() => localStorage.length === 2)
   await page.evaluate(() => window.drawCards())
   await first.locator('#note').waitFor({ state: 'visible' })
+  await second.scrollIntoViewIfNeeded()
+  await second.locator('#note').waitFor({ state: 'attached' })
   assert.equal(await second.locator('#note').isVisible(), false)
   assert.match(await first.locator('.words').textContent(), /甲的正文/)
   assert.match(await second.locator('.words').textContent(), /乙的正文/)
+  await page.locator('.pt-diary').last().scrollIntoViewIfNeeded()
   await page.locator('.pt-diary').last().locator('.words').filter({ hasText: '乙的正文' }).waitFor({ state: 'attached' })
   assert.equal(await page.locator('.pt-diary').first().locator('.words').textContent(), '')
   await first.locator('button').click()
@@ -400,6 +406,9 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
   page.on('pageerror', err => errors.push(err.message))
   t.after(() => assert.deepEqual(errors, []))
 
+  page.on('console', msg => {
+    if (msg.text().includes('纸上剧场后台绘制不可用')) errors.push(msg.text())
+  })
   await page.route('http://paper.test/api/dsh-tavern/paper-preview', route =>
     route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
   )
@@ -432,35 +441,43 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
     }))
     await new Promise(r => setTimeout(r, 120))
     const shadow = name => document.querySelector('.pt-' + name + ' > div')?.shadowRoot
-    const letter = shadow('letter')
+    const reveal = async name => {
+      const card = document.querySelector('.pt-' + name)
+      card.scrollIntoView({ block: 'center' })
+      for (let i = 0; i < 400; i++) {
+        if (shadow(name)) return shadow(name)
+        await new Promise(r => setTimeout(r, 25))
+      }
+      throw new Error(name + ' 未绘制：' + card.textContent)
+    }
+    if (shadow('diary')) throw new Error('离屏手记不应提前绘制')
+    const letter = await reveal('letter')
     const hiddenBefore = !letter.querySelector('#note').getClientRects().length
     letter.querySelector('button').click()
     const sheetVisible = hiddenBefore && !!letter.querySelector('#note').getClientRects().length &&
       letter.querySelector('.words').textContent.includes('等灯塔第三次亮起')
-    const ticket = shadow('ticket')
+    const ticket = await reveal('ticket')
     ticket.querySelector('button').click()
     const ticketChecked = ticket.querySelector('figure').classList.contains('torn') &&
       ticket.querySelector('button').ariaLabel.includes('潮退之时')
     document.querySelector('.pt-postcard button').click()
     const postcardFlipped = document.querySelector('.pt-postcard button').getAttribute('aria-pressed') === 'true'
-    const telegram = shadow('telegram')
+    const telegram = await reveal('telegram')
     telegram.querySelector('button').click()
     const telegramOpen = !telegram.querySelector('.words').hidden
-    const map = shadow('map')
+    const map = await reveal('map')
     for (let i = 0; i < 3; i++) map.querySelector('.more').click()
     map.querySelector('.spot').click()
     const mapOpen = map.querySelector('.note p').textContent.includes('北极燕鸥号')
-    for (let i = 0; i < 100 && !shadow('polaroid'); i++) await new Promise(r => setTimeout(r, 30))
-    const polaroid = shadow('polaroid')
+    const polaroid = await reveal('polaroid')
     polaroid.querySelector('button').click()
     const polaroidOut = polaroid.querySelector('.object').classList.contains('out')
-    const diary = shadow('diary')
+    const diary = await reveal('diary')
     diary.querySelector('nav button').click()
     const hasDiary = diary.querySelector('.words').textContent.includes('雾把港口')
     const painted = []
     for (const name of ['archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals']) {
-      const root = shadow(name)
-      root.host.scrollIntoView({ block: 'center' })
+      const root = await reveal(name)
       for (let i = 0; i < 80; i++) {
         await new Promise(r => setTimeout(r, 25))
         const canvas = root.querySelector('canvas')
@@ -472,6 +489,9 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
         }
       }
     }
+    // 离屏回收后，重新进入可视区应保留已拆信的状态。
+    const restored = await reveal('letter')
+    if (restored.querySelector('#note').hidden) throw new Error('返回信件时阅读状态丢失')
     const dropcap = !!document.querySelector('.pt-initial')
     await new Promise(r => setTimeout(r, 80))
     // 切换纯文本应保留可读文字
@@ -562,6 +582,7 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
 test('Web 四页管理界面支持主页、包页、新建组件、改词保别名与预览流式', browser, async t => {
   const service = await makeHarness(t)
   const bundle = await build({
+    define: await paperWorkerDefine(build),
     entryPoints: ['tavern-plugin/src/client/paper/client.js'],
     bundle: true,
     platform: 'browser',
@@ -939,6 +960,7 @@ test('TavernScriptLayerPart 接管后保留 Canvas 像素与点击交互，且�
     return text.slice(start, end)
   }
   const paperBundle = (await build({
+    define: await paperWorkerDefine(build),
     entryPoints: ['tavern-plugin/src/client/paper/client.js'],
     bundle: true, platform: 'browser', format: 'iife', globalName: 'paperWebModule', write: false
   })).outputFiles[0].text
@@ -1004,7 +1026,10 @@ test('TavernScriptLayerPart 接管后保留 Canvas 像素与点击交互，且�
     const layer = document.querySelector('[data-dsh-script-layer]')
     layer.dataset.scriptTouched = '1'
     await new Promise(r => setTimeout(r, 120))
-
+    layer.querySelector('.pt-letter').scrollIntoView()
+    for (let i = 0; i < 400 && !layer.querySelector('.pt-letter > div')?.shadowRoot; i++) {
+      await new Promise(r => setTimeout(r, 25))
+    }
     const sampleNonZero = selector => {
       const canvas = selector === '.pt-letter canvas'
         ? layer.querySelector('.pt-letter > div')?.shadowRoot?.querySelector('canvas')

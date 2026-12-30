@@ -1,3 +1,4 @@
+import { paperWorkerDefine } from './lib/paper-worker.mjs'
 import {prepareStageClientBuild} from '../tavern-plugin/packages/dsh-tavern-stage/build.mjs'
 import {buildInterfaceSkinClient} from './build-interface-skin-client.mjs'
 import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
@@ -82,6 +83,7 @@ async function expand(source, seen) {
     if (binding) {
       const { build } = requireFromBuilder('esbuild')
       const result = await build({ absWorkingDir: root, entryPoints: [target], bundle: true,
+        define: relative === 'paper/client.js' ? await paperWorkerDefine(build) : {},
         platform: 'browser', format: 'iife', globalName: binding, write: false })
       fragment = result.outputFiles[0].text
     } else {
@@ -159,6 +161,7 @@ export async function buildPaperPreviewBundle({ check = false } = {}) {
   const result = await build({
     absWorkingDir: root,
     entryPoints: [entry],
+    define: await paperWorkerDefine(build),
     bundle: true,
     minify: true,
     platform: 'browser',

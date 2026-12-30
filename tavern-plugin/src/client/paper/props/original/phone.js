@@ -188,7 +188,7 @@ const W = 444,
   VH = 549
 const family = 'system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif'
 function canvas(w, h, d = 1) {
-  const c = document.createElement('canvas')
+  const c = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   c.width = ceil(w * d)
   c.height = ceil(h * d)
   return c
@@ -971,7 +971,15 @@ function render(c, p, m, t, dark) {
 }
 // 四、挂载适配器。所有交互热区限于实物、按键和独立按钮，留白交还宿主 pan-y。
 const css = `:host{display:block;max-width:100%;min-width:0;contain:style;overflow-wrap:anywhere}.prop{--ink:#28353c;--muted:#52636b;--line:#62747e44;--plate:#858c9310;color:var(--ink);font:14px/1.5 ${family};margin:0 auto;max-width:680px;min-width:0;touch-action:pan-y}.prop.dark{--ink:#f0f1f2;--muted:#c0c8cf;--line:#dcf2ff42;--plate:#e4f1f90c}.stage{width:100%;max-width:480px;aspect-ratio:444/822;margin:auto;position:relative;isolation:isolate;touch-action:pan-y;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.stream .stage{max-width:386px}.quiet .stage{max-width:434px}canvas{display:block;width:100%;height:100%;pointer-events:none}button{font:inherit;color:inherit;cursor:pointer;box-sizing:border-box;-webkit-tap-highlight-color:transparent;border:1px solid var(--line);background:var(--plate);border-radius:99px;min-height:36px;padding:5px 15px;touch-action:manipulation}button:focus-visible,article:focus-visible{outline:3px solid #4798db;outline-offset:2px}.hit{position:absolute;display:block;touch-action:none;overscroll-behavior:contain;border:0;background:transparent;min-height:0;margin:0;padding:0;border-radius:9px;cursor:grab}.hit:active{cursor:grabbing}.hit:focus-visible{outline-offset:-3px}.side{cursor:pointer;border-radius:8px}.actions{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:7px;padding:0 6px 6px}.hint{font-size:13px;line-height:1.65;color:var(--muted);text-align:center;margin:1px 8px 10px}.quiet .hint,.stream .hint{display:none}.quiet button:not(.hit),.stream button:not(.hit){border-color:transparent;background:none;font-size:13px;padding:5px 9px}.stream .actions{gap:1px}.sr{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}article{font-size:1rem;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text;padding:1em;max-width:100%;border-left:2px solid var(--line)}article h3,article p{margin:.3em 0}article ol{padding-inline-start:1.6em;margin:.6em 0}article li{padding:.25em 0}article small{color:var(--muted)}[hidden]{display:none!important}`
+export function preparePlates({ skin }) {
+  const tile = grain(skinOf(skin).key)
+  return { tile, key: tiles.keys().next().value }
+}
 export function mountComponent(root, initialProps = {}) {
+  if (initialProps.prepared) {
+    const { key, tile } = initialProps.prepared
+    tiles.set(key, tile)
+  }
   const host = document.createElement('div'),
     sh = host.attachShadow({ mode: 'open' })
   root.append(host)

@@ -115,7 +115,7 @@ const papers = [
   ['#fff3ed', '#edcec6', '#462e33', '#9e3e50'],
 ]
 function canvas(w, h = w) {
-  let b = document.createElement('canvas')
+  let b = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   b.width = w
   b.height = h
   return b
@@ -126,6 +126,7 @@ function ctx(b, read = false) {
   return g
 }
 function free(b) {
+  if (b?.close) return b.close()
   if (b) b.width = b.height = 0
 }
 function grad(h, s) {
@@ -704,6 +705,10 @@ function page(S, index, back = false) {
     cache.delete(key)
   }
   return b
+}
+export function preparePlates(props) {
+  const m = story(props)
+  return { body: shell(m, {}), paper: tile(5 + m.j), button: tile(0) }
 }
 function plates(m, images, doc) {
   return { m, images, doc, body: shell(m, images), cache: new Map() }
@@ -1373,7 +1378,12 @@ export function mountComponent(root, initialProps = {}) {
     }
     if (dirty || !S) {
       clear()
-      S = plates(m, images, doc)
+      if (p.prepared) {
+        S = { m, images, doc, body: p.prepared.body, cache: new Map() }
+        tiles.set(5 + m.j, p.prepared.paper)
+        tiles.set(0, p.prepared.button)
+        p.prepared = null
+      } else S = plates(m, images, doc)
       dirty = false
       sync()
     }
@@ -1392,7 +1402,7 @@ export function mountComponent(root, initialProps = {}) {
     ensure()
     let { L, d, o, a, f, index } = phys
     M = pose(L, count(), d, o, a, f)
-    let ratio = clamp(window.devicePixelRatio || 1, 1.65, 2.5),
+    let ratio = clamp(window.devicePixelRatio || 1, 1, 2),
       W = iround(width * ratio),
       D = iround((W * H) / 640)
     if (W < 2 || D < 2) return
@@ -1690,7 +1700,7 @@ export function mountComponent(root, initialProps = {}) {
       ready() &&
       area &&
       cv &&
-      cv.width !== iround(area.getBoundingClientRect().width * clamp(devicePixelRatio || 1, 1.65, 2.5))
+      cv.width !== iround(area.getBoundingClientRect().width * clamp(devicePixelRatio || 1, 1, 2))
     )
       wake()
     else if (!rendered) checkView()

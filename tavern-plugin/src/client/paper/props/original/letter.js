@@ -5,7 +5,7 @@ import { motionPreference } from './motion.js'
    Paperlab, Copyright 2026 Noor Mtir, Apache-2.0, revision 8e55b689
    (letter-fold, fold, memory and surface/creases). No upstream runtime,
    source modules, imported images, network fonts or third-party code bundled. */
-export function create(host, { block, progress }) {
+export function create(host, { prepared, block, progress }) {
   const fields = block.fields
 
   const PI = Math.PI,
@@ -31,7 +31,7 @@ export function create(host, { block, progress }) {
   const rand = (a, b) => a + (b - a) * rnd()
   let g
   function surface(w, h, draw, d = 2) {
-    const el = document.createElement('canvas')
+    const el = host ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     el.width = round(w * d)
     el.height = round(h * d)
     el.w = w
@@ -979,10 +979,7 @@ export function create(host, { block, progress }) {
     connectedCallback() {
       if (!art) art = engrave()
       if (!this.ctx) {
-        this.canvas.d = 2
         this.ctx = this.canvas.getContext('2d')
-        this.ctx.setTransform(2, 0, 0, 2, 720, 0)
-        this.ctx.imageSmoothingEnabled = true
       }
       this.motion.addEventListener?.('change', this.reduce)
       this.finish()
@@ -991,6 +988,14 @@ export function create(host, { block, progress }) {
       cancelAnimationFrame(this.raf)
       this.motion.removeEventListener?.('change', this.reduce)
       this.buf = null
+    }
+    // 折叠期间按屏幕尺寸合成阴影与弯折切片，静止帧使用原版双倍分辨率。
+    resolution(d) {
+      if (this.canvas.d === d) return
+      this.canvas.d = d
+      this.canvas.width = 720 * d
+      this.canvas.height = 944 * d
+      this.ctx.setTransform(d, 0, 0, d, 360 * d, 0)
     }
     toggle(v) {
       this.goal = +v
@@ -1002,6 +1007,7 @@ export function create(host, { block, progress }) {
       this.note.setAttribute('aria-hidden', 'true')
       cancelAnimationFrame(this.raf)
       if (this.motion.matches) return this.finish()
+      this.resolution(this.stage.clientWidth > 380 ? 0.875 : 0.75)
       this.last = performance.now()
       this.raf = requestAnimationFrame(this.tick)
     }
@@ -1016,6 +1022,7 @@ export function create(host, { block, progress }) {
     finish() {
       cancelAnimationFrame(this.raf)
       this.p = this.goal
+      this.resolution(2)
       this.paint()
       this.piece.classList.toggle('rest', !this.goal)
       this.piece.classList.toggle('ready', !!this.goal)
@@ -1048,7 +1055,7 @@ export function create(host, { block, progress }) {
         bottomOpen = S(0.738, 0.978, p)
       const angleT = max(0.054, (1 - topOpen) * 3.093),
         angleB = max(0.039, (1 - bottomOpen) * 3.124)
-      const buf = () => this.buf || (this.buf = surface(800, 760, () => {}, 1.5))
+      const buf = () => this.buf || (this.buf = surface(800, 760, () => {}, 1))
       let revealed = 0
       function envelope(fn) {
         alpha(vis, () => at(0, ey, 1, 1, fn, slant))
@@ -1155,5 +1162,7 @@ export function create(host, { block, progress }) {
       }
     }
   }
+  if (!host) return engrave()
+  art = prepared
   return new MistLetter()
 }

@@ -232,7 +232,7 @@ function skinOf(input) {
   }
 }
 function sheet(w, h) {
-  let a = document.createElement('canvas')
+  let a = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   a.width = w
   a.height = h
   return a
@@ -1446,7 +1446,15 @@ function display(c, p, s, pack, d, st, o, window3) {
 }
 /* 屏幕旁的热区也在三维空间中定位；除了按键，只有玻璃、提手和侧壳抓握区捕获指针。 */
 const css = `:host{display:block;max-width:680px;width:100%;min-width:0;margin:auto;isolation:isolate}*{box-sizing:border-box}section{--ink:#213d40;--soft:#526566;--rule:#70848655;--focus:#de721b;color:var(--ink);font:14px/1.6 system-ui,'PingFang SC',sans-serif;overflow-wrap:anywhere;margin:auto}.dark{--ink:#eef6f3;--soft:#bfd1ce;--focus:#ffcf80;color-scheme:dark}.stream{max-width:450px}.stage{width:100%;position:relative;aspect-ratio:1140/1180;touch-action:pan-y;user-select:none;-webkit-user-select:none}.stage canvas{display:block;width:100%;height:100%;pointer-events:none}.hot,.grab{position:absolute;background:transparent;border:none;margin:0;padding:0;touch-action:none;-webkit-tap-highlight-color:transparent;cursor:grab}.hot{appearance:none;border-radius:25%;cursor:pointer;transform:translate(-50%,-50%)}.hot[data-id=power],.hot[data-id=dial]{border-radius:50%}.hot[data-id=dial]{cursor:grab}.grab{inset:0}.grab:active,.hot[data-id=dial]:active{cursor:grabbing}.hot:disabled{touch-action:pan-y;cursor:default}.hot:focus-visible,article:focus-visible{outline:3px solid var(--focus);outline-offset:2px}.msg,.warn{font-size:13px;line-height:1.55;text-align:center;margin:0 6px;color:var(--soft)}.quiet .msg,.stream .msg{font-size:12px}.warn{margin-top:6px}article{margin:10px 4% 0;border-top:1px solid var(--rule);padding:10px 6px 8px;max-height:20em;overflow:auto;scrollbar-width:thin;user-select:text;white-space:pre-wrap}h3{font-size:14px;margin:0 0 8px;font-weight:650}dl{margin:0;display:grid;grid-template-columns:minmax(3em,17%) minmax(0,1fr);gap:5px .6em}dt{color:var(--soft)}dd{margin:0;min-width:0;font-size:15px;line-height:1.75}.plain article{max-height:none;overflow:visible;margin:0;padding:12px 8px;border:0}.plain .msg,[hidden]{display:none!important}`
+export function preparePlates({ skin }) {
+  const tile = grain(skinOf(skin).id)
+  return { tile, key: tiles.keys().next().value }
+}
 export function mountComponent(root, initialProps = {}) {
+  if (initialProps.prepared) {
+    const { key, tile } = initialProps.prepared
+    tiles.set(key, tile)
+  }
   if (!root?.appendChild) throw TypeError('需要容器')
   let host = document.createElement('div')
   root.appendChild(host)
@@ -1762,7 +1770,7 @@ export function mountComponent(root, initialProps = {}) {
         stop()
         return
       }
-      let cw = Math.max(1, Math.round(Math.min(680, w) * clamp(window.devicePixelRatio || 1, 1.75, 2.6))),
+      let cw = Math.max(1, Math.round(Math.min(680, w) * clamp(window.devicePixelRatio || 1, 1, 2))),
         ch = Math.round((cw * H) / W),
         scale = cw > 1270 ? 1.75 : 1.25
       if (level !== scale) {

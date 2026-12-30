@@ -17,7 +17,7 @@ function rng(n) {
   return () => (n = (Math.imul(n, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 function sheet(w, h) {
-  const el = document.createElement('canvas')
+  const el = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   el.width = w
   el.height = h
   return el
@@ -28,6 +28,7 @@ function ctx(el) {
   return c
 }
 function drop(el) {
+  if (el?.close) return el.close()
   if (el) {
     el.width = 0
     el.height = 0
@@ -1057,11 +1058,18 @@ function plate(s, f, img, face, q) {
     throw e
   }
 }
-function build(s, f, img, q) {
-  let backPlate = plate(s, f, img, false, q),
+export function preparePlates({ fields: input, skin }) {
+  const s = skinOf(skin)
+  const f = fields(input)
+  const back = plate(s, f, {}, false, 1.5)
+  const front = plate(s, f, {}, true, 1.5)
+  return { back: back.base, backMask: back.mask, front: front.base, frontMask: front.mask }
+}
+function build(s, f, img, q, prepared) {
+  let backPlate = prepared ? { base: prepared.back, mask: prepared.backMask } : plate(s, f, img, false, q),
     frontPlate
   try {
-    frontPlate = plate(s, f, img, true, q)
+    frontPlate = prepared ? { base: prepared.front, mask: prepared.frontMask } : plate(s, f, img, true, q)
   } catch (e) {
     drop(backPlate.base)
     drop(backPlate.mask)
@@ -1584,7 +1592,8 @@ export function mountComponent(root, initialProps = {}) {
         pack?.destroy()
         pack = null
         try {
-          pack = build(s, f, images, 1.5)
+          pack = build(s, f, images, 1.5, props.prepared)
+          props.prepared = null
         } catch (e) {
           if (!Object.keys(images).length) throw e
           errors.push('纹理')

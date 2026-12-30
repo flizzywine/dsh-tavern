@@ -115,7 +115,7 @@ function random(seed) {
   return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 function canvas(w, h) {
-  let c = document.createElement('canvas')
+  let c = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   c.width = round(w)
   c.height = round(h)
   return c
@@ -129,6 +129,7 @@ function plate(w, h, fn, d = 1.6) {
   return c
 }
 function free(c) {
+  if (c?.close) return c.close()
   if (c) c.width = c.height = 0
 }
 function at(g, x, y, a, fn, sx = 1, sy = sx) {
@@ -696,6 +697,17 @@ function stripPlate() {
     for (let i = 0; i < 3; i++) line(g, 10 + 5 * i, 13, 10 + 5 * i, 27, '#faf2dc9a', 1.4)
   })
 }
+export function preparePlates({ fields, skin, state }) {
+  const S = {
+    fields, m: materials[preset(skin.preset)], labels: { ...defaults, ...skin.labels },
+    emblem: badges.includes(skin.emblem) ? skin.emblem : 'compass', images: {}
+  }
+  build(S)
+  const index = clamp(Math.floor(Number(state?.page) || 0), 0, S.pages.length - 1)
+  S.page = pagePlate(S, index)
+  S.index = index
+  return S
+}
 function build(S) {
   Object.assign(S, layout(S))
   S.back = plate(700, 668, (g) => {
@@ -1127,13 +1139,16 @@ export function mountComponent(root, initialProps = {}) {
     let w = unit.getBoundingClientRect().width
     unit.classList.toggle('small', w < 420)
     if (!cv || !visible || !ready) return
-    let px = round(min(1600, max(1, stage.clientWidth) * max(1.5, min(3, window.devicePixelRatio || 1))))
+    wake()
+  }
+  function resolution(moving) {
+    const width = max(1, stage.clientWidth)
+    const px = round(moving ? min(580, width * 1.25) : min(1050, width * max(1, window.devicePixelRatio || 1)))
     if (cv.width !== px) {
       cv.width = px
       cv.height = round((px * H) / W)
       g.setTransform(px / W, 0, 0, cv.height / H, 0, 0)
     }
-    wake()
   }
   function wake() {
     if (visible && live && ready && !raf) raf = requestAnimationFrame(frameLoop)
@@ -1176,6 +1191,7 @@ export function mountComponent(root, initialProps = {}) {
       d.reveal.set(id, clamp(a[0]))
       if (d.rollId === id) d.tv = a[1]
     }
+    resolution(moving || drag)
     draw(g, S, d, st)
     if (moving) wake()
   }
@@ -1537,10 +1553,13 @@ export function mountComponent(root, initialProps = {}) {
     brief.id = 'content'
     stage.setAttribute('aria-describedby', 'content')
     unit.replaceChildren(stage, tip, bar, brief)
-    build(S)
+    if (props.prepared) {
+      S = props.prepared
+      props.prepared = null
+    } else build(S)
     st = normalize(props.state)
     if (st.step === 3) mark()
-    page()
+    if (!S.page || S.index !== st.page) page()
     sync()
     ready = true
     controls()

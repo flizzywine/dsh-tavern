@@ -134,7 +134,7 @@ const palettes = [
   ],
 ]
 function canvas(w, h = w) {
-  const b = document.createElement('canvas')
+  const b = typeof document === 'undefined' ? new OffscreenCanvas(1, 1) : document.createElement('canvas')
   b.width = w
   b.height = h
   return b
@@ -145,6 +145,7 @@ function ctx(b) {
   return g
 }
 function free(b) {
+  if (b?.close) return b.close()
   if (b) b.width = b.height = 0
 }
 function rand(seed) {
@@ -754,6 +755,11 @@ function plate(fn, m, im) {
   b.overflowText = fn(g, m, im)
   return b
 }
+export function preparePlates(props) {
+  const m = story(props)
+  const { outer, inner: lid, face } = makePlates(m, {})
+  return { outer, inner: lid, face, k: m.k, overflowText: lid.overflowText }
+}
 function makePlates(m, images) {
   return {
     k: m.k,
@@ -1317,7 +1323,11 @@ export function mountComponent(root, initialProps = {}) {
     loadSlots()
     if (dirty || !plates) {
       clearPlates()
-      plates = makePlates(m, images)
+      if (p.prepared) {
+        plates = { ...p.prepared, light: canvas(800) }
+        plates.inner.overflowText = plates.overflowText
+        p.prepared = null
+      } else plates = makePlates(m, images)
       dirty = false
       sync()
     }

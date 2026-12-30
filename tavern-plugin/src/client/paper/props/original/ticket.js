@@ -3,7 +3,7 @@ import { motionPreference } from './motion.js'
 /* DSH Tavern · 纸上剧场 / 02  雾港夜航渡轮票
    Original penwork, engine turning, paper and tear renderer. No dependencies.
    All printing plates are shared; perforation, gesture and timing are per ticket. */
-export function create(host, { block, progress, skin }) {
+export function create(host, { prepared, block, progress, skin }) {
   const fields = block.fields
 
   const W = 1024,
@@ -41,7 +41,7 @@ export function create(host, { block, progress, skin }) {
     song = '"Songti SC","Noto Serif CJK SC","Source Han Serif SC","Songti TC",STSong,SimSun,"PMingLiU",serif'
   let g, plates
   function sheet(w, h, d = D) {
-    let a = document.createElement('canvas')
+    let a = host ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     a.width = round(w * d)
     a.height = round(h * d)
     return a
@@ -1355,5 +1355,7 @@ export function create(host, { block, progress, skin }) {
       }
     }
   }
+  if (!host) return build()
+  plates = prepared
   return new FerryTicket()
 }

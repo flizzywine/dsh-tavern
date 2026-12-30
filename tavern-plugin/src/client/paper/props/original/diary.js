@@ -1,7 +1,7 @@
 import { motionPreference } from './motion.js'
 
 /* 纸上剧场 VI · 雾港私人日记。嵌入时保留脚本，在正文中放置自定义元素即可。 */
-export function create(host, { block, progress, skin }) {
+export function create(host, { prepared, block, progress, skin }) {
   const fields = block.fields
 
   const W = 320,
@@ -46,7 +46,7 @@ export function create(host, { block, progress, skin }) {
     return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   }
   function bitmap(w, h) {
-    let el = document.createElement('canvas')
+    let el = host ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     el.width = Math.ceil(w)
     el.height = Math.ceil(h)
     return el
@@ -1023,7 +1023,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       this.cv = $('canvas')
       this.g = this.cv.getContext('2d')
       this.index = progress.get() === 'open' ? 1 : limit(parseInt(progress.get()) || 0, 0, spreads)
-      this.out = false
+      this.out = hasNote && this.index === 2 && progress.get() === '2-note'
       this.fold = null
       this.drag = null
       this.frame = 0
@@ -1373,7 +1373,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
             return
           }
         }
-        progress.set(this.index ? String(this.index) : '')
+        progress.set(this.out ? '2-note' : this.index ? String(this.index) : '')
         this.paint()
         this.sync()
       }
@@ -1394,5 +1394,15 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       this.frame = requestAnimationFrame(tick)
     }
   }
+  if (!host) {
+    // 皮革和纸浆是最耗时的部分。正文页仍按翻阅顺序生成。
+    cover()
+    board(true)
+    board(false)
+    paper(1)
+    inside()
+    return Object.fromEntries(cache)
+  }
+  if (prepared) for (const [key, image] of Object.entries(prepared)) cache.set(key, image)
   return new MistDiary()
 }

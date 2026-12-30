@@ -3,7 +3,7 @@ import { motionPreference } from './motion.js'
 /* DSH Tavern · 纸上剧场 / III   雾港密电
    Original offline drawing. The printed form and the two sides of the seal are
    reusable plates. The message itself is a single ordinary DOM text node. */
-export function create(host, { block, progress, skin }) {
+export function create(host, { prepared, block, progress, skin }) {
   const fields = block.fields
 
   const { sin, cos, abs, hypot, exp, min, max, floor, ceil, round, sqrt, pow, PI } = Math,
@@ -42,7 +42,7 @@ export function create(host, { block, progress, skin }) {
   }
   const r = (a, b) => lerp(a, b, rnd())
   function plate(w, h, fn, d = D) {
-    const c = document.createElement('canvas')
+    const c = host ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     c.width = round(w * d)
     c.height = round(h * d)
     c.w = w
@@ -856,7 +856,7 @@ export function create(host, { block, progress, skin }) {
     seed = 7191897
     const sheet = makeSheet(),
       edge = deck(1, 1, L - 2, 2 * B - 2, true)
-    return { sheet, face: tapeFace(false, edge), gum: tapeFace(true, edge), atlas: plate(708, 340) }
+    return { sheet, face: tapeFace(false, edge), gum: tapeFace(true, edge), atlas: host ? plate(708, 340) : null }
   }
   // Isometric developable sheet. s = material distance normal to the moving
   // contact line, v = distance along it. Parametrise a leaning, tightening
@@ -1256,5 +1256,7 @@ export function create(host, { block, progress, skin }) {
       this.status.textContent = this.goal ? text : ''
     }
   }
+  if (!host) return engrave()
+  if (prepared) plates = { ...prepared, atlas: plate(708, 340) }
   return new HarborTelegram()
 }

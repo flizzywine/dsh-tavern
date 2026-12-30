@@ -6,7 +6,7 @@ import { parsePins } from '../map.js'
    Study reference: Paperlab (Noor Mtir, 2026, Apache-2.0, 8e55b689),
    fold curvature and crease memory. No upstream modules, images or runtime.
    Sheet coordinates are also the coordinates of the red-ink marginalia. */
-export function create(host, { block, progress, skin }) {
+export function create(host, { prepared, block, progress, skin }) {
   const fields = block.fields
 
   const { PI, sin, cos, abs, min, max, round, floor, sqrt, hypot, exp, atan2 } = Math,
@@ -56,7 +56,7 @@ export function create(host, { block, progress, skin }) {
   }
   const R = (a, b) => lerp(a, b, rand())
   function canvas(w, h) {
-    const c = document.createElement('canvas')
+    const c = host ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     c.width = round(w)
     c.height = round(h)
     return c
@@ -1695,7 +1695,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       this.corner = $('.corner')
       this.motion = motionPreference()
       this.spots.forEach((spot, i) => spot.setAttribute('aria-label', marks[i][2] + '，查看手记'))
-      this.p = progress.get() === 'open' ? 3 : 0
+      this.p = progress.get() === 'open' ? 3 : clamp(parseInt(progress.get()) || 0, 0, 3)
       this.zoom = 1
       this.x = 0
       this.y = 0
@@ -1703,7 +1703,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       this.points = new Map()
       this.raf = 0
       this.anim = 0
-      this.goal = 0
+      this.goal = this.p
       this.printing = false
       this.more.onclick = () => this.next(true)
       this.fold.onclick = () => this.go(0, true)
@@ -1745,18 +1745,12 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       } else window.addEventListener('resize', this.resize)
       window.addEventListener('beforeprint', this.before)
       window.addEventListener('afterprint', this.after)
-      if (!chart) {
-        if (window.requestIdleCallback) this.idle = requestIdleCallback(prepare, { timeout: 1800 })
-        else this.timer = setTimeout(prepare, 240)
-      }
     }
     disconnectedCallback() {
       this.ro?.disconnect()
       window.removeEventListener('resize', this.resize)
       window.removeEventListener('beforeprint', this.before)
       window.removeEventListener('afterprint', this.after)
-      if (this.idle && window.cancelIdleCallback) cancelIdleCallback(this.idle)
-      clearTimeout(this.timer)
       cancelAnimationFrame(this.raf)
       cancelAnimationFrame(this.anim)
       this.raf = this.anim = 0
@@ -1982,7 +1976,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       this.el.classList.remove('zoom')
       let finish = () => {
         this.p = dest
-        progress.set(dest === 3 ? 'open' : '')
+        progress.set(dest === 3 ? 'open' : dest ? String(dest) : '')
         this.anim = 0
         this.paint()
         this.ui()
@@ -2190,5 +2184,11 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       e.preventDefault()
     }
   }
+  if (!host) {
+    cover = makeCover()
+    prepare()
+    return { cover, chart, small }
+  }
+  if (prepared) ({ cover, chart, small } = prepared)
   return new AntiqueChart()
 }
