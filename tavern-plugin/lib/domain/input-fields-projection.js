@@ -5,8 +5,8 @@ export function createInputFieldsProjection({maxEntries=8,maxBytes=8*1024*1024,o
   const cache=new Map(),roles=createIndexedArrayApi({eligible:role=>role==='user',visit:onIndexVisit}),fields=createImmutableTurnFields({visit:onIndexVisit})
   // The client looks fields up by native DSH turn. Regeneration, rollback and stopping consume
   // native turns, so a user floor's ordinal drifts from it; its reply records the real one.
-  function turnKeyOf(messages, id, ordinal) {
-    const inputTurn = messages[id]?.inputTurn
+  function turnKeyOf(messages, id, ordinal, message = messages[id]) {
+    const inputTurn = message?.inputTurn
     if (Number.isSafeInteger(inputTurn) && inputTurn > 0) return messages[id - 1]?.inputTurn === inputTurn ? undefined : String(inputTurn)
     const reply = messages[id + 1], turn = Number(reply?.turn)
     return String(reply?.role === 'assistant' && Number.isSafeInteger(turn) && turn > 0 ? turn : ordinal)
@@ -41,7 +41,7 @@ export function createInputFieldsProjection({maxEntries=8,maxBytes=8*1024*1024,o
       for(const id of positions){
         const message=messages[id],previousKey=previous.userKeys[id]
         if(message?.role!=='user'){if(previousKey!==undefined){keyRemoves.push(String(id));release(previousKey)}continue}
-        const turn=turnKeyOf(messages,id,1+roles.rank(roleRows,id+1)),display=displayOf(message)
+        const turn=turnKeyOf(messages,id,1+roles.rank(roleRows,id+1),message),display=displayOf(message)
         if(previousKey!==undefined && previousKey!==turn)release(previousKey)
         if (turn === undefined) { if (previousKey !== undefined) keyRemoves.push(String(id)); continue }
         keySets.push([String(id),turn]);ownerSets.push([turn,String(id)])
@@ -59,7 +59,7 @@ export function createInputFieldsProjection({maxEntries=8,maxBytes=8*1024*1024,o
       runtimeSources=fields.from(runtime)
       const source={...runtime},display={},keys={},owners={},rowValues=[];let ordinal=1
       for(let id=0;id<messages.length;id++){const message=messages[id];rowValues.push(message?.role);if(message?.role!=='user')continue;ordinal++
-        const turn=turnKeyOf(messages,id,ordinal)
+        const turn=turnKeyOf(messages,id,ordinal,message)
         if (turn === undefined) continue
         keys[id]=turn;owners[turn]=String(id)
         const value=displayOf(message);if(value)display[turn]=value.value
