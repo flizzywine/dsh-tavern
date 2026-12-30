@@ -4,6 +4,7 @@
 //   node android/native/prune-payload.mjs --stage <stageDir>
 //   node android/native/prune-payload.mjs --runtime-only <runtimeNodeModules>
 import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
 import {
   chmodSync,
   closeSync,
@@ -35,13 +36,14 @@ const PRUNABLE_DIR_NAMES = new Set([
   'docs',
   'doc',
 ])
-const LICENSE_FILE_RE = /^(?:licen[cs]e|notice|copying)(?:\.[^/]+)?$/i
-const DOC_FILE_RE = /^(?:readme|changelog|history|contributing|security)(?:\.[^/]+)?$/i
+const LICENSE_FILE_RE = /^(?:licen[cs]es?|notices?|copying|third[-_]?party[-_]?notices?)(?:\.[^/]+)?$/i
+const DOC_FILE_RE = /^(?:readme|changelog|history|contributing|security|code_of_conduct|authors)(?:\.[^/]+)?$/i
 const MAP_FILE_RE = /\.map$/i
 const DTS_FILE_RE = /\.d\.(?:ts|mts|cts)$/i
 const TS_SRC_FILE_RE = /\.(?:tsx?|mts|cts)$/i
 const JS_RUNTIME_FILE_RE = /\.(?:js|mjs|cjs)$/i
-const MARKDOWN_FILE_RE = /\.md$/i
+const RUNTIME_CODE_FILE_RE = /\.(?:js|mjs|cjs|wasm|node)$/i
+const PROTECTED_ASSET_MD_RE = /^(?:detail|skill)(?:\.[^/]+)?\.md$/i
 
 function normalizeRel(raw) {
   if (typeof raw !== 'string') return ''
@@ -182,12 +184,13 @@ function shouldRemovePackageFile(fileName, relPosix, protectedPaths, pkgHasJs) {
   if (LICENSE_FILE_RE.test(fileName)) return false
   if (isProtectedPath(relPosix, protectedPaths)) return false
   if (MAP_FILE_RE.test(fileName) || DTS_FILE_RE.test(fileName)) return true
-  if (MARKDOWN_FILE_RE.test(fileName) || DOC_FILE_RE.test(fileName)) return true
+  // 仅清理包根目录的标准说明文档，保留子目录中的 SKILL.md、DETAIL.md、提示词模板等运行期文本资产。
+  if (!relPosix.includes('/') && DOC_FILE_RE.test(fileName)) return true
   if (TS_SRC_FILE_RE.test(fileName) && pkgHasJs) return true
   return false
 }
 
-function treeContainsNodeModules(dir) {
+function treeContainsProtectedContent(dir) {
   let entries
   try {
     entries = readdirSync(dir, { withFileTypes: true })
@@ -195,10 +198,18 @@ function treeContainsNodeModules(dir) {
     return false
   }
   for (const entry of entries) {
-    if (entry.isSymbolicLink()) continue
+    if (entry.isSymbolicLink()) return true
     if (entry.isDirectory()) {
       if (entry.name === 'node_modules') return true
-      if (treeContainsNodeModules(path.join(dir, entry.name))) return true
+      if (treeContainsProtectedContent(path.join(dir, entry.name))) return true
+    } else if (entry.isFile()) {
+      if (
+        RUNTIME_CODE_FILE_RE.test(entry.name) ||
+        LICENSE_FILE_RE.test(entry.name) ||
+        PROTECTED_ASSET_MD_RE.test(entry.name)
+      ) {
+        return true
+      }
     }
   }
   return false
@@ -232,10 +243,12 @@ function prunePackageDir(pkgDir, nestedNodeModulesQueue) {
           nestedNodeModulesQueue.push(fullPath)
           continue
         }
+        // 仅允许整删包根目录下的纯文档/测试目录；严禁误删 dist/doc、browser/dist/doc 等嵌套运行期目录。
         if (
+          relDir === '' &&
           PRUNABLE_DIR_NAMES.has(entry.name.toLowerCase()) &&
           !hasProtectedDescendant(relPosix, protectedPaths) &&
-          !treeContainsNodeModules(fullPath)
+          !treeContainsProtectedContent(fullPath)
         ) {
           const res = measureAndRemoveTree(fullPath)
           removedFiles += res.files
@@ -465,14 +478,49 @@ export function pruneBundledDuplicateFonts(stageDir) {
   return { verified, adopted, removedFiles, removedBytes }
 }
 
-function readPackageIdentity(pkgDir) {
+function readPackageManifest(pkgDir) {
   try {
-    const manifest = JSON.parse(readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
-    if (typeof manifest?.name === 'string' && manifest.name && typeof manifest?.version === 'string' && manifest.version) {
-      return `${manifest.name}@${manifest.version}`
-    }
-  } catch {}
+    return JSON.parse(readFileSync(path.join(pkgDir, 'package.json'), 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function readPackageIdentity(pkgDir) {
+  const manifest = readPackageManifest(pkgDir)
+  if (typeof manifest?.name === 'string' && manifest.name && typeof manifest?.version === 'string' && manifest.version) {
+    return `${manifest.name}@${manifest.version}`
+  }
   return null
+}
+
+function packageExistsInNodeModules(nmDir, pkgName) {
+  if (!pkgName || typeof pkgName !== 'string') return false
+  const target = path.join(nmDir, ...pkgName.split('/'))
+  try {
+    lstatSync(target)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function hasUnreachablePluginDeps(pkgDir, canonicalDir, pluginNm, rootNm) {
+  const manifest = readPackageManifest(pkgDir)
+  if (!manifest) return false
+  const declaredDeps = new Set([
+    ...Object.keys(manifest.dependencies || {}),
+    ...Object.keys(manifest.optionalDependencies || {}),
+    ...Object.keys(manifest.peerDependencies || {}),
+  ])
+  const canonicalNestedNm = path.join(canonicalDir, 'node_modules')
+  for (const depName of declaredDeps) {
+    if (!packageExistsInNodeModules(pluginNm, depName)) continue
+    if (packageExistsInNodeModules(rootNm, depName)) continue
+    if (packageExistsInNodeModules(canonicalNestedNm, depName)) continue
+    return true
+  }
+  return false
 }
 
 function collectTopLevelRealPackages(nodeModulesDir) {
@@ -570,6 +618,7 @@ export function deduplicateSrcNodeModules(srcDir) {
     if (!id) continue
     const canonical = canonicalById.get(id)
     if (!canonical || canonical === dir) continue
+    if (hasUnreachablePluginDeps(dir, canonical, pluginNm, rootNm)) continue
     const bytes = dirSizeBytes(dir)
     try {
       replaceDirWithRelativeSymlink(dir, canonical)
@@ -579,6 +628,98 @@ export function deduplicateSrcNodeModules(srcDir) {
   }
 
   return { deduplicated, savedBytes }
+}
+
+/**
+ * 裁剪后冒烟校验：扫描全部真实 yaml 包（含顶层与嵌套 node_modules，跳过符号链接），
+ * 验证 dist/doc/directives.js 等关键模块存在且实际 require + parse 可正常执行。
+ */
+export function verifyPrunedNodeModules(roots = []) {
+  const queue = []
+  const visitedNm = new Set()
+  const visitedPkg = new Set()
+  for (const root of roots) {
+    if (root && existsSync(root)) queue.push(path.resolve(root))
+  }
+
+  let yamlChecked = 0
+  while (queue.length > 0) {
+    const nmDir = queue.shift()
+    if (visitedNm.has(nmDir)) continue
+    let nmStat
+    try {
+      nmStat = lstatSync(nmDir)
+    } catch {
+      continue
+    }
+    if (nmStat.isSymbolicLink() || !nmStat.isDirectory()) continue
+    visitedNm.add(nmDir)
+
+    let entries
+    try {
+      entries = readdirSync(nmDir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    const candidates = []
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.isSymbolicLink() || !entry.isDirectory()) continue
+      const full = path.join(nmDir, entry.name)
+      if (entry.name.startsWith('@')) {
+        let subEntries = []
+        try {
+          subEntries = readdirSync(full, { withFileTypes: true })
+        } catch {
+          continue
+        }
+        for (const sub of subEntries) {
+          if (sub.name.startsWith('.') || sub.isSymbolicLink() || !sub.isDirectory()) continue
+          candidates.push(path.join(full, sub.name))
+        }
+      } else {
+        candidates.push(full)
+      }
+    }
+
+    for (const pkgDir of candidates) {
+      if (visitedPkg.has(pkgDir)) continue
+      const manifestPath = path.join(pkgDir, 'package.json')
+      let manifestStat
+      try {
+        manifestStat = lstatSync(manifestPath)
+      } catch {
+        continue
+      }
+      if (!manifestStat.isFile()) continue
+      visitedPkg.add(pkgDir)
+
+      const nestedNm = path.join(pkgDir, 'node_modules')
+      if (existsSync(nestedNm)) queue.push(nestedNm)
+
+      const manifest = readPackageManifest(pkgDir)
+      if (manifest?.name !== 'yaml') continue
+
+      const composerPath = path.join(pkgDir, 'dist', 'compose', 'composer.js')
+      const directivesPath = path.join(pkgDir, 'dist', 'doc', 'directives.js')
+      if (existsSync(composerPath) && !existsSync(directivesPath)) {
+        throw new Error(`裁剪后 yaml 关键文件缺失：${directivesPath}（请检查目录裁剪规则）`)
+      }
+
+      try {
+        const req = createRequire(manifestPath)
+        const mod = req(pkgDir)
+        const parsed = mod?.parse?.('ok: 1')
+        if (!parsed || parsed.ok !== 1) {
+          throw new Error(`parse('ok: 1') 返回异常：${JSON.stringify(parsed)}`)
+        }
+      } catch (error) {
+        throw new Error(`裁剪后 yaml 加载校验失败（${pkgDir}）：${error?.message || error}`)
+      }
+      yamlChecked += 1
+    }
+  }
+
+  return { yamlChecked }
 }
 
 const formatMb = bytes => `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -599,6 +740,7 @@ function main(argv) {
       path.join(stageDir, 'agy-link', 'node_modules'),
     ].filter(dir => existsSync(dir))
     const nm = pruneNodeModules(nmRoots)
+    verifyPrunedNodeModules(nmRoots)
     const srcDev = pruneSrcDevFiles(srcDir)
     console.log(
       `载荷裁剪完成：字体去重 ${fonts.removedFiles} 个（补种 ${fonts.adopted}，-${formatMb(fonts.removedBytes)}）；` +
@@ -611,6 +753,7 @@ function main(argv) {
   if (mode === '--runtime-only' && target) {
     const nmDir = path.resolve(target)
     const nm = pruneNodeModules([nmDir])
+    verifyPrunedNodeModules([nmDir])
     console.log(
       `运行时裁剪完成：node_modules 裁剪 ${nm.removedFiles} 文件/${nm.packagesScanned} 包（-${formatMb(nm.removedBytes)}）`
     )

@@ -22,6 +22,7 @@ import {
   pruneBundledDuplicateFonts,
   pruneNodeModules,
   pruneSrcDevFiles,
+  verifyPrunedNodeModules,
 } from '../android/native/prune-payload.mjs'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -69,6 +70,7 @@ test('pruneNodeModules 清理开发文件并保留运行入口、许可证和导
   write(path.join(zodDir, 'src/v4/classic/tests/foo.test.ts'), 'test()')
   write(path.join(zodDir, 'tests/unit.js'), 'unit()')
   write(path.join(zodDir, 'docs/guide.md'), 'guide')
+  write(path.join(zodDir, 'examples/fixture.txt'), 'fixture')
 
   // 2) 模拟 @standard-schema/spec：仅导出 .ts 或运行期 exports 直接指向 .ts，必须保留。
   const stdDir = path.join(nm, '@standard-schema/spec')
@@ -102,14 +104,15 @@ test('pruneNodeModules 清理开发文件并保留运行入口、许可证和导
   assert.ok(res.packagesScanned >= 4)
   assert.ok(res.removedFiles >= 10)
 
-  // zod 运行文件与许可证保留，开发文件删除。
+  // zod 运行文件（含 tests/unit.js）与许可证保留，纯开发文件与纯文档/示例目录删除。
   assert.equal(existsSync(path.join(zodDir, 'package.json')), true)
   assert.equal(existsSync(path.join(zodDir, 'index.js')), true)
   assert.equal(existsSync(path.join(zodDir, 'index.cjs')), true)
   assert.equal(existsSync(path.join(zodDir, 'LICENSE')), true)
   assert.equal(existsSync(path.join(zodDir, 'LICENSE.txt')), true)
   assert.equal(existsSync(path.join(zodDir, 'NOTICE')), true)
-  for (const gone of ['index.js.map', 'index.d.ts', 'index.d.cts', 'index.d.mts', 'README.md', 'CHANGELOG.md', 'src', 'tests', 'docs']) {
+  assert.equal(existsSync(path.join(zodDir, 'tests/unit.js')), true, '包含 JS 的 tests 目录不得整棵误删')
+  for (const gone of ['index.js.map', 'index.d.ts', 'index.d.cts', 'index.d.mts', 'README.md', 'CHANGELOG.md', 'src', 'docs', 'examples']) {
     assert.equal(existsSync(path.join(zodDir, gone)), false, `zod/${gone} 应已删除`)
   }
 
@@ -127,6 +130,87 @@ test('pruneNodeModules 清理开发文件并保留运行入口、许可证和导
   assert.equal(existsSync(path.join(nestedBar, 'index.js')), true)
   assert.equal(existsSync(path.join(nestedBar, 'index.js.map')), false)
   assert.equal(existsSync(path.join(nestedBar, 'src/bar.ts')), false)
+})
+
+test('pruneNodeModules 保留 yaml 的 dist/doc 与 browser/dist/doc，且 verifyPrunedNodeModules 能拦截缺失', t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-prune-yaml-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const nm = path.join(root, 'node_modules')
+  const yamlDir = path.join(nm, 'yaml')
+
+  write(path.join(yamlDir, 'package.json'), JSON.stringify({
+    name: 'yaml',
+    version: '2.9.0',
+    main: './dist/index.js',
+  }))
+  write(path.join(yamlDir, 'dist/index.js'), "module.exports = require('./compose/composer.js')\n")
+  write(path.join(yamlDir, 'dist/compose/composer.js'), "const d = require('../doc/directives.js'); module.exports = { parse: s => d.parse(s) }\n")
+  write(path.join(yamlDir, 'dist/doc/directives.js'), "module.exports = { parse: s => s.trim() === 'ok: 1' ? { ok: 1 } : null }\n")
+  write(path.join(yamlDir, 'browser/dist/doc/directives.js'), 'export const directives = true\n')
+  write(path.join(yamlDir, 'README.md'), '# yaml')
+  write(path.join(yamlDir, 'dist/index.js.map'), '{}')
+
+  pruneNodeModules([nm])
+  assert.equal(existsSync(path.join(yamlDir, 'dist/doc/directives.js')), true)
+  assert.equal(existsSync(path.join(yamlDir, 'browser/dist/doc/directives.js')), true)
+  assert.equal(existsSync(path.join(yamlDir, 'README.md')), false)
+  assert.equal(existsSync(path.join(yamlDir, 'dist/index.js.map')), false)
+
+  const check = verifyPrunedNodeModules([nm])
+  assert.equal(check.yamlChecked, 1)
+
+  rmSync(path.join(yamlDir, 'dist/doc/directives.js'))
+  assert.throws(() => verifyPrunedNodeModules([nm]), /directives\.js/)
+})
+
+test('pruneNodeModules 保留运行期 SKILL/DETAIL/提示词与许可声明，仅清理根目录说明文档与纯开发 docs', t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'dsh-prune-md-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const nm = path.join(root, 'node_modules')
+
+  const presetDir = path.join(nm, '@deepseek-ai/dsh-agent-preset')
+  write(path.join(presetDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-agent-preset', version: '1.0.0' }))
+  write(path.join(presetDir, 'skills/dsh-doc/SKILL.md'), '# skill')
+  write(path.join(presetDir, 'skills/dsh-doc/templates/mcp/docs/DETAIL.md'), '# nested detail')
+  write(path.join(presetDir, 'README.md'), '# readme')
+
+  const sidebarDir = path.join(nm, 'dsh-better-sidebar')
+  write(path.join(sidebarDir, 'package.json'), JSON.stringify({ name: 'dsh-better-sidebar', version: '1.0.0' }))
+  write(path.join(sidebarDir, 'detail/DETAIL.md'), '# detail')
+  write(path.join(sidebarDir, 'assets/computer-use.md'), '# prompt')
+
+  const timelineDir = path.join(nm, '@deepseek-ai/dsh-timeline')
+  write(path.join(timelineDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-timeline', version: '1.0.0' }))
+  write(path.join(timelineDir, 'docs/DETAIL.md'), '# timeline detail')
+  write(path.join(timelineDir, 'docs/THIRD_PARTY_NOTICES.md'), '# notices')
+
+  const mnemonDir = path.join(nm, 'dsh-mnemon')
+  write(path.join(mnemonDir, 'package.json'), JSON.stringify({ name: 'dsh-mnemon', version: '1.0.0' }))
+  write(path.join(mnemonDir, 'THIRD_PARTY_NOTICES.md'), '# root notice')
+  write(path.join(mnemonDir, 'CHANGELOG.md'), '# changelog')
+
+  const dshDir = path.join(nm, '@deepseek-ai/dsh')
+  write(path.join(dshDir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '1.0.0' }))
+  write(path.join(dshDir, 'docs/architecture.md'), '# arch')
+  write(path.join(dshDir, 'README.md'), '# dsh')
+
+  pruneNodeModules([nm])
+
+  assert.equal(existsSync(path.join(presetDir, 'skills/dsh-doc/SKILL.md')), true)
+  assert.equal(existsSync(path.join(presetDir, 'skills/dsh-doc/templates/mcp/docs/DETAIL.md')), true)
+  assert.equal(existsSync(path.join(presetDir, 'README.md')), false)
+
+  assert.equal(existsSync(path.join(sidebarDir, 'detail/DETAIL.md')), true)
+  assert.equal(existsSync(path.join(sidebarDir, 'assets/computer-use.md')), true)
+
+  assert.equal(existsSync(path.join(timelineDir, 'docs/DETAIL.md')), true)
+  assert.equal(existsSync(path.join(timelineDir, 'docs/THIRD_PARTY_NOTICES.md')), true)
+
+  assert.equal(existsSync(path.join(mnemonDir, 'THIRD_PARTY_NOTICES.md')), true)
+  assert.equal(existsSync(path.join(mnemonDir, 'CHANGELOG.md')), false)
+
+  assert.equal(existsSync(path.join(dshDir, 'docs')), false)
+  assert.equal(existsSync(path.join(dshDir, 'README.md')), false)
 })
 
 test('pruneSrcDevFiles 仅清理 .map 与 .d.ts，保留运行期 src/*.cjs 与协议 .js', t => {
@@ -172,6 +256,19 @@ test('deduplicateSrcNodeModules 仅在 src 内部用相对软链替换同版本�
   write(path.join(srcDir, 'node_modules/yaml/package.json'), JSON.stringify({ name: 'yaml', version: '2.9.0' }))
   write(path.join(srcDir, 'tavern-plugin/node_modules/yaml/package.json'), JSON.stringify({ name: 'yaml', version: '2.9.1' }))
 
+  // peerDependencies 仅存在于 tavern-plugin/node_modules 的包（如 dsh-mnemon -> @deepseek-ai/cordis）：不得软链到 src/node_modules。
+  write(path.join(srcDir, 'tavern-plugin/node_modules/@deepseek-ai/cordis/package.json'), JSON.stringify({ name: '@deepseek-ai/cordis', version: '1.0.0' }))
+  write(path.join(srcDir, 'node_modules/dsh-mnemon/package.json'), JSON.stringify({
+    name: 'dsh-mnemon',
+    version: '0.5.31',
+    peerDependencies: { '@deepseek-ai/cordis': '^1.0.0' },
+  }))
+  write(path.join(srcDir, 'tavern-plugin/node_modules/dsh-mnemon/package.json'), JSON.stringify({
+    name: 'dsh-mnemon',
+    version: '0.5.31',
+    peerDependencies: { '@deepseek-ai/cordis': '^1.0.0' },
+  }))
+
   // 已指向外部 runtime 的软链：保持原样。
   mkdirSync(path.join(srcDir, 'tavern-plugin/node_modules/@deepseek-ai'), { recursive: true })
   symlinkSync(externalRuntimePkg, path.join(srcDir, 'tavern-plugin/node_modules/@deepseek-ai/dsh-agent'), 'dir')
@@ -189,6 +286,7 @@ test('deduplicateSrcNodeModules 仅在 src 内部用相对软链替换同版本�
   assert.equal(readlinkSync(webpLink), '../../../node_modules/@jsquash/webp')
 
   assert.equal(lstatSync(path.join(srcDir, 'tavern-plugin/node_modules/yaml')).isSymbolicLink(), false)
+  assert.equal(lstatSync(path.join(srcDir, 'tavern-plugin/node_modules/dsh-mnemon')).isSymbolicLink(), false)
   assert.equal(lstatSync(path.join(srcDir, 'tavern-plugin/node_modules/@deepseek-ai/dsh-agent')).isSymbolicLink(), true)
   assert.equal(realpathSync(path.join(srcDir, 'tavern-plugin/node_modules/@deepseek-ai/dsh-agent')), realpathSync(externalRuntimePkg))
 })
