@@ -3,6 +3,7 @@ package io.github.flizzywine.dshtavern.bionic;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.text.TextUtils;
@@ -18,6 +19,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Locale;
+
 /** Toolbars and the two bottom sheets for the book layout. */
 final class BookControls {
     private static final int MATCH = -1, WRAP = -2;
@@ -28,7 +31,8 @@ final class BookControls {
     private final FrameLayout shade;
     private final ScrollView panel;
     private final LinearLayout sheet;
-    private final TextView status, previous, next, number;
+    private TextView status, previous, next, number, counter, picker, tail;
+    private LinearLayout miniTop, miniBottom, actions, toolbar;
     private final SeekBar progress;
     private final int tint;
     private boolean directory;
@@ -37,31 +41,50 @@ final class BookControls {
         this.host = host;
         this.theme = theme;
         tint = (theme.accent & 0xffffff) | 0x16000000;
-        top = row(body, 52);
+        top = column();
+        body.addView(top, MATCH, WRAP);
         top.setBackground(theme.background());
-        top.setPadding(dp(10), 0, dp(12), 0);
-        icon(top, "返回", "prev", "返回", 68, () -> host.send("close"));
-        status = button(top, "", 0, () -> {
+        actions = row(top, theme.quiet ? 58 : 52);
+        actions.setPadding(dp(10), 0, dp(12), 0);
+        icon(actions, "返回", "prev", theme.stream || theme.quiet ? "" : "返回", theme.stream || theme.quiet ? 44 : 68, () -> host.send("close"));
+        status = button(actions, "", 0, () -> {
             if (host.floor.optBoolean("failure")) host.send("original");
+            else if (theme.quiet || theme.stream) host.directory();
             else host.tools();
         });
-        status.setTextSize(13);
-        button(top, "原貌", 54, () -> host.send("original"));
+        status.setTextSize(theme.stream ? 17 : theme.quiet ? 15 : 13);
+        if (theme.stream || theme.quiet) {
+            status.setTextColor(theme.ink);
+            if (theme.stream) {
+                status.setGravity(Gravity.CENTER_VERTICAL);
+                status.setTypeface(Typeface.DEFAULT_BOLD);
+            }
+        }
+        TextView original = button(actions, "原貌", 54, () -> host.send("original"));
+        if (theme.stream) {
+            original.setTextSize(13);
+            original.setTextColor(0xff49635e);
+            original.setBackground(round(0xffecf3f1, 10));
+            LinearLayout.LayoutParams op = (LinearLayout.LayoutParams) original.getLayoutParams();
+            op.height = dp(30);
+            op.rightMargin = dp(4);
+        }
         View divider = new View(host.getContext());
         divider.setBackgroundColor(theme.rule);
-        top.addView(divider, Math.max(1, dp(1)), dp(15));
-        icon(top, "全屏阅读", "expand", "", 46, () -> host.immersive(true));
-
+        actions.addView(divider, Math.max(1, dp(1)), dp(15));
+        icon(actions, "全屏阅读", "expand", "", 46, () -> host.immersive(true));
         body.addView(paper, new LinearLayout.LayoutParams(MATCH, 0, 1));
         bottom = column();
         bottom.setPadding(dp(12), 0, dp(12), dp(6));
         bottom.setBackground(theme.background());
         body.addView(bottom, MATCH, WRAP);
         progress = new SeekBar(host.getContext());
-        progress.setContentDescription("本楼阅读进度");
+        progress.setContentDescription(theme.stream ? "阅读进度" : "本楼阅读进度");
         progress.setProgressBackgroundTintList(ColorStateList.valueOf(theme.rule));
         progress.setProgressTintList(ColorStateList.valueOf(theme.accent));
-        progress.setThumb(new BookPaper.Glyph("diamond", dp(11), theme.accent));
+        progress.setThumb(theme.stream
+                ? new ColorDrawable(Color.TRANSPARENT)
+                : new BookPaper.Glyph(theme.quiet ? "dot" : "diamond", dp(theme.quiet ? 7 : 11), theme.accent));
         progress.setSplitTrack(true);
         progress.setPadding(dp(14), 0, dp(14), 0);
         progress.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
@@ -71,26 +94,77 @@ final class BookControls {
                 if (user) host.seek(Math.max(0, value - 1));
             }
         });
-        bottom.addView(progress, MATCH, dp(28));
-        LinearLayout bar = row(bottom, 45);
-        icon(bar, "楼层目录", "list", "", 44, host::directory);
-        TextView aa = button(bar, "Aa", 44, host::tools);
+        if (theme.quiet) {
+            miniTop = row(top, 58);
+            miniTop.setPadding(dp(23), 0, dp(12), 0);
+            picker = button(miniTop, "", 0, host::directory);
+            picker.setGravity(Gravity.CENTER_VERTICAL);
+            picker.setCompoundDrawables(new BookPaper.Glyph("list", dp(17), theme.muted), null, null, null);
+            picker.setCompoundDrawablePadding(dp(8));
+            icon(miniTop, "显示工具栏", "dots", "", 46, this::toggle);
+            miniBottom = row(bottom, 50);
+            miniBottom.setPadding(dp(6), 0, dp(6), 0);
+            counter = button(miniBottom, "", WRAP, this::toggle);
+            counter.setTextColor(theme.accent);
+            counter.setTypeface(Typeface.SERIF);
+            counter.setTextSize(17);
+            counter.setPadding(dp(6), 0, dp(6), 0);
+            miniBottom.addView(progress, new LinearLayout.LayoutParams(0, MATCH, 1));
+            replyButton(miniBottom);
+        } else if (theme.stream) {
+            progress.setThumbOffset(0);
+            progress.setPadding(0, 0, 0, 0);
+            progress.setEnabled(false);
+            progress.setOnTouchListener((v, e) -> true);
+            progress.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            top.addView(progress, MATCH, dp(2));
+        } else bottom.addView(progress, MATCH, dp(28));
+        toolbar = row(bottom, theme.quiet ? 50 : theme.stream ? 58 : 45);
+        if (theme.quiet) {
+            toolbar.setPadding(dp(4), 0, dp(5), 0);
+            toolbar.setBackground(round(theme.surface, 26));
+        }
+        int target = theme.quiet ? 39 : 44;
+        icon(toolbar, "楼层目录", "list", "", target, host::directory);
+        if (theme.stream) {
+            TextView compose = button(toolbar, "写下你的行动…", 0, () -> host.send("reply"));
+            compose.setContentDescription("回复");
+            compose.setGravity(Gravity.CENTER_VERTICAL);
+            compose.setPadding(dp(16), 0, dp(12), 0);
+            compose.setCompoundDrawables(null, null, new BookPaper.Glyph("pen", dp(21), theme.accent), null);
+            GradientDrawable field = round(theme.surface, 25);
+            field.setStroke(dp(1), theme.rule);
+            compose.setBackground(field);
+            compose.getLayoutParams().height = dp(48);
+        }
+        TextView aa = button(toolbar, "Aa", target, host::settings);
         aa.setTextSize(21);
         aa.setTypeface(Typeface.SERIF);
         aa.setContentDescription("阅读设置");
-        LinearLayout pagination = new LinearLayout(host.getContext());
-        pagination.setGravity(Gravity.CENTER);
-        bar.addView(pagination, new LinearLayout.LayoutParams(0, MATCH, 1));
-        previous = icon(pagination, "上一页", "prev", "", 38, () -> host.turn(-1));
-        number = button(pagination, "", WRAP, host::directory);
-        number.setTypeface(Typeface.SERIF);
-        number.setPadding(dp(4), 0, dp(4), 0);
-        number.setTextSize(15);
-        next = icon(pagination, "下一页", "next", "", 38, () -> host.turn(1));
-        TextView reply = icon(bar, "回复", "feather", "回复", 88, () -> host.send("reply"));
-        reply.setTextColor(theme.accent);
-        reply.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
-        reply.setPadding(0, 0, dp(12), 0);
+        if (theme.stream) {
+            tail = icon(toolbar, "跳到最新", "last", "", 40, host::jumpToLatest);
+        } else {
+            LinearLayout pagination = new LinearLayout(host.getContext());
+            pagination.setGravity(Gravity.CENTER);
+            toolbar.addView(pagination, new LinearLayout.LayoutParams(0, MATCH, 1));
+            int arrow = theme.quiet || host.getResources().getConfiguration().screenWidthDp < 360 ? 32 : 38;
+            previous = icon(pagination, "上一页", "prev", "", arrow, () -> host.turn(-1));
+            number = button(pagination, "", WRAP, host::directory);
+            number.setTypeface(Typeface.SERIF);
+            number.setPadding(dp(4), 0, dp(4), 0);
+            number.setTextSize(15);
+            next = icon(pagination, "下一页", "next", "", arrow, () -> host.turn(1));
+            if (theme.quiet) {
+                icon(toolbar, "收起工具栏", "down", "", 36, this::toggle);
+                replyButton(toolbar);
+                setCollapsed(true);
+            } else {
+                TextView reply = icon(toolbar, "回复", "feather", "回复", 82, () -> host.send("reply"));
+                reply.setTextColor(theme.accent);
+                reply.setGravity(Gravity.CENTER_VERTICAL | Gravity.RIGHT);
+                reply.setPadding(0, 0, dp(12), 0);
+            }
+        }
 
         shade = new FrameLayout(host.getContext());
         shade.setVisibility(View.GONE);
@@ -113,6 +187,34 @@ final class BookControls {
         sheet = column();
         sheet.setPadding(dp(18), dp(10), dp(18), dp(16));
         panel.addView(sheet, MATCH, WRAP);
+    }
+
+    private void replyButton(LinearLayout parent) {
+        TextView reply = button(parent, "", 40, () -> host.send("reply"));
+        reply.setContentDescription("回复");
+        reply.getLayoutParams().height = dp(40);
+        reply.setPadding(dp(10), 0, 0, 0);
+        reply.setCompoundDrawables(new BookPaper.Glyph("pen", dp(20), theme.bg), null, null, null);
+        reply.setBackground(round(theme.accent, 20));
+    }
+
+    boolean expanded() { return theme.quiet && actions.getVisibility() == View.VISIBLE; }
+
+    void toggle() {
+        setCollapsed(expanded());
+        if (!host.floor.optBoolean("reduced")) {
+            for (View bar : new View[]{top, bottom}) {
+                bar.setAlpha(.45f);
+                bar.animate().alpha(1f).setDuration(170).start();
+            }
+        }
+    }
+
+    private void setCollapsed(boolean value) {
+        miniTop.setVisibility(value ? View.VISIBLE : View.GONE);
+        miniBottom.setVisibility(miniTop.getVisibility());
+        actions.setVisibility(value ? View.GONE : View.VISIBLE);
+        toolbar.setVisibility(actions.getVisibility());
     }
 
     private int dp(int n) { return host.dp(n); }
@@ -171,11 +273,31 @@ final class BookControls {
         button.setAlpha(value ? 1 : .35f);
     }
 
+    void updateStream(String label, int value, boolean atEnd) {
+        if (!theme.stream) return;
+        status.setText(host.floor.optBoolean("failure") ? "发送失败 · 详情" : (label.isEmpty() ? "最新" : label) + " ﹀");
+        status.setEnabled(true);
+        progress.setMax(1000);
+        progress.setProgress(Math.max(0, Math.min(1000, value)));
+        progress.setEnabled(false);
+        enable(tail, !atEnd);
+    }
+
     void update(int page, int count) {
+        if (theme.stream) return;
         JSONObject floor = host.floor;
         String label = floor.optString("label");
-        status.setText(floor.optBoolean("failure") ? "发送失败 · 详情"
-                : label.startsWith("第") || label.equals("最新") ? "" : label);
+        if (theme.quiet) {
+            String title = floor.optBoolean("failure") ? "发送失败 · 详情"
+                    : (label.isEmpty() ? "最新" : label) + " ﹀";
+            status.setText(title);
+            picker.setText(title);
+            counter.setText(String.format(Locale.ROOT, "%02d / %02d", page + 1, count));
+            counter.setContentDescription("显示翻页工具，" + counter.getText());
+        } else {
+            status.setText(floor.optBoolean("failure") ? "发送失败 · 详情"
+                    : (label.startsWith("第") || label.equals("最新")) ? "" : label);
+        }
         status.setEnabled(status.length() > 0);
         progress.setMax(count);
         progress.setProgress(page + 1);
@@ -188,13 +310,17 @@ final class BookControls {
 
     boolean showing() { return shade.getVisibility() == View.VISIBLE; }
 
+    boolean showingSettings() { return showing() && !directory; }
+
     void dismiss() {
         directory = false;
         shade.setVisibility(View.GONE);
     }
 
-    private void open(String title) {
-        boolean animate = !showing() && !host.floor.optBoolean("reduced");
+    private void open(String title) { open(title, true); }
+
+    private void open(String title, boolean allowAnimate) {
+        boolean animate = allowAnimate && !showing() && !host.floor.optBoolean("reduced");
         sheet.removeAllViews();
         View handle = new View(host.getContext());
         handle.setBackground(round(theme.rule, 3));
@@ -234,6 +360,10 @@ final class BookControls {
             host.paginate();
             settings();
         });
+        select(item, selected);
+    }
+
+    private void select(TextView item, boolean selected) {
         item.setSelected(selected);
         if (selected) {
             item.setTextColor(theme.accent);
@@ -242,9 +372,21 @@ final class BookControls {
         }
     }
 
-    void settings() {
+    void settings() { settings(true); }
+
+    void settings(boolean animate) {
         directory = false;
-        open("阅读设置");
+        open("阅读设置", animate);
+        LinearLayout modes = options("模式");
+        String[] layouts = {"book", "quiet", "stream"};
+        String[] labels = {"书卷", "藏栏", "连读"};
+        for (int i = 0; i < layouts.length; i++) {
+            String mode = layouts[i];
+            TextView item = button(modes, labels[i], 0, () -> {
+                if (!mode.equals(host.mode)) host.switchMode(mode);
+            });
+            select(item, mode.equals(host.mode));
+        }
         LinearLayout size = options("字号");
         enable(button(size, "A−", 0, () -> { host.size--; host.paginate(); settings(); }), host.size > 14);
         button(size, String.valueOf(host.size), 0, null);
@@ -258,11 +400,13 @@ final class BookControls {
             int index = i;
             choice(spacing, gaps[i], host.spacing == i, () -> host.spacing = index);
         }
-        LinearLayout effects = options("翻页");
-        String[] names = {"平移", "覆盖", "淡入", "无动画"};
-        for (int i = 0; i < names.length; i++) {
-            String style = MOTIONS[i];
-            choice(effects, names[i], style.equals(host.style), () -> host.style = style);
+        if (!theme.stream) {
+            LinearLayout effects = options("翻页");
+            String[] names = {"平移", "覆盖", "淡入", "无动画"};
+            for (int i = 0; i < names.length; i++) {
+                String style = MOTIONS[i];
+                choice(effects, names[i], style.equals(host.style), () -> host.style = style);
+            }
         }
         LinearLayout full = row(sheet, 50);
         TextView action = button(full, "全屏阅读", 0, () -> host.immersive(true));
@@ -275,13 +419,13 @@ final class BookControls {
         open("楼层目录");
         LinearLayout jumps = row(sheet, 44);
         jumps.setBackground(round(tint, 12));
-        enable(button(jumps, "上一楼", 0, () -> host.send("earlier")), host.floor.optBoolean("earlier"));
-        enable(button(jumps, "下一楼", 0, () -> host.send("next")), !host.floor.optBoolean("latest"));
-        button(jumps, "最新", 0, () -> host.send("latest")).setTextColor(theme.accent);
+        enable(button(jumps, "上一楼", 0, () -> host.stepFloor(-1)), host.canStepEarlier());
+        enable(button(jumps, "下一楼", 0, () -> host.stepFloor(1)), host.canStepNext());
+        button(jumps, "最新", 0, host::jumpToLatest).setTextColor(theme.accent);
     }
 
     void entries(JSONObject data) throws JSONException {
-        if (!directory || !data.optString("key").equals(host.floor.optString("key"))
+        if (!directory || !data.optString("key").equals(host.activeKey())
                 || data.optInt("visit") != host.floor.optInt("visit")) return;
         directory();
         JSONArray entries = data.getJSONArray("entries");

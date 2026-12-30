@@ -85,6 +85,7 @@ async function setup(t) {
     };
     function Reader(p) {
       const [readingKey,setReadingKey]=React.useState(null);
+      window.readingKey=readingKey;
       return React.createElement(TavernStoryReader,{...p,readingKey,setReadingKey});
     }
     window.render=patch=>mount.render(React.createElement(Reader,Object.assign(props, patch)));
@@ -409,6 +410,97 @@ test('只有图片和插件控件的楼层也能直接阅读，正文状态栏�
   assert.equal(await page.evaluate(() => window.chosen), 2)
   assert.equal(await article.locator('output').innerText(), 'status')
   assert.doesNotMatch(await article.innerText(), /本楼暂无内容|\[选书\]/)
+})
+
+test('三种阅读模式各自记住偏好并兼容旧版配置，切换模式共用阅读位置', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    localStorage.setItem('dsh.reader.style', JSON.stringify({ size: 21, style: 'cover', face: 'sans', spacing: 0 }))
+    send('close')
+  })
+  await page.locator('.dsh-reader').waitFor({ state: 'detached' })
+  await page.evaluate(() => render())
+  await page.waitForFunction(() => floor.prefs.mode === 'book' && floor.prefs.modes.book.size === 21)
+  assert.deepEqual(await page.evaluate(() => [
+    floor.prefs.modes.quiet.size, floor.prefs.modes.quiet.face, floor.prefs.modes.stream.size
+  ]), [19, 'sans', 17])
+
+  await page.evaluate(() => {
+    layout({ mode: 'book', key: 'a', size: 21, style: 'cover', face: 'sans', spacing: 0, mark: { key: 'a', paragraph: 2, offset: 48 } })
+    send('mode', { mode: 'quiet', key: 'a', size: 23, face: 'serif', spacing: 1, style: 'fade', mark: { key: 'a', paragraph: 2, offset: 48 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'quiet')
+  await page.evaluate(() => {
+    layout({ mode: 'quiet', key: 'a', size: 24, face: 'sans', spacing: 1, style: 'fade', mark: { key: 'a', paragraph: 2, offset: 60 } })
+    send('mode', { mode: 'stream', key: 'a', size: 16, face: 'sans', spacing: 0, style: 'slide', mark: { key: 'a', paragraph: 2, offset: 60 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'stream' && Array.isArray(floor.streamFloors))
+  await page.evaluate(() => {
+    send('mode', { mode: 'book', key: 'a', size: 21, face: 'sans', spacing: 0, style: 'cover', mark: { key: 'a', paragraph: 2, offset: 60 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'book')
+  const saved = await page.evaluate(() => ({
+    prefs: JSON.parse(localStorage.getItem('dsh.reader.style')),
+    pos: JSON.parse(localStorage.getItem('dsh.reader.position.demo'))
+  }))
+  assert.equal(saved.prefs.mode, 'book')
+  assert.equal(saved.prefs.size, 21)
+  assert.equal(saved.prefs.modes.book.size, 21)
+  assert.equal(saved.prefs.modes.quiet.size, 24)
+  assert.equal(saved.prefs.modes.stream.size, 16)
+  assert.equal(saved.pos.key, 'a')
+  assert.equal(saved.pos.offset, 60)
+})
+
+test('连读窗口合并多楼层并独占阅读键，滚动槽位不改存档，切回书卷保留楼层', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    send('mode', { mode: 'stream', key: 'a', size: 17, face: 'sans', spacing: 1, style: 'slide', mark: { key: 'a', paragraph: 0, start: true } })
+  })
+  await page.waitForFunction(() => floor.mode === 'stream' && floor.streamFloors?.length === 2)
+  assert.deepEqual(await page.evaluate(() => [...window.readingKey].sort()), ['a', 'b'])
+  const cardId = await page.evaluate(() => floor.streamFloors[0].blocks.find(b => b.id)?.id)
+  assert.match(cardId, /^a::/)
+  assert.equal(await page.locator('[data-reader-block="' + cardId + '"]').count(), 1)
+
+  await page.evaluate(id => {
+    layout({ mode: 'stream', key: 'a', mark: { key: 'a', paragraph: 0, offset: 12 }, slots: [{ id, x: 24, y: 120, height: 100 }] })
+    send('slots', { slots: [{ id, x: 24, y: 30, height: 100 }] })
+  }, cardId)
+  assert.equal(await page.evaluate(id => document.querySelector('[data-reader-block="' + id + '"]').style.top, cardId), '30px')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh.reader.position.demo')).key), 'a')
+
+  await page.evaluate(() => {
+    layout({ mode: 'stream', key: 'b', mark: { key: 'b', paragraph: 0, offset: 2 }, slots: [] })
+    send('directory', { key: 'b' })
+  })
+  const dir = await page.evaluate(() => packets.findLast(p => p.type === 'directory'))
+  assert.equal(dir.key, 'b')
+  assert.equal(dir.entries.find(e => e.key === 'b').current, true)
+  assert.equal(dir.entries.find(e => e.key === 'a').current, false)
+
+  await page.evaluate(() => {
+    send('mode', { mode: 'book', key: 'b', size: 18, face: 'serif', spacing: 2, style: 'slide', mark: { key: 'b', paragraph: 0, offset: 2 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'book' && floor.key === 'b')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh.reader.position.demo')).key), 'b')
+})
+
+test('连读到达顶部可继续加载更早历史，跳到最新直达末楼末页', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const rows = props.rows
+    window.render({ from: 50, loadOlder() {
+      window.render({ from: 0, rows: [{ role: 'assistant', key: 'older1', floorNo: 1, absoluteIndex: 0, text: '更早一楼' }, ...rows] })
+    } })
+  })
+  await page.waitForFunction(() => floor.earlier)
+  await page.evaluate(() => send('mode', { mode: 'stream', key: 'a', mark: { key: 'a', paragraph: 0, start: true } }))
+  await page.waitForFunction(() => floor.mode === 'stream' && floor.streamBefore)
+  await page.evaluate(() => send('streamMore', { key: 'a', anchor: 'a', direction: -1 }))
+  await page.waitForFunction(() => floor.streamFloors.some(f => f.key === 'older1'))
+  await page.evaluate(() => send('tail', { key: 'a' }))
+  await page.waitForFunction(() => floor.key === 'b' && floor.mark.end)
 })
 
 test('Android 实测分页、重排、控件命中与取消翻页', { skip: !process.env.DSH_ANDROID_TEST_SERIAL }, () => {

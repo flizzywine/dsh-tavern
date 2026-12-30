@@ -20,26 +20,33 @@ import java.util.Random;
 /** Book decoration is outside the text layout. It never shifts saved character offsets. */
 final class BookPaper {
     final int bg, ink, accent, muted, rule, surface;
+    final String mode;
+    final boolean dark, quiet, stream;
     final Typeface song;
     private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint grain = new Paint();
     private final Glyph quill;
     private final float density;
 
-    BookPaper(Context context, boolean dark) {
+    BookPaper(Context context, boolean dark, String mode) {
+        this.dark = dark;
+        quiet = "quiet".equals(mode);
+        stream = "stream".equals(mode);
+        this.mode = quiet ? "quiet" : stream ? "stream" : "book";
         density = context.getResources().getDisplayMetrics().density;
-        bg = dark ? 0xff231f1d : 0xfffaf5ea;
-        ink = dark ? 0xffe3d9c9 : 0xff30271f;
-        accent = dark ? 0xffe2a381 : 0xffa34932;
-        muted = dark ? 0xffcabcaa : 0xff65513e;
-        rule = dark ? 0x42d7b89b : 0x42765134;
-        surface = dark ? 0xff312b27 : 0xfffffaf1;
+        bg = quiet ? 0xff171a20 : stream ? 0xfffcfdfc : dark ? 0xff231f1d : 0xfffaf5ea;
+        ink = quiet ? 0xffd4d6d9 : stream ? 0xff202c2f : dark ? 0xffe3d9c9 : 0xff30271f;
+        accent = quiet ? 0xffebc38b : stream ? 0xff177466 : dark ? 0xffe2a381 : 0xffa34932;
+        muted = quiet ? 0xffadb3bf : stream ? 0xff49635e : dark ? 0xffcabcaa : 0xff65513e;
+        rule = quiet ? 0x30ffffff : stream ? 0xffdce5e3 : dark ? 0x42d7b89b : 0x42765134;
+        surface = quiet ? 0xff292d35 : stream ? 0xffffffff : dark ? 0xff312b27 : 0xfffffaf1;
         // Same licensed TTF as Dream Skin, already extracted by the APK.
         File font = new File(context.getFilesDir(),
                 "t/src/tavern-plugin/packages/dsh-dream-skin/fonts/neo-zhisong-screen/LXGWNeoZhiSongScreen.ttf");
         Typeface face = font.isFile() ? new Typeface.Builder(font).build() : null;
         song = face != null ? face : Typeface.SERIF;
         quill = new Glyph("feather", dp(17), accent);
+        if (quiet || stream) return;
         Bitmap noise = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
         Random random = new Random(17);
         for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) {
@@ -54,7 +61,7 @@ final class BookPaper {
         return new Drawable() {
             @Override public void draw(Canvas canvas) {
                 canvas.drawColor(bg);
-                canvas.drawRect(getBounds(), grain);
+                if (!quiet && !stream) canvas.drawRect(getBounds(), grain);
             }
             @Override public void setAlpha(int alpha) {}
             @Override public void setColorFilter(ColorFilter filter) {}
@@ -84,12 +91,15 @@ final class BookPaper {
 
     void drawBackground(Canvas canvas, int width, int height) {
         canvas.drawColor(bg);
-        canvas.drawRect(0, 0, width, height, grain);
+        if (!quiet && !stream) canvas.drawRect(0, 0, width, height, grain);
     }
 
     void drawHeading(Canvas canvas, String title, int width, int height, boolean first) {
-        if (height <= 0 || title.isEmpty()) return;
+        if (quiet || stream || height <= 0 || title.isEmpty()) return;
         float cx = width / 2f, cy = height * .40f;
+        brush.setShader(null);
+        brush.setPathEffect(null);
+        brush.setStyle(Paint.Style.FILL);
         brush.setTypeface(song);
         brush.setFakeBoldText(first);
         brush.setTextSize(Math.min(dp(first ? 22 : 13), height * .48f));
@@ -123,22 +133,80 @@ final class BookPaper {
             canvas.drawRect(x-dp(3), cy-dp(3), x+dp(3), cy+dp(3), brush);
             canvas.restore();
         }
+        brush.setShader(null);
+        brush.setStyle(Paint.Style.FILL);
+        brush.setPathEffect(null);
+        brush.setFakeBoldText(false);
+        brush.setLetterSpacing(0f);
+    }
+
+    void drawFloorDivider(Canvas canvas, String label, int width, int y) {
+        if (!stream || width <= 0) return;
+        brush.setShader(null);
+        brush.setFakeBoldText(false);
+        brush.setStyle(Paint.Style.STROKE);
+        brush.setStrokeWidth(Math.max(1, density));
+        brush.setColor(0xffc8d8d4);
+        brush.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(5), dp(4)}, 0));
+        canvas.drawLine(0, y, width, y, brush);
+        brush.setPathEffect(null);
+        brush.setStyle(Paint.Style.FILL);
+        if (label != null && !label.isEmpty()) {
+            brush.setTypeface(Typeface.DEFAULT);
+            brush.setTextSize(12 * density);
+            brush.setLetterSpacing(.05f);
+            brush.setTextAlign(Paint.Align.CENTER);
+            float pad = dp(11);
+            float half = brush.measureText(label) / 2f + pad;
+            float cx = width / 2f;
+            float top = y - dp(10), bottom = y + dp(10);
+            brush.setColor(bg);
+            canvas.drawRect(Math.max(0, cx - half), top, Math.min(width, cx + half), bottom, brush);
+            brush.setColor(muted);
+            canvas.drawText(label, cx, y - (brush.ascent() + brush.descent()) / 2f, brush);
+        }
+        brush.setPathEffect(null);
+        brush.setShader(null);
+        brush.setStyle(Paint.Style.FILL);
+        brush.setFakeBoldText(false);
+        brush.setLetterSpacing(0f);
     }
 
     void drawPiece(Canvas canvas, ReaderPages.Piece piece, int width, int height) {
         if (piece.layout == null) return;
+        brush.setShader(null);
+        brush.setStyle(Paint.Style.FILL);
+        brush.setPathEffect(null);
         int inset = width - piece.layout.getWidth();
+        if (piece.player && (quiet || stream)) {
+            int y = piece.y, end = y + piece.height;
+            if (quiet) {
+                int pad = piece.height > dp(8) ? dp(3) : 0;
+                brush.setColor(accent);
+                canvas.drawRoundRect(0, y + pad, dp(3), end - pad, dp(2), dp(2), brush);
+            } else {
+                int padH = dp(16), padV = dp(11);
+                int left = Math.max(0, inset - 2 * padH);
+                float r = dp(18), rSmall = dp(6);
+                Path bubble = new Path();
+                bubble.addRoundRect(left, y - padV, width, end + padV,
+                        new float[]{r, r, rSmall, rSmall, r, r, r, r}, Path.Direction.CW);
+                brush.setColor(0xffdfefe9);
+                canvas.drawPath(bubble, brush);
+                inset = left + padH;
+            }
+        }
         canvas.save();
         canvas.translate(inset, 0);
         piece.draw(canvas);
-        if (piece.player && piece.first == 0) {
+        if (!quiet && !stream && piece.player && piece.first == 0) {
             int x = Math.round(piece.layout.getLineLeft(0)) - dp(23);
             int y = piece.y + (piece.layout.getLineBaseline(0) - dp(15));
             quill.setBounds(x, y, x + dp(17), y + dp(17));
             quill.draw(canvas);
         }
         canvas.restore();
-        if (piece.divider && piece.y + piece.height + dp(16) < height) {
+        if (!quiet && !stream && piece.divider && piece.y + piece.height + dp(16) < height) {
             int y = piece.y + piece.height + dp(16);
             brush.setColor(rule);
             canvas.drawLine(width / 2f - dp(15), y, width / 2f + dp(15), y, brush);
@@ -177,9 +245,28 @@ final class BookPaper {
                     path.moveTo(6,18); path.cubicTo(4,6,15,3,21,3); path.quadTo(21,9,18,13);
                     path.lineTo(13,14); path.lineTo(16,15); path.quadTo(12,19,6,18);
                     break;
+                case "dots":
+                    paint.setStyle(Paint.Style.FILL);
+                    for (int x = 5; x <= 19; x += 7) path.addCircle(x,12,1.6f,Path.Direction.CW);
+                    break;
+                case "down": case "last":
+                    path.moveTo(6,9); path.lineTo(12,15); path.lineTo(18,9);
+                    if (name.equals("last")) {
+                        path.moveTo(6,19); path.lineTo(18,19);
+                        path.moveTo(6,3); path.lineTo(12,9); path.lineTo(18,3);
+                    }
+                    break;
+                case "pen":
+                    path.moveTo(4,20); path.lineTo(5,15); path.lineTo(16,4); path.quadTo(18,2,21,7);
+                    path.lineTo(9,19); path.close(); path.moveTo(14,6); path.lineTo(18,10);
+                    break;
                 case "diamond":
                     paint.setStyle(Paint.Style.FILL);
                     path.moveTo(12,1); path.lineTo(23,12); path.lineTo(12,23); path.lineTo(1,12); path.close();
+                    break;
+                case "dot":
+                    paint.setStyle(Paint.Style.FILL);
+                    path.addCircle(12, 12, 9, Path.Direction.CW);
                     break;
             }
             setBounds(0, 0, size, size);

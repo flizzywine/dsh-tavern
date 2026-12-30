@@ -9,8 +9,11 @@ import android.graphics.Canvas;
 import android.view.MotionEvent;
 import android.view.View;
 import android.webkit.WebView;
+import android.widget.TextView;
 import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.util.ArrayList;
 
 /** Android font metrics, clipping and hit testing need a real Android runtime. */
 public final class NativeStoryReaderTest extends Instrumentation {
@@ -53,8 +56,30 @@ public final class NativeStoryReaderTest extends Instrumentation {
         return -1;
     }
 
+    private static View findByDesc(View root, String desc) {
+        CharSequence cd = root.getContentDescription();
+        if (cd != null && desc.contentEquals(cd)) return root;
+        if (root instanceof android.view.ViewGroup) {
+            android.view.ViewGroup group = (android.view.ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View hit = findByDesc(group.getChildAt(i), desc);
+                if (hit != null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasVisibleText(View root, String text) {
+        ArrayList<View> found = new ArrayList<>();
+        root.findViewsWithText(found, text, View.FIND_VIEWS_WITH_TEXT);
+        for (View v : found) {
+            if (v instanceof TextView && v.isShown() && ((TextView) v).getText().toString().contains(text)) return true;
+        }
+        return false;
+    }
+
     private static void exercise(Activity activity) throws Exception {
-        BookPaper theme = new BookPaper(activity, false);
+        BookPaper theme = new BookPaper(activity, false, "book");
         check(BookPaper.heading(12).equals("第十二楼") && BookPaper.heading(101).equals("第一百零一楼")
                 && BookPaper.heading(1007).equals("第一千零七楼"), "real floor number");
         String text = "海风吹过午后的长街，白色的窗帘跟着飘起来。".repeat(100);
@@ -122,6 +147,98 @@ public final class NativeStoryReaderTest extends Instrumentation {
         check(reader.back() && reader.active(), "directory back closed the book");
         reader.channel.receive("overlay", new JSONObject("{covered:true}"));
         check(!reader.isShown() && !reader.back(), "modal hidden by reader");
+        reader.channel.receive("overlay", new JSONObject("{covered:false}"));
+        check(reader.isShown(), "reader not restored after overlay");
+
+        // 藏栏模式：独立偏好、默认收起、点按显隐、先收起再退出、对白着色区分
+        BookPaper quietTheme = new BookPaper(activity, true, "quiet");
+        ReaderPages quietPages = new ReaderPages(new JSONArray()
+                .put(new JSONObject("{paragraph:0,player:true,text:'推开门。'}"))
+                .put(new JSONObject("{paragraph:1,text:'“你迟到了。”'}"))
+                .put(new JSONObject("{paragraph:2,text:'海风掠过栈桥。'}")),
+                360, 540, 1, 19, quietTheme, false, 1, false);
+        int quoteColor = quietPages.pages.get(0).get(1).layout.getPaint().getColor();
+        int bodyColor = quietPages.pages.get(0).get(2).layout.getPaint().getColor();
+        check(quoteColor != bodyColor && bodyColor == quietTheme.ink, "quiet dialogue color missing");
+
+        reader.size = 22;
+        reader.switchMode("quiet");
+        layout(reader);
+        check(reader.mode.equals("quiet") && reader.size == 19, "quiet did not load own default size");
+        View expandBtn = findByDesc(reader, "显示工具栏");
+        View collapseBtn = findByDesc(reader, "收起工具栏");
+        check(expandBtn != null && expandBtn.isShown() && collapseBtn != null && !collapseBtn.isShown(),
+                "quiet should start collapsed");
+        touch(reader, MotionEvent.ACTION_DOWN, 540, 960);
+        touch(reader, MotionEvent.ACTION_UP, 540, 960);
+        check(collapseBtn.isShown() && !expandBtn.isShown(), "quiet tap did not expand toolbar");
+        check(reader.back() && reader.active() && expandBtn.isShown(), "quiet back did not collapse first");
+        reader.size = 24;
+
+        // 连读模式：单页长布局、书签往返、竖向拖拽跨楼、卡片命中不拦截、扩充楼层无跳动、切回书卷保留楼层与字号
+        BookPaper streamTheme = new BookPaper(activity, false, "stream");
+        JSONArray streamBlocks = new JSONArray()
+                .put(new JSONObject("{paragraph:0,player:true,text:'走向渡口。'}"))
+                .put(new JSONObject("{paragraph:1,id:'f1::card',height:140}"))
+                .put(new JSONObject().put("paragraph", 2).put("text", text));
+        ReaderPages streamSingle = new ReaderPages(streamBlocks, 360, 540, 1, 17, streamTheme, false, 1, false);
+        check(streamSingle.pages.size() == 1 && streamSingle.contentHeight() > 540, "stream should stay single continuous page");
+        JSONObject yMark = streamSingle.bookmarkAtY(420);
+        check(!"f1::card".equals(yMark.optString("block")), "stream bookmark should use canonical block id");
+        int roundTripY = streamSingle.locateY(yMark);
+        check(Math.abs(roundTripY - 420) < 120, "stream bookmarkAtY/locateY drift: " + roundTripY);
+        ReaderPages streamCardMark = new ReaderPages(new JSONArray()
+                .put(new JSONObject("{paragraph:0,id:'f1::card',height:140}")), 360, 540, 1, 17, streamTheme, false, 1, false);
+        check("card".equals(streamCardMark.bookmarkAtY(40).optString("block")), "canonical card id missing");
+
+        String floor1Text = "海风吹过午后的长街，白色的窗帘跟着飘起来。".repeat(25);
+        String floor2Text = "灯塔在暮色里亮起，光束扫过长满藤壶的石阶。".repeat(45);
+        JSONArray streamFloors = new JSONArray()
+                .put(new JSONObject("{key:'f1',floorNo:1,label:'第 1 楼',latest:false,waiting:false}")
+                        .put("blocks", new JSONArray()
+                                .put(new JSONObject("{paragraph:0,id:'f1::card',height:180}"))
+                                .put(new JSONObject().put("paragraph", 1).put("text", floor1Text))))
+                .put(new JSONObject("{key:'f2',floorNo:2,label:'第 2 楼',latest:true,waiting:false}")
+                        .put("blocks", new JSONArray()
+                                .put(new JSONObject().put("paragraph", 0).put("text", floor2Text))));
+        reader.switchMode("stream");
+        reader.channel.receive("floor", new JSONObject("{request:2,visit:2,mode:'stream',key:'f1',floorNo:1,label:'第 1 楼',"
+                + "streamBefore:true,streamAfter:false,mark:{key:'f1',paragraph:0,start:true},viewport:360}")
+                .put("blocks", streamFloors.getJSONObject(0).getJSONArray("blocks"))
+                .put("streamFloors", streamFloors));
+        layout(reader);
+        reader.paginate();
+        check(reader.mode.equals("stream") && reader.size == 17, "stream did not load own default size");
+        check(!touch(reader, MotionEvent.ACTION_DOWN, 540, 320), "stream card click intercepted");
+        // 向下拖拽滚动到第 2 楼
+        for (int step = 0; step < 6; step++) {
+            touch(reader, MotionEvent.ACTION_DOWN, 540, 1500);
+            for (int yy = 1450; yy >= 200; yy -= 100) touch(reader, MotionEvent.ACTION_MOVE, 540, yy);
+            touch(reader, MotionEvent.ACTION_UP, 540, 200);
+        }
+        check(touch(reader, MotionEvent.ACTION_DOWN, 540, 320), "stream old card slot leaked touches after scroll");
+        check("f2".equals(reader.activeKey()), "stream scroll did not advance activeKey to f2: " + reader.activeKey());
+        check(hasVisibleText(reader, "第 2 楼"), "stream header did not update to floor 2");
+
+        // 在第 2 楼上方插入更早的第 0 楼，视口锚定仍保持在第 2 楼
+        JSONArray expandedFloors = new JSONArray()
+                .put(new JSONObject("{key:'f0',floorNo:0,label:'第 0 楼',latest:false,waiting:false}")
+                        .put("blocks", new JSONArray().put(new JSONObject().put("paragraph", 0).put("text", "更早的前传。".repeat(40)))))
+                .put(streamFloors.getJSONObject(0))
+                .put(streamFloors.getJSONObject(1));
+        reader.channel.receive("floor", new JSONObject("{request:3,visit:2,mode:'stream',key:'f1',floorNo:1,label:'第 1 楼',"
+                + "streamBefore:false,streamAfter:false,mark:{},viewport:360}")
+                .put("blocks", streamFloors.getJSONObject(0).getJSONArray("blocks"))
+                .put("streamFloors", expandedFloors));
+        reader.paginate();
+        check("f2".equals(reader.activeKey()), "stream prepend shifted active floor: " + reader.activeKey());
+
+        // 切回书卷模式，应落在 f2 并恢复书卷之前设置的字号 22
+        reader.switchMode("book");
+        layout(reader);
+        check(reader.mode.equals("book") && reader.size == 22 && "f2".equals(reader.activeKey()),
+                "switching back to book lost floor or size: " + reader.mode + "/" + reader.size + "/" + reader.activeKey());
+
         reader.channel.disconnect();
         check(!reader.active() && !reader.isShown(), "orphan reader");
         web.destroy();

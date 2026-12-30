@@ -1568,7 +1568,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			const renderKey = row.requestId ? 'request:' + row.requestId : row.key
 			// The chat and reader share a retained iframe per message. Give it exactly
 			// one live home and keep the chat scroll anchor while the reader owns it.
-			const reading = readerOpen && readingKey === row.key
+			const reading = readerOpen && (readingKey instanceof Set ? readingKey.has(row.key) : readingKey === row.key)
 			const deferred = reading || windowed(row, index)
 			let textLength = 0
 			if (deferred) {
