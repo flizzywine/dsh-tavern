@@ -327,6 +327,18 @@
             const askUpdateConfirmRef = React.useRef(askUpdateConfirm);
             askUpdateConfirmRef.current = askUpdateConfirm;
 			const collapsed = props.collapsed;
+			const collapsedRef = React.useRef(collapsed);
+			collapsedRef.current = collapsed;
+			const pendingNewRef = React.useRef(null);
+			function cancelPendingNew() {
+				if (pendingNewRef.current !== null) {
+					window.clearTimeout(pendingNewRef.current);
+					pendingNewRef.current = null;
+				}
+			}
+			React.useEffect(function () {
+				return cancelPendingNew;
+			}, []);
 			const nativeDismiss = React.useRef(null);
 			// 0.2 hosts dropped the snapshot's top-level current; the main view's retain names it now.
 			const current = props.useSessions(function (state) { return mainSessionId(state) || ""; });
@@ -1236,6 +1248,7 @@
 			}
 			function closePicker(navigate) {
 				if (busy || workbenchLaunching.current) return;
+				cancelPendingNew();
 				workbenchHome.current = null;
 				workbenchSession.current.open = false;
 				nativeDismiss.current?.("picker", navigate !== true);
@@ -2041,6 +2054,7 @@
 				return (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"));
 			}
 			async function switchMode(nextMode, showPanel) {
+				cancelPendingNew();
 				setUiMode(nextMode); setPicking(false); setMenuSession(null);
 				// Back to the conversation last used in that mode, not the newest created (#220).
 				const first = unarchivedHistory.filter(function (item) {
@@ -2081,6 +2095,7 @@
 			}, [history, unarchivedHistory, current, busy, picking, pendingOpen]);
 
 			async function switchToPlay(showPanel) {
+				cancelPendingNew();
 				setUiMode("play"); setPicking(false); setMenuSession(null); setBusy(true); setError("");
                 if (openingPicker) {
                     showPanel?.("picker"); setPicking(true); setBusy(false); return;
@@ -2268,7 +2283,10 @@
 					}
 				}
 				props.toggleSidebar();
-				window.setTimeout(function () {
+				cancelPendingNew();
+				pendingNewRef.current = window.setTimeout(function () {
+					pendingNewRef.current = null;
+					if (collapsedRef.current) return;
 					if (activePluginMode) launchPluginMode(activePluginMode);
 					else if (workbenchSession.current.open) loadPickerCards();
 					else if (workbenchSession.current.id === sessionId) openPicker(opener);
