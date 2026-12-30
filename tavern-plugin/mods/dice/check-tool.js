@@ -100,7 +100,7 @@ export function runCheckAction(rules, records, args, seed, context = {}) {
  * one removed). Absolute values, so the settlement never adds up several rulings, and a settlement run again writes the same.
  */
 export function checkSettlement(results) {
-  const rows = new Map(), ids = []
+  const writes = [], lastWrite = new Map(), ids = []
   for (const text of results) {
     let record
     try { record = JSON.parse(text) } catch { continue }
@@ -108,11 +108,22 @@ export function checkSettlement(results) {
     if (!changes.length) continue
     ids.push(record.id)
     for (const row of changes) {
-      const first = rows.get(row.path)
-      rows.set(row.path, { existed: first ? first.existed : Object.hasOwn(row, 'from'), row })
+      lastWrite.set(row.path, writes.length)
+      writes.push(row)
     }
   }
-  if (!rows.size) return null
+  if (!writes.length) return null
+  // Removing or replacing a whole entry supersedes its earlier fields. A later
+  // field belongs to the new entry and must follow it, even if the key was reused.
+  const rows = new Map()
+  writes.forEach((row, index) => {
+    const path = row.path
+    for (let slash = path.indexOf('/', 1); slash >= 0; slash = path.indexOf('/', slash + 1)) {
+      if (lastWrite.get(path.slice(0, slash)) > index) return
+    }
+    const first = rows.get(path)
+    rows.set(path, { existed: first ? first.existed : Object.hasOwn(row, 'from'), row })
+  })
   return { note: '检定 ' + ids.join('、') + ' 改到的变量。',
     operations: [...rows].map(([path, { existed, row }]) => !Object.hasOwn(row, 'to') ? { op: 'remove', path: '/stat_data' + path }
       : { op: existed ? 'replace' : 'insert', path: '/stat_data' + path, value: row.to }) }
