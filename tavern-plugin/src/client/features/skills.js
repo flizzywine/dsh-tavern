@@ -5,7 +5,6 @@
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 			const h = React.createElement;
 			const navigation = useDshListReturn();
-			const { desktop } = navigation;
 			const [query, setQuery] = React.useState("");
 			const [groups, setGroups] = React.useState({});
 			const [matches, setMatches] = React.useState({});
@@ -77,7 +76,7 @@
                 const editor = (label, value, onChange) => h("textarea", { className: "dsh-skill-editor", "aria-label": label, value, disabled: busy, spellCheck: false, onChange: e => onChange(e.target.value) });
                 return h("div", { className: "dsh-tavern-resources dsh-tavern-skills" },
                     h(DshPanelHeader, {
-                        className: "dsh-skill-toolbar", title: opened.skill.name,
+                        title: opened.skill.name,
                         back: {
                             label: globalThis.__dshTavernT?.("common.4968e7f6") ?? "← 返回", disabled: busy,
                             onClick: async () => {
@@ -86,15 +85,15 @@
                                 setOpened(null);
                             }
                         }
-                    }, desktop ? null : h("span", { className: "dsh-tavern-spacer" }),
-                        skillDraft ? h(desktop ? "div" : React.Fragment, desktop ? { className: "dsh-ui-actions" } : null,
+                    },
+                        skillDraft ? h("div", { className: "dsh-ui-actions" },
                             h("button", { className: "dsh-tavern-btn", onClick: () => setSkillPreview(!skillPreview) }, skillPreview ? (globalThis.__dshTavernT?.("skills.3a481bc7") ?? "继续编辑") : (globalThis.__dshTavernT?.("skills.de61aa8e") ?? "预览")),
                             h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: () => setSkillDraft(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
                             h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: () => run(async () => { await rpc("editSkill", { name: opened.skill.name, content: skillDraft.skill.content, references: skillDraft.references }, props.sessionId); setOpened(await rpc("getSkill", { name: opened.skill.name }, props.sessionId)); setSkillDraft(null); await refresh(); }) }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))
                         ) : h("button", { className: "dsh-tavern-btn", onClick: () => { setSkillPreview(false); setSkillDraft(JSON.parse(JSON.stringify(opened))); } }, (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑"))),
                     error ? h("p", { role: "alert", className: "dsh-tavern-dock-error" }, error) : null,
                     h("div", { className: "dsh-tavern-resource-body dsh-tavern-skill-content" },
-                        desktop && !skillDraft && opened.skill.description ? h("p", { className: "dsh-ui-panel-subtitle" }, opened.skill.description) : null,
+                        !skillDraft && opened.skill.description ? h("p", { className: "dsh-ui-panel-subtitle" }, opened.skill.description) : null,
                         h("article", { className: "dsh-skill-document" },
                             skillDraft && !skillPreview ? editor((globalThis.__dshTavernT?.("skills.5f4d8098") ?? "Skill 正文"), document.skill.content, content => setSkillDraft({ ...skillDraft, skill: { ...skillDraft.skill, content } })) : markdown(document.skill.content.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, ""))),
                         (document.references || []).map(ref => h("details", { key: ref.path, className: "dsh-skill-reference" },
@@ -103,29 +102,29 @@
             }
 			const title = globalThis.__dshTavernT?.("common.7b0eeec8") ?? "Skill 库";
 			const hint = globalThis.__dshTavernT?.("skills.2c223f80") ?? "拖动 Skill 调整用途，不需要的 Skill 可直接删除。";
-			const needle = desktop ? query.trim().toLowerCase() : "";
+			const needle = query.trim().toLowerCase();
 			const [folded, setFolded] = needle ? [matches, setMatches] : [groups, setGroups];
 			const visible = needle ? skills.filter(skill => (skill.name + " " + (skill.description || "")).toLowerCase().includes(needle)) : skills;
 			return h("div", { className: "dsh-tavern-resources dsh-tavern-skills" },
 				h(DshPanelHeader, {
-					title, help: desktop ? h(HelpTip, { label: globalThis.__dshTavernT?.("common.b6f80951", { p0: title }) ?? title + "说明" }, hint) : null
+					title, help: h(HelpTip, { label: globalThis.__dshTavernT?.("common.b6f80951", { p0: title }) ?? title + "说明" }, hint)
 				},
 					h("input", { ref: importInput, type: "file", accept: ".md,.zip,text/markdown,application/zip", hidden: true, onChange: event => { const file = event.target.files && event.target.files[0]; event.target.value = ""; run(() => importSkill(file)); } }),
 					h("button", { className: "dsh-tavern-btn", disabled: busy, title: (globalThis.__dshTavernT?.("skills.8efc7d3d") ?? "导入 SKILL.md，或包含 SKILL.md 与 references/ 的文件夹压缩包"), onClick: () => importInput.current && importInput.current.click() }, (globalThis.__dshTavernT?.("skills.b44d3227") ?? "导入 Skill")),
 					h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: () => run(refresh) }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))),
-				desktop ? h(SearchBox, {
+				h(SearchBox, {
 					bare: true, inputClassName: "dsh-ui-panel-search", inputRef: search,
 					label: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索") + " Skill",
 					value: query, onChange: text => { setQuery(text); setMatches({}); }
-				}) : h("p", { className: "dsh-tavern-question-sub" }, hint),
+				}),
 				error ? h("div", { role: "alert", className: "dsh-tavern-dock-error" }, error) : null,
 				notice ? h("p", { role: "status", className: "dsh-tavern-question-sub" }, notice) : null,
 				h("div", { className: "dsh-tavern-resource-body", ref: navigation.ref },
-					needle && !visible.length ? h(EmptyState, { query: query.trim(), onClear: () => { setQuery(""); search.current?.focus(); } }) : roles.map(([group, title]) => {
+					needle && !visible.length ? h(EmptyState, { query: query.trim(), onClear: () => { setQuery(""); if (search.current?.closest("[data-dsh-desktop-ui]")) search.current.focus(); } }) : roles.map(([group, title]) => {
                     const items = visible.filter(skill => skill.agents.includes(group) || (!skill.agents.length && group === (skill.purpose === "writing" ? "foreground" : skill.purpose === "background" || skill.purpose === "image" ? "background" : "card")));
                     // Keep all three drop targets available, including empty groups.
                     if (needle && !items.length && !dragging) return null;
-                    return h("details", { key: group, open: !desktop || !folded[group], className: "dsh-tavern-skill-group" + (dropGroup === group ? " is-drop-target" : ""),
+                    return h("details", { key: group, open: !folded[group], className: "dsh-tavern-skill-group" + (dropGroup === group ? " is-drop-target" : ""),
                         onDragOver: event => { if (!dragging || busy) return; event.preventDefault(); event.dataTransfer.dropEffect = "move"; setDropGroup(group); },
                         onDragLeave: event => { if (!event.currentTarget.contains(event.relatedTarget)) setDropGroup(null); },
                         onDrop: event => {
@@ -136,10 +135,10 @@
                             const agents = Array.from(new Set(skill.agents.filter(role => role !== dragging.group).concat(group)));
                             run(async () => { await rpc("assignSkill", { name: skill.name, agents }, props.sessionId); await refresh(); });
                         } },
-                        h("summary", desktop ? { onClick: event => {
+                        h("summary", { onClick: event => {
                             event.preventDefault();
                             setFolded(previous => ({ ...previous, [group]: !previous[group] }));
-                        } } : null, title, h("span", { className: "dsh-tavern-skill-count" }, items.length)),
+                        } }, title, h("span", { className: "dsh-tavern-skill-count" }, items.length)),
                         items.length ? items.map(skill => h("section", { key: skill.name, draggable: !busy, className: "dsh-tavern-skill-row" + (dragging?.name === skill.name && dragging.group === group ? " is-dragging" : ""),
                             onDragStart: event => { event.dataTransfer.setData("text/plain", skill.name); event.dataTransfer.effectAllowed = "move"; setDragging({ name: skill.name, group }); },
                             onDragEnd: () => { setDragging(null); setDropGroup(null); } },
@@ -148,11 +147,10 @@
 						h("button", {
 							className: "dsh-tavern-resource-name dsh-tavern-resource-open", disabled: busy,
 							"data-dsh-list-key": navigation.keyFor(group + ":" + skill.name),
-							"aria-label": desktop ? skill.name : undefined, title: desktop ? skill.description : undefined,
+							"aria-label": skill.name, title: skill.description,
 							onClick: () => openSkill(skill, group)
-						}, skill.name, desktop && skill.description ? h("span", { className: "dsh-ui-panel-subtitle" }, skill.description) : null),
+						}, skill.name, skill.description ? h("span", { className: "dsh-ui-panel-subtitle" }, skill.description) : null),
 						h("span", { className: "dsh-tavern-resource-meta" }, skill.source === "builtin" ? (globalThis.__dshTavernT?.("common.09ceea76") ?? "内置") : skill.source === "plugin" ? (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件") : (globalThis.__dshTavernT?.("skills.b5f0bfe1") ?? "自建")), h("button", { className: "dsh-tavern-resource-at", disabled: busy, onClick: async () => { if (await askConfirm((globalThis.__dshTavernT?.("skills.7987f17f") ?? "Skill 和它的参考文件都会删除。"), { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("skills.aa494571", { p0: skill.name }) : ("删除 Skill “" + skill.name + "”？")), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: "skill" })) run(async () => { await rpc("deleteSkill", { name: skill.name }, props.sessionId); await refresh(); }); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))),
-					desktop ? null : h("button", { type: "button", className: "dsh-tavern-question-sub dsh-tavern-skill-description", disabled: busy, onClick: () => openSkill(skill, group) }, skill.description),
 					group === "foreground" && typeof skill.defaultEnabled === "boolean" ? h("div", { className: "dsh-tavern-skill-default" },
 						h("label", { htmlFor: defaultSwitchId + skill.name }, (globalThis.__dshTavernT?.("skills.55bf5cd8") ?? "新游戏默认开启")),
 						h(Switch, { id: defaultSwitchId + skill.name, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("skills.c6ec8d9f", { p0: skill.name }) : (skill.name + "：新游戏默认开启")), checked: skill.defaultEnabled,

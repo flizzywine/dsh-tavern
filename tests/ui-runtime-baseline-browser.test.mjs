@@ -156,7 +156,7 @@ test('engine UI computed styles, layout geometry, and z-index hierarchy match ru
     readRepo('tavern-plugin/lib/client-assets/tavern.css'),
     readRepo('tavern-plugin/lib/client-assets/theme.css'),
     readRepo('tavern-plugin/lib/client-assets/mod-config.css'),
-    readRepo('tavern-plugin/lib/client-assets/desktop.css'),
+    readRepo('tavern-plugin/lib/client-assets/panels.css'),
     readRepo('tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css'),
   ])
 

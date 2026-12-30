@@ -233,16 +233,21 @@
 					h(DshPanelHeader, { title: preset.title, back: {
 						label: globalThis.__dshTavernT?.("presetLibrary.d434b982") ?? "← 返回酒馆预设库", disabled: busy,
 						onClick: async () => {
-							if (navigation.desktop) {
-								const changed = (preset.entries || []).some(entry => entryDrafts[entry.entryKey] && JSON.stringify(entryDraft(entry)) !== JSON.stringify(entryValue(entry)))
-									|| (preset.extractableRegexScripts || []).some(script => regexDrafts[script.regexKey] && JSON.stringify(regexDraft(script)) !== JSON.stringify(regexValue(script)));
-								if (changed && !await askConfirm(globalThis.__dshTavernT?.("common.a858e8aa") ?? "放弃未保存的修改？")) return;
-							}
+							const changed = (preset.entries || []).some(entry => entryDrafts[entry.entryKey] && JSON.stringify(entryDraft(entry)) !== JSON.stringify(entryValue(entry)))
+								|| (preset.extractableRegexScripts || []).some(script => regexDrafts[script.regexKey] && JSON.stringify(regexDraft(script)) !== JSON.stringify(regexValue(script)));
+							if (changed && !await askConfirm(globalThis.__dshTavernT?.("common.a858e8aa") ?? "放弃未保存的修改？")) return;
 							setDetailPath(""); setPreset(null);
 						}
 					} }),
 					h("div", { className: "dsh-tavern-preset-detail" }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null,
-						h("div", { className: "dsh-tavern-preset-summary" }, h("b", null, (globalThis.__dshTavernT?.("presetLibrary.1269285e") ?? "编辑前／中／后三段预设")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.5f0cdcae") ?? "前、中、后表示这些内容放在提示词的什么位置。点击条目就能修改；拖动左侧手柄可调整顺序或跨段移动，松开后自动保存。")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.ec614608") ?? "保存后可在“本局设置”中选择预设，让已保存的提示词和正则从下一轮生效；这会使提示词缓存失效。")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.2541441e") ?? "预设会影响游玩时的正文生成。DSH 和酒馆的工作方式不同，同一份预设不一定有同样的效果。")), h("p", null, (globalThis.__dshTavernT?.("presetLibrary.427bb0e0") ?? "在卡片模式里引用预设，只是让 Agent 帮你查看或修改它；负责后台工作的 Agent 默认不使用这些预设，如需附加可在“本局设置 → 功能”开启“后台任务附加预设”。"))),
+						h("details", { className: "dsh-tavern-preset-summary dsh-tavern-help" },
+							h("summary", null,
+								h("strong", null, globalThis.__dshTavernT?.("presetLibrary.15683f6c") ?? "使用说明"),
+								h("span", null, globalThis.__dshTavernT?.("presetLibrary.reorderAutoSave") ?? "拖动调整顺序会自动保存")),
+							h("p", null, (globalThis.__dshTavernT?.("presetLibrary.5f0cdcae") ?? "前、中、后表示这些内容放在提示词的什么位置。点击条目就能修改；拖动左侧手柄可调整顺序或跨段移动，松开后自动保存。")),
+							h("p", null, (globalThis.__dshTavernT?.("presetLibrary.ec614608") ?? "保存后可在“本局设置”中选择预设，让已保存的提示词和正则从下一轮生效；这会使提示词缓存失效。")),
+							h("p", null, (globalThis.__dshTavernT?.("presetLibrary.2541441e") ?? "预设会影响游玩时的正文生成。DSH 和酒馆的工作方式不同，同一份预设不一定有同样的效果。")),
+							h("p", null, (globalThis.__dshTavernT?.("presetLibrary.427bb0e0") ?? "在卡片模式里引用预设，只是让 Agent 帮你查看或修改它；负责后台工作的 Agent 默认不使用这些预设，如需附加可在“本局设置 → 功能”开启“后台任务附加预设”。"))),
 						h("div", { className: "dsh-tavern-preset-detail-actions" }, h("button", { className: "dsh-tavern-btn primary", disabled: busy, onClick: openNewEntry }, (globalThis.__dshTavernT?.("presetLibrary.65f2e5d1") ?? "新建条目")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { exportFile(preset); } }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { rename(preset); } }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")), h("button", { className: "dsh-tavern-btn danger", disabled: busy, onClick: function () { remove(preset); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))),
 						h("div", { className: "dsh-tavern-preset-section-title" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.7d4d551b", { p0: (preset.entries || []).length }) : ("提示词三段 · " + (preset.entries || []).length + " 个源条目"))),
 						phaseSection("front", (globalThis.__dshTavernT?.("presetLibrary.c3bfc086") ?? "前段"), (globalThis.__dshTavernT?.("presetLibrary.086a9e5b") ?? "放在系统提示词的开头，在 DSH 自带说明和聊天历史之前。适合写模型身份、世界背景和通用规则。"), entryGroups.front),
@@ -274,7 +279,6 @@
 				return h("div", { className: "dsh-tavern-presets" },
 					h(DshPanelHeader, {
 						title: globalThis.__dshTavernT?.("presetLibrary.62edb1ba") ?? "酒馆预设库",
-						subtitle: navigation.desktop ? null : globalThis.__dshTavernT?.("presetLibrary.21f966ed") ?? "导入、选择和修改酒馆预设",
 						back: props.back?.(busy)
 					}, h("button", { className: "dsh-tavern-btn primary", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, (globalThis.__dshTavernT?.("presetLibrary.02e07ac3") ?? "导入酒馆预设")), h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } })),
 					h("div", { className: "dsh-tavern-preset-list", ref: navigation.ref }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null,
@@ -292,8 +296,8 @@
 						h("p", null, h("strong", null, (globalThis.__dshTavernT?.("presetLibrary.8c81f0b6") ?? "后段：")), (globalThis.__dshTavernT?.("presetLibrary.8c3a3d6f") ?? "放在本轮发给模型的内容最末尾，最后再强调输出格式、篇幅等要求。"))),
 					catalog.presets.length ? catalog.presets.map(function (item) {
 						return h("div", { key: item.path, className: "dsh-tavern-preset-row" },
-								h("div", { className: "dsh-tavern-preset-row-head" }, h("button", { className: "dsh-tavern-preset-row-main", "data-dsh-list-key": navigation.keyFor(item.path), disabled: busy, title: (globalThis.__dshTavernT?.("presetLibrary.41127268") ?? "查看并编辑预设"), onClick: function () { navigation.remember(item.path); loadPreset(item.path); } }, h("b", null, item.title), h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.8230ab35", { p0: Number(item.phaseCounts && item.phaseCounts.front || 0), p1: Number(item.phaseCounts && item.phaseCounts.middle || 0), p2: Number(item.phaseCounts && item.phaseCounts.back || 0), p3: item.regexCount }) : ("前 " + Number(item.phaseCounts && item.phaseCounts.front || 0) + " · 中 " + Number(item.phaseCounts && item.phaseCounts.middle || 0) + " · 后 " + Number(item.phaseCounts && item.phaseCounts.back || 0) + " · 正则 " + item.regexCount))), navigation.desktop ? dshCardIcon("chevRight", 16) : null)),
-							h("div", { className: "dsh-tavern-preset-row-actions" }, navigation.desktop ? null : h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { loadPreset(item.path); } }, (globalThis.__dshTavernT?.("presetLibrary.00cc9e09") ?? "打开预设 ›")), inCardMode ? h("button", { className: "dsh-tavern-resource-at", disabled: busy, onClick: function () { props.appendMention("preset", item.path, item.title); } }, (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用")) : null)
+								h("div", { className: "dsh-tavern-preset-row-head" }, h("button", { className: "dsh-tavern-preset-row-main", "data-dsh-list-key": navigation.keyFor(item.path), disabled: busy, title: (globalThis.__dshTavernT?.("presetLibrary.41127268") ?? "查看并编辑预设"), onClick: function () { navigation.remember(item.path); loadPreset(item.path); } }, h("b", null, item.title), h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.8230ab35", { p0: Number(item.phaseCounts && item.phaseCounts.front || 0), p1: Number(item.phaseCounts && item.phaseCounts.middle || 0), p2: Number(item.phaseCounts && item.phaseCounts.back || 0), p3: item.regexCount }) : ("前 " + Number(item.phaseCounts && item.phaseCounts.front || 0) + " · 中 " + Number(item.phaseCounts && item.phaseCounts.middle || 0) + " · 后 " + Number(item.phaseCounts && item.phaseCounts.back || 0) + " · 正则 " + item.regexCount))), dshCardIcon("chevRight", 16))),
+							h("div", { className: "dsh-tavern-preset-row-actions" }, inCardMode ? h("button", { className: "dsh-tavern-resource-at", disabled: busy, onClick: function () { props.appendMention("preset", item.path, item.title); } }, (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用")) : null)
 						);
 					}) : h(EmptyState, { noun: (globalThis.__dshTavernT?.("presetLibrary.7d6672f6") ?? "外部预设") })));
 			}

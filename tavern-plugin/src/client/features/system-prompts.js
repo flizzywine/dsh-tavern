@@ -74,7 +74,6 @@
 			}
 			return h("div", { className: "dsh-tavern-presets" },
 				h(DshPanelHeader, {
-					className: "dsh-tavern-system-prompt-head",
 					title: (globalThis.__dshTavernT?.("common.19398128") ?? "系统提示词"),
 					subtitle: (globalThis.__dshTavernT?.("systemPrompts.dc49b131") ?? "选中的方案对所有游戏生效"),
 					back: back?.(state.busy, () => state.prompts.some(item => draft(item) !== String(item.text || "")))

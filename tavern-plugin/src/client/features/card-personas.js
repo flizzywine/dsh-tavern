@@ -36,7 +36,6 @@
 						h("button", { className: "dsh-tavern-btn primary", disabled: state.busy || !dirty, onClick: function () { void manage("save", (globalThis.__dshTavernT?.("cardPersonas.7372f0fd") ?? "已保存，将从下一次卡片 Agent 请求开始生效。"), { text: text }); } }, (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))));
 			return h("div", { className: "dsh-tavern-presets" },
 				h(DshPanelHeader, {
-					className: "dsh-tavern-system-prompt-head",
 					title: (globalThis.__dshTavernT?.("common.dd810c0e") ?? "卡片工作台性格"),
 					subtitle: (globalThis.__dshTavernT?.("cardPersonas.31b228dd") ?? "选中的性格作为卡片 Agent 的自定义 system 指令，对所有卡片会话生效"),
 					back: back?.(state.busy, () => dirty)

@@ -902,7 +902,7 @@
             }
 
             return h("div", { className: "dsh-tavern-user-profile dsh-tavern-rx" },
-                h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库"), className: "dsh-tavern-rx-head" },
+                h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库") },
                     h("div", { className: "dsh-tavern-rx-head-actions dsh-tavern-library-head-actions" },
                         h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void load(); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
                         h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { importInput.current?.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),

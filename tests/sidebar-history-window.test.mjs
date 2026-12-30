@@ -72,7 +72,7 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
 
   await page.goto('http://tavern.test/')
   await page.addStyleTag({ content: tavernCss })
-  await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/desktop.css', import.meta.url), 'utf8') })
+  await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/panels.css', import.meta.url), 'utf8') })
   await page.addStyleTag({ content: paperCss })
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: `window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?modules.react:{});}};` })

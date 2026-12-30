@@ -911,8 +911,7 @@ function createTransferFeatureModule() {
 		return h("div", { className: "dsh-tavern-transfer" },
 			h(DshPanelHeader, {
 				title: (globalThis.__dshTavernT?.("transfer.408b2790") ?? "导出与导入"),
-				subtitle: (globalThis.__dshTavernT?.("transfer.9e372366") ?? "把选中的板块打成一个 .dshtransfer，换台机器再整包读回来"),
-				className: "dsh-tavern-transfer-head"
+				subtitle: (globalThis.__dshTavernT?.("transfer.9e372366") ?? "把选中的板块打成一个 .dshtransfer，换台机器再整包读回来")
 			},
 				h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || loadingCatalog, onClick: function () { void refresh() } }, loadingCatalog ? (globalThis.__dshTavernT?.("common.300ee3de") ?? "加载中…") : (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))
 			),

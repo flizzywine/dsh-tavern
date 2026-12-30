@@ -76,7 +76,7 @@ for (const check of [false, true]) {
     for (const name of ['surfaces.cjs']) {
       await copyFile(new URL('../tavern-plugin/src/client/' + name, import.meta.url), path.join(root, 'tavern-plugin/src/client', name))
     }
-    for (const name of ['tavern.css', 'theme.css', 'paper.css', 'layered-sprite.css', 'mod-config.css', 'desktop.css']) await writeFile(path.join(root, 'tavern-plugin/lib/client-assets', name), '')
+    for (const name of ['tavern.css', 'theme.css', 'paper.css', 'layered-sprite.css', 'mod-config.css', 'panels.css']) await writeFile(path.join(root, 'tavern-plugin/lib/client-assets', name), '')
     const lake = 'tavern-plugin/lib/client-assets/story-loading/lake.webp'
     await mkdir(path.dirname(path.join(root, lake)), { recursive: true })
     await copyFile(new URL('../' + lake, import.meta.url), path.join(root, lake))
@@ -103,7 +103,7 @@ for (const check of [false, true]) {
     // Stale optional chunks must not be written before the main script is validated.
     const overlayPath = path.join(stage, 'skin-overlay.mjs')
     const previousOverlay = await readFile(overlayPath, 'utf8')
-    for (const stylesheetName of ['theme.css', 'tavern.css', 'desktop.css']) {
+    for (const stylesheetName of ['theme.css', 'tavern.css', 'panels.css']) {
       const stylesheet = path.join(root, 'tavern-plugin/lib/client-assets', stylesheetName)
       // Regression: removing a selector line must not leave its declarations/closing brace deployable.
       await writeFile(stylesheet, '.before {}\n  color: red; }\n.after {}')

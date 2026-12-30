@@ -393,7 +393,7 @@ test('桌面本局设置开关在保存和调整栏宽时保留键盘焦点，�
   })
   const presetSwitch = page.getByRole('switch', { name: '后台任务附加预设', exact: true })
   await presetSwitch.waitFor()
-  for (const file of ['tavern', 'theme', 'mod-config', 'desktop']) {
+  for (const file of ['tavern', 'theme', 'mod-config', 'panels']) {
     await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + file + '.css', import.meta.url), 'utf8') })
   }
   await page.evaluate(() => {

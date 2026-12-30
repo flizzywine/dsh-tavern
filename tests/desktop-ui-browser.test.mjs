@@ -16,7 +16,7 @@ async function desktopPage(t) {
   page.on('pageerror', error => errors.push(error.message))
   t.after(() => assert.deepEqual(errors, []))
   await page.setContent('<!doctype html><html lang="zh"><body class="dsh-tavern-shell-active"><main data-sidebar-right-panel></main></body></html>')
-  const styles = await Promise.all(['tavern', 'theme', 'mod-config', 'desktop'].map(file => read('lib/client-assets/' + file + '.css')))
+  const styles = await Promise.all(['tavern', 'theme', 'mod-config', 'panels'].map(file => read('lib/client-assets/' + file + '.css')))
   await page.addStyleTag({ content: styles.join('\n') })
   const code = await Promise.all(['ui/primitives', 'modules/host-theme', 'tab-icons', 'modules/sidebar-start'].map(file => read('src/client/' + file + '.js')))
   await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + code.join('\n') })
@@ -53,6 +53,10 @@ test('桌面开始页按栏宽排列、合并同名插件组，窗口切换不�
     assert.ok(result.width <= 960)
   }
   const search = page.getByRole('searchbox')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.locator('html:not([data-dsh-desktop-ui]) .dsh-tavern-start').waitFor()
+  assert.equal(await plugins.count(), 1)
+  assert.equal(await plugins.getByRole('button').count(), 2)
   await search.fill('导入导出')
   await page.setViewportSize({ width: 1023, height: 800 })
   await page.locator('html:not([data-dsh-desktop-ui]) [data-layout="list"]').waitFor()
@@ -166,11 +170,12 @@ test('列表返回按资料本身定位，重排后仍可见，删除或焦点�
   }
 })
 
-test('桌面预设逐级返回，保护未保存的修改，窄栏仍能读到默认值', async t => {
+for (const touch of [false, true]) test((touch ? '触屏' : '桌面') + '预设逐级返回，保护未保存的修改，窄栏仍能读到默认值', async t => {
   const entry = { entryKey: 'a', sourcePromptIndex: 0, name: '场景', content: '林间', role: 'system', enabled: true, edit: { promptPath: ['a'] } }
   const preset = { path: 'test.json', title: '测试预设', valid: true, recognized: true, regexCount: 0,
     entries: [entry], dshPreset: { front: [{ source: { sourcePromptIndex: 0 } }] } }
   const { page, calls } = await openTavernSettings(t, {
+    contextOptions: touch ? { hasTouch: true, viewport: { width: 390, height: 844 } } : {},
     section: 'dsh-tavern: preset library', sessionId: 'game',
     respond(method) {
       if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
@@ -181,18 +186,28 @@ test('桌面预设逐级返回，保护未保存的修改，窄栏仍能读到�
     }
   })
   await page.evaluate(() => { document.body.classList.add('dsh-tavern-shell-active'); document.querySelector('main').style.cssText = 'width:300px;height:700px' })
-  for (const name of ['tavern', 'theme', 'desktop']) await page.addStyleTag({ content: await read('lib/client-assets/' + name + '.css') })
+  for (const name of ['tavern', 'theme', 'panels']) await page.addStyleTag({ content: await read('lib/client-assets/' + name + '.css') })
   const sections = page.locator('.dsh-tavern-preset-hub-head')
   const row = page.locator('.dsh-tavern-preset-row-main')
   const back = page.locator('.dsh-ui-panel-back')
   const leave = page.locator('dialog.dsh-tavern-prompt')
   for (const i of [0, 1, 2]) {
-    await sections.nth(i).click()
+    if (touch) await sections.nth(i).tap()
+    else await sections.nth(i).click()
+    await back.waitFor()
+    assert.equal(await back.evaluate(el => el.offsetHeight), touch ? 40 : 32)
+    assert.equal(await page.locator('h2.dsh-ui-panel-title').count(), 1)
     if (i === 0) {
       await row.waitFor()
       assert.ok(await page.getByLabel('新游戏默认预设', { exact: true }).evaluate(el => el.offsetWidth > 200))
       assert.equal(await page.locator('.dsh-tavern-preset-row button').count(), 1)
       await row.press('Enter')
+      const help = page.locator('.dsh-tavern-preset-detail .dsh-tavern-help')
+      await help.getByText(/拖动调整顺序会自动保存/).waitFor()
+      assert.equal(await help.getAttribute('open'), null)
+      await help.locator('summary').click()
+      assert.ok(await help.getByText(/缓存失效/).isVisible())
+      await help.locator('summary').click()
     }
     if (i !== 2) await page.locator('.dsh-tavern-prompt-row summary').first().click()
     const field = page.locator('textarea:visible').first()
@@ -207,11 +222,11 @@ test('桌面预设逐级返回，保护未保存的修改，窄栏仍能读到�
     await leave.locator('button.primary').click()
     if (i === 0) {
       await row.waitFor()
-      assert.equal(await row.evaluate(el => el === document.activeElement), true)
+      assert.equal(await row.evaluate(el => el === document.activeElement), !touch)
       await back.click()
     }
     await sections.first().waitFor()
-    assert.equal(await sections.nth(i).evaluate(el => el === document.activeElement), true)
+    assert.equal(await sections.nth(i).evaluate(el => el === document.activeElement), !touch)
   }
   assert.equal(calls.some(c => /^(?:set|update|manage|create|delete)/.test(c.method)), false)
 })

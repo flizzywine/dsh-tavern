@@ -1,6 +1,6 @@
 // Canonical DSH Tavern engine UI primitives, breakpoints & floating placement utility
 // (see docs/specs/ui-architecture.md §3.3 & §3.4).
-// All visual rules live under `@layer dsh.primitives` in tavern.css using --dsh-ui-* tokens.
+// Base rules use `@layer dsh.primitives`. Panel layout in panels.css shares --dsh-ui-* tokens.
 const DSH_VIEWPORT_PHONE_MAX = 767;
 const DSH_VIEWPORT_TABLET_MAX = 1023;
 const DSH_PHONE_MEDIA_QUERY = "(max-width: " + DSH_VIEWPORT_PHONE_MAX + "px)";
@@ -136,35 +136,24 @@ function useDshListReturn(measure, columns) {
     function remember(key) {
         if (list.current) saved.current = { key, top: list.current.scrollTop };
     }
-    return { desktop, ref, remember, keyFor: key => desktop ? key : undefined };
+    return { ref, remember, keyFor: key => desktop ? key : undefined };
 }
 
-// Pages keep their actions, refs and async state. Inset pages already have a
-// padded scroll container. Keep both existing compact layouts (including tag
-// names) so crossing the desktop breakpoint never remounts a file input.
-function DshPanelHeader({ title, subtitle, help, back, children, inset, className }) {
+// Keep file inputs and action buttons mounted across viewport changes. The
+// same title, disclosure and back affordance fit both sidebar and touch sizes.
+function DshPanelHeader({ title, subtitle, help, back, children, inset }) {
     const h = React.createElement;
-    const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
-    const compact = inset ? "ap-head" : ["dsh-tavern-status-head", className].filter(Boolean).join(" ");
-    const heading = h(inset ? "h2" : "div", {
-        className: desktop ? "dsh-ui-panel-title" : inset ? undefined : "dsh-tavern-status-title",
-        role: !inset && desktop ? "heading" : undefined,
-        "aria-level": !inset && desktop ? 2 : undefined,
-    }, title, help);
-    const backLabel = back && back.label.replace(/^←\s*/, "");
-    const backButton = back && h("button", {
-        // When the destination changes, release the old back button's focus
-        // before the list restores its own action.
-        key: desktop ? backLabel : undefined,
-        type: "button", className: desktop ? "dsh-ui-panel-back" : "dsh-tavern-btn",
-        title: desktop ? backLabel : undefined, "aria-label": desktop ? backLabel : undefined,
-        disabled: back.disabled, onClick: back.onClick
-    }, desktop ? dshCardIcon("chevLeft", 16) : back.label);
-    const caption = subtitle && h("div", { className: desktop ? "dsh-ui-panel-subtitle" : "dsh-tavern-question-sub" }, subtitle);
-    return h(inset ? "header" : "div", {
-        className: desktop ? "dsh-ui-panel-head" + (inset ? " is-inset" : "") : compact,
-    }, backButton, desktop && subtitle ? h("div", { className: "dsh-ui-panel-heading" }, heading, caption)
-        : h(React.Fragment, null, heading, caption), children);
+    const heading = h("h2", { className: "dsh-ui-panel-title" }, title, help);
+    const label = back && back.label.replace(/^←\s*/, "");
+    return h(inset ? "header" : "div", { className: "dsh-ui-panel-head" + (inset ? " is-inset" : "") },
+        back ? h("button", {
+            // Release focus when the destination changes, before list restoration.
+            key: label, type: "button", className: "dsh-ui-panel-back", title: label, "aria-label": label,
+            disabled: back.disabled, onClick: back.onClick
+        }, dshCardIcon("chevLeft", 16)) : null,
+        subtitle ? h("div", { className: "dsh-ui-panel-heading" }, heading,
+            h("div", { className: "dsh-ui-panel-subtitle" }, subtitle)) : heading,
+        children);
 }
 
 function DshButton(props) {

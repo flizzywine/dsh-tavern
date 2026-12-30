@@ -918,7 +918,6 @@ body.dsh-tavern-shell-active .dsh-tavern-sidebar .dsh-tavern-mode-switch[data-sl
 .dsh-tavern-background-model span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-tavern-system-prompt-editor { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; }
 .dsh-tavern-system-prompt-warning { margin-bottom: 14px; border: 1px solid rgba(196,95,95,.55); border-radius: 9px; padding: 11px 13px; background: rgba(196,95,95,.1); color: #d98080; font-size: 13px; line-height: 1.55; }
-.dsh-tavern-status-head.dsh-tavern-system-prompt-head { padding: 18px 20px 16px; }
 .dsh-tavern-system-prompt-top-actions { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 10px; }
 .dsh-tavern-preset-detail.dsh-tavern-system-prompt-body { padding: 20px 24px 28px; }
 .dsh-tavern-system-prompt-editor textarea { box-sizing: border-box; width: 100%; min-height: 320px; resize: vertical; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; padding: 14px; background: var(--dsw-specific-input-minor); color: var(--dsw-alias-label-primary); font: 13px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -1421,8 +1420,6 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
 }
 .dsh-tavern-presets { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; color: var(--dsw-alias-label-primary); background: var(--dsw-specific-sidebar-fill); }
 .dsh-tavern-preset-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 20px; }
-.dsh-tavern-preset-row { margin-bottom: 8px; padding: 9px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-tavern-preset-row-head { display: block; }
 .dsh-tavern-preset-row-main { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .dsh-tavern-preset-row-main b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 .dsh-tavern-preset-row-main span { display: block; margin-top: 3px; overflow: hidden; color: var(--dsw-alias-label-secondary); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
@@ -1434,11 +1431,6 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
 .dsh-tavern-new-entry-form .dsh-tavern-dock-error { grid-column: 1 / -1; }
 .dsh-tavern-new-entry-form > .dsh-tavern-preset-detail-actions { justify-content: flex-end; margin: 2px 0 0; }
 .dsh-tavern-preset-detail { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px 24px; }
-.dsh-tavern-preset-summary { margin-bottom: 10px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--dsh-tavern-accent) 35%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--dsh-tavern-accent) 8%, transparent); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.5; }
-.dsh-tavern-external-preset-notice { padding: 14px 16px; font-size: 14px; line-height: 1.7; }
-.dsh-tavern-external-preset-notice p { margin: 4px 0 0; }
-.dsh-tavern-external-preset-notice strong { color: var(--dsh-tavern-accent); font-weight: 750; }
-.dsh-tavern-external-preset-notice .dsh-tavern-preset-warning { color: #b4473a; }
 .dsh-tavern-preset-selector { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; gap: 8px; margin-bottom: 10px; padding: 9px 10px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 9px; background: var(--dsw-specific-input-major); font-size: 11px; }
 .dsh-tavern-preset-selector-label { white-space: nowrap; }
 .dsh-tavern-preset-selector-controls { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px; min-width: 0; }
@@ -1739,14 +1731,11 @@ body.dsh-tavern-picker-open #auto-message-notification-container { visibility: h
 .dsh-tavern-worldbook-checks { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 7px 0; color: var(--dsw-alias-label-secondary); font-size: 10px; }
 .dsh-tavern-worldbook-checks label { display: inline-flex; align-items: center; gap: 4px; }
 .dsh-tavern-card-save { position: sticky; bottom: 0; display: flex; justify-content: flex-end; padding: 10px 0 2px; background: linear-gradient(transparent, var(--dsw-specific-sidebar-fill) 28%); }
-/* The legacy script layout adds a second separator above each library row. */
-:where(:root:not([data-dsh-desktop-ui])) .dsh-tavern-script-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l3); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px; color: var(--dsw-alias-label-secondary); }
 .dsh-tavern-script-info { flex: 1; min-width: 150px; line-height: 1.5; }
 .dsh-tavern-script-info b { color: var(--dsh-tavern-accent); }
 .dsh-tavern-script-hero { flex: none; margin: 10px 12px 0; padding: 12px; border: 1px solid color-mix(in srgb, var(--dsh-tavern-accent) 40%, transparent); border-radius: 11px; background: color-mix(in srgb, var(--dsh-tavern-accent) 10%, transparent); }
 .dsh-tavern-script-hero-title { color: var(--dsh-tavern-accent-active); font-size: 13px; font-weight: 800; cursor: pointer; }
 .dsh-tavern-script-hero-help { margin-top: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.6; }
-.dsh-tavern-script-hero .dsh-tavern-script-row { border-top-color: color-mix(in srgb, var(--dsh-tavern-accent) 28%, transparent); }
 .dsh-tavern-script-primary { border: 0; border-radius: 8px; padding: 6px 10px; background: var(--dsh-tavern-accent); color: var(--dsw-alias-label-primary-foreground, #fff); cursor: pointer; font-size: 11px; font-weight: 700; }
 .dsh-tavern-script-primary:disabled { opacity: .5; cursor: default; }
 @keyframes dsh-tavern-pulse { from { opacity: .35; } to { opacity: 1; } }
@@ -2163,12 +2152,9 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 .dsh-tavern-skill-group { border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; margin-bottom: 14px; overflow: hidden; }
 .dsh-tavern-skill-group > summary { cursor: pointer; padding: 12px 14px; font-size: 14px; font-weight: 600; background: var(--dsw-specific-input-major); }
 .dsh-tavern-skill-count { margin-left: 8px; font-size: 12px; font-weight: 400; opacity: .6; }
-.dsh-tavern-skill-row { padding: 14px; border-top: 1px solid var(--dsw-alias-border-l2); }
-.dsh-tavern-skill-row .dsh-tavern-resource-group-title { margin: 0; gap: 10px; }
-.dsh-tavern-skill-row .dsh-tavern-resource-name { font-size: 15px; font-weight: 700; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; text-align: left; }
+.dsh-tavern-skill-row .dsh-tavern-resource-name { color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; text-align: left; }
 .dsh-tavern-skill-row .dsh-tavern-resource-open:hover { color: var(--dsh-tavern-accent); text-decoration: underline; }
 .dsh-tavern-skill-row .dsh-tavern-resource-open:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: 4px; border-radius: 3px; }
-.dsh-tavern-skill-row > p { font-size: 12px; line-height: 1.6; margin: 7px 0 10px; opacity: .8; }
 .dsh-tavern-skill-default { display: flex; align-items: center; gap: 10px; width: fit-content; margin: 6px 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dsh-tavern-skill-default > label:first-child { cursor: pointer; }
 .dsh-tavern-skill-options > summary { cursor: pointer; font-size: 12px; opacity: .65; }
@@ -2202,9 +2188,6 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 .dsh-tavern-conversation-basics label { display: grid; gap: 8px; }
 .dsh-tavern-conversation-basics select { width: 100%; min-width: 0; }
 
-.dsh-tavern-skill-description { display: block; width: 100%; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; font-family: inherit; }
-.dsh-tavern-skill-description:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: 4px; border-radius: 3px; }
-.dsh-tavern-skill-description:disabled { cursor: wait; }
 
 /* Conversation settings share one spacing and control system. */
 .dsh-local-settings { container-type: inline-size; }
@@ -2239,8 +2222,6 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 }
 
 /* Skill document reader and editor */
-.dsh-skill-toolbar { flex-wrap: wrap; gap: 10px; }
-.dsh-skill-toolbar .dsh-tavern-status-title { min-width: 0; overflow-wrap: anywhere; }
 .dsh-tavern-skill-content { padding: clamp(16px, 3vw, 32px); }
 .dsh-skill-document { max-width: 880px; margin: 0 auto; line-height: 1.8; overflow-wrap: anywhere; }
 .dsh-skill-document table { display: block; max-width: 100%; overflow-x: auto; }
@@ -4762,27 +4743,21 @@ select.dsh-tavern-update-source { padding-right: 24px; background-position: righ
 /* One row style: quiet bordered card, accent border on hover, soft tint when selected. */
 .dsh-tavern-library .dsh-tavern-card-pick-wrap > .dsh-tavern-library-card,
 .dsh-tavern-resources .dsh-tavern-resource-row,
-.dsh-tavern-presets .dsh-tavern-preset-row,
 .dsh-tavern-presets .dsh-tavern-prompt-row,
-.dsh-tavern-presets .dsh-tavern-dsh-preset-row,
-.dsh-tavern-skills .dsh-tavern-skill-row {
+.dsh-tavern-presets .dsh-tavern-dsh-preset-row {
   box-sizing: border-box; margin: 0 0 6px; padding: 10px 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px;
   background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-primary); box-shadow: none;
   transition: border-color 140ms ease, background 140ms ease;
 }
 .dsh-tavern-library .dsh-tavern-card-pick-wrap { margin-bottom: 6px; }
 .dsh-tavern-library .dsh-tavern-card-pick-wrap > .dsh-tavern-library-card { flex: 1 1 auto; min-width: 0; margin: 0; text-align: left; cursor: pointer; }
-:is(.dsh-tavern-library .dsh-tavern-card-pick-wrap > .dsh-tavern-library-card, .dsh-tavern-resources .dsh-tavern-resource-row, .dsh-tavern-presets .dsh-tavern-preset-row):hover {
+:is(.dsh-tavern-library .dsh-tavern-card-pick-wrap > .dsh-tavern-library-card, .dsh-tavern-resources .dsh-tavern-resource-row):hover {
   border-color: var(--dsh-tavern-accent-border); background: var(--dsw-specific-input-major);
 }
 .dsh-tavern-library .dsh-tavern-card-pick-wrap > .dsh-tavern-library-card > b { display: block; font-size: 13px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .dsh-tavern-library .dsh-tavern-card-pick-wrap > .dsh-tavern-library-card > span { display: block; margin-top: 2px; font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-tertiary); }
 
 /* Presets: title + meta left, single compact action right. */
-.dsh-tavern-presets .dsh-tavern-preset-row { display: flex; align-items: center; gap: 12px; }
-.dsh-tavern-presets .dsh-tavern-preset-row-head { flex: 1 1 auto; min-width: 0; }
-.dsh-tavern-presets .dsh-tavern-preset-row-main b { font-size: 13px; font-weight: 600; }
-.dsh-tavern-presets .dsh-tavern-preset-row-main span { font-size: 11px; color: var(--dsw-alias-label-tertiary); }
 .dsh-tavern-presets .dsh-tavern-preset-row-actions { flex: none; margin: 0; }
 .dsh-tavern-presets .dsh-tavern-preset-selector { margin-bottom: 10px; padding: 10px 12px; border-radius: 10px; background: var(--dsw-specific-input-major); font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .dsh-tavern-presets .dsh-tavern-preset-selector select { height: 30px; }
@@ -4791,8 +4766,6 @@ select.dsh-tavern-update-source { padding-right: 24px; background-position: righ
 .dsh-tavern-presets :is(.dsh-tavern-prompt-row, .dsh-tavern-dsh-preset-row) { padding: 0; overflow: hidden; border-left: 1px solid var(--dsw-alias-border-l2); }
 .dsh-tavern-presets :is(.dsh-tavern-prompt-row, .dsh-tavern-dsh-preset-row):hover { border-color: var(--dsh-tavern-accent-border); }
 
-/* Skills. */
-.dsh-tavern-skills .dsh-tavern-skill-row:hover { border-color: var(--dsh-tavern-accent-border); }
 
 /* ===== Collapsible help and callouts ===== */
 details.dsh-tavern-help { margin: 0 0 12px; padding: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 10px; background: var(--dsw-specific-input-major); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.7; }
@@ -4826,7 +4799,6 @@ details.dsh-tavern-help:not([open]) { padding-bottom: 0; }
   .dsh-tavern-skills .dsh-tavern-skill-row:is(:hover, :focus-within) .dsh-tavern-resource-at { opacity: 1; }
 }
 .dsh-tavern-resources .dsh-tavern-resource-row { min-height: 40px; }
-.dsh-tavern-presets > .dsh-tavern-status-head > .dsh-tavern-system-prompt-top-actions { grid-row: 2 / span 2; display: flex; gap: 6px; margin: 0; }
 
 /* Long-term preference: same card rhythm as settings. */
 .dsh-tavern-user-profile .dsh-tavern-profile-controls { gap: 12px; padding: 14px 16px 0; }
@@ -6597,27 +6569,19 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   app-region: no-drag;
 }
 .dsh-tavern-prompt-set-bar { padding: 12px 18px 0; }
-.dsh-tavern-prompt-set-bar select { min-width: 0; padding: 7px 9px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-specific-input-major); color: inherit; font: inherit; }
-.dsh-tavern-prompt-set-bar select:first-child { flex: 1; }
 .dsh-tavern-preset-hub > .dsh-tavern-dock-error, .dsh-tavern-preset-hub > .dsh-tavern-system-prompt-status { margin: 12px 18px 0; }
-.dsh-tavern-preset-hub-list { display: grid; gap: 12px; padding: 16px 18px 20px; }
-.dsh-tavern-preset-hub-row { display: grid; gap: 12px; padding: 6px 6px 14px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 12px; background: var(--dsw-specific-input-major); }
-.dsh-tavern-preset-hub-head { display: flex; align-items: center; gap: 12px; min-width: 0; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .15s; }
-.dsh-tavern-preset-hub-head:hover:not(:disabled) { background: var(--dsh-tavern-accent-soft); }
+.dsh-tavern-preset-hub-list { display: grid; gap: 12px; }
+.dsh-tavern-preset-hub-row { display: grid; border: 1px solid var(--dsh-ui-panel-line); border-radius: var(--dsh-ui-radius-lg); }
+.dsh-tavern-preset-hub-head { display: flex; align-items: center; min-width: 0; width: 100%; border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background .15s; }
 .dsh-tavern-preset-hub-icon { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; background: var(--dsh-tavern-accent-soft); color: var(--dsh-tavern-accent); }
 .dsh-tavern-preset-hub-icon svg { width: 18px; height: 18px; }
 .dsh-tavern-preset-hub-titles { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .dsh-tavern-preset-hub-titles b { font-size: 14px; font-weight: 600; }
-.dsh-tavern-preset-hub-titles small { color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 1.5; }
-.dsh-tavern-preset-hub-open { flex: none; padding: 6px 12px; border: 1px solid var(--dsh-tavern-accent-border); border-radius: 999px; color: var(--dsh-tavern-accent); font-size: 12px; font-weight: 500; }
-.dsh-tavern-preset-hub-head:hover:not(:disabled) .dsh-tavern-preset-hub-open { background: var(--dsh-tavern-accent); border-color: transparent; color: var(--dsw-alias-label-primary-foreground, #fff); }
-.dsh-tavern-preset-hub-body { display: flex; padding: 0 10px 0 56px; }
+.dsh-tavern-preset-hub-titles small { line-height: 1.5; }
+.dsh-tavern-preset-hub-body { display: flex; }
 .dsh-tavern-preset-hub-body select { flex: 1; min-width: 0; max-width: 100%; }
-@container (max-width: 420px) { .dsh-tavern-preset-hub-body { padding-left: 10px; } }
 .dsh-tavern-preset-hub-detail { display: flex; flex-direction: column; min-height: 0; height: 100%; }
-.dsh-tavern-preset-hub-back { padding: 10px 18px 0; }
-/* 子页面自身写着 height: 100%，放在「返回预设」下面会多出这一行的高度，底部被裁掉、滚不到。 */
-.dsh-tavern-preset-hub-detail > :not(.dsh-tavern-preset-hub-back) { flex: 1 1 0; min-height: 0; height: auto; }
+.dsh-tavern-preset-hub-detail > * { flex: 1 1 0; min-height: 0; height: auto; }
 .dsh-tavern-preset-hub { container-type: inline-size; }
 .dsh-tavern-preset-hub-export { display: grid; gap: 8px; margin: 14px 18px 0; padding: 14px 16px; border: 1px solid var(--dsh-tavern-accent-border); border-radius: 12px; background: var(--dsh-tavern-accent-soft); }
 .dsh-tavern-preset-hub-export > b { font-size: 13px; font-weight: 600; }
@@ -7028,9 +6992,6 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
   background: var(--dsw-specific-sidebar-fill);
   font-family: var(--dsh-tavern-font-sans);
 }
-.dsh-tavern-transfer-head { display: flex; flex-direction: row; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.dsh-tavern-transfer-head .dsh-tavern-status-title { font-size: 16px; }
-.dsh-tavern-transfer-head > button { flex: 0 0 auto; white-space: nowrap; align-self: flex-start; }
 .dsh-tavern-transfer-modes {
   display: inline-flex;
   align-self: flex-start;

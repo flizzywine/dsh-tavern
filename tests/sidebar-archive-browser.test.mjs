@@ -198,7 +198,7 @@ test('桌面历史就地搜标题、卡名和回复，分组、滚动和焦点�
     ...Array.from({ length: 70 }, (_, i) => story('more' + i, 'Group ' + i, 'Entry ' + i)),
   ]
   const { page, errors } = await mountSidebar(t, { initialHistory, archived: ['archive'] })
-  for (const file of ['tavern', 'theme', 'desktop']) {
+  for (const file of ['tavern', 'theme', 'panels']) {
     await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + file + '.css', import.meta.url), 'utf8') })
   }
   await page.addStyleTag({ content: 'main { width: 240px; height:480px; }' })

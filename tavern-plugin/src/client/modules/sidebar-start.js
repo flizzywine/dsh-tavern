@@ -53,20 +53,24 @@ function tavernStartGroups(options, pluginGroups) {
 		if (found.length) groups.push([tr(title), found, layout]);
 	}
 	const shared = new Map();
-	for (const group of pluginGroups || []) {
-		const tabs = (group && group.tabs || []).filter(id => !claimed.has(id) && (claimed.add(id), true));
-		const found = tabs.map(id => list.find(option => option.id === id)).filter(Boolean);
-		if (!found.length) continue;
-		const groupTitle = tr(group.title);
-		const section = shared.get(groupTitle);
-		if (!section) { shared.set(groupTitle, found); groups.push([groupTitle, found, "tools"]); continue; }
+	// Explicit plugin groups can have the same translated name as a fallback.
+	// Merge once, preserving sidebar order on both touch and desktop.
+	function addGroup(title, found, layout) {
+		if (!found.length) return;
+		const section = shared.get(title);
+		if (!section) { shared.set(title, found); groups.push([title, found, layout]); return; }
 		section.push(...found);
 		section.sort((a, b) => list.indexOf(a) - list.indexOf(b));
 	}
+	for (const group of pluginGroups || []) {
+		const tabs = (group && group.tabs || []).filter(id => !claimed.has(id) && (claimed.add(id), true));
+		const found = tabs.map(id => list.find(option => option.id === id)).filter(Boolean);
+		addGroup(tr(group.title), found, "tools");
+	}
 	const plugins = list.filter(option => String(option.id).startsWith("tavern-plugin:") && !claimed.has(option.id));
-	if (plugins.length) groups.push([(globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"), plugins, "list"]);
+	addGroup((globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"), plugins, "list");
 	const others = list.filter(option => !claimed.has(option.id) && !String(option.id).startsWith("tavern-plugin:"));
-	if (others.length) groups.push([(globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), others, "list"]);
+	addGroup((globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), others, "list");
 	return groups;
 }
 
@@ -243,23 +247,6 @@ function tavernStartLandscape(night) {
 				h("path", { key: x, transform: `translate(${x} ${y}) scale(${scale})`, d: pine }))));
 }
 
-// A named plugin group can have the same translated title as the catch-all
-// plugin section. The desktop directory uses the same row for both.
-function desktopStartGroups(groups, options) {
-	const byTitle = new Map();
-	for (const [title, entries, layout] of groups) {
-		const key = layout === "tools" || layout === "list" ? "external:" + title : layout;
-		const section = byTitle.get(key);
-		if (section) {
-			section[1].push(...entries);
-			section[1].sort((a, b) => options.indexOf(a) - options.indexOf(b));
-		} else {
-			byTitle.set(key, [title, entries.slice(), layout === "session" ? layout : "directory"]);
-		}
-	}
-	return Array.from(byTitle.values());
-}
-
 function TavernStartCards(props) {
 	if (typeof useTavernLocale === "function") useTavernLocale();
 	const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
@@ -268,8 +255,7 @@ function TavernStartCards(props) {
 	const [query, setQuery] = React.useState("");
 	const needle = query.trim().toLowerCase();
 	const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
-	const catalog = tavernStartGroups(newTabOptions, props.pluginGroups);
-	const groups = desktop ? desktopStartGroups(catalog, newTabOptions) : catalog;
+	const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
 	const searchLabel = globalThis.__dshTavernT?.("common.f0409080") ?? "搜索";
 	const sections = groups.map(([title, options, layout], index) => {
 		if (needle) options = options.filter(option => {
@@ -278,7 +264,7 @@ function TavernStartCards(props) {
 		});
 		if (!options.length) return null;
 		const displayTitle = tr(title);
-		return h("section", { key: index + ":" + title, "aria-label": displayTitle, "data-layout": layout },
+		return h("section", { key: index + ":" + title, "aria-label": displayTitle, "data-layout": desktop && layout !== "session" ? "directory" : layout },
 			layout !== "session" && h("h3", null, displayTitle),
 			h("div", { className: "dsh-tavern-start-grid" }, options.map(option => {
 				const displayLabel = tr(option.label);

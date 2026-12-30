@@ -53,7 +53,7 @@ test('桌面人物卡库按侧栏可用宽度排列，空搜索和跨断点不�
     return route.fulfill({ json: { ok: true, ...({ listCards: { cards }, getCardOrganization: { tags: [] } }[method]) } })
   })
   await openCardDetail(page)
-  const css = await Promise.all(['tavern', 'theme', 'desktop'].map(name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name + '.css', import.meta.url), 'utf8')))
+  const css = await Promise.all(['tavern', 'theme', 'panels'].map(name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name + '.css', import.meta.url), 'utf8')))
   await page.addStyleTag({ content: css.join('\n') })
   await page.getByRole('heading', { name: '人物卡库', level: 2 }).waitFor()
   const grid = page.locator('.dsh-tavern-card-grid')
@@ -83,10 +83,13 @@ test('桌面人物卡库按侧栏可用宽度排列，空搜索和跨断点不�
   await search.fill('no-results')
   await grid.waitFor({ state: 'hidden' })
   await page.locator('.dsh-tavern-card-columns').getByText('3', { exact: true }).waitFor()
-  await page.setViewportSize({ width: 1023, height: 800 })
-  await page.locator('html:not([data-dsh-desktop-ui]) .dsh-tavern-status-title').waitFor()
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await page.getByRole('heading', { name: '人物卡库' }).waitFor()
+  const heading = await page.getByRole('heading', { name: '人物卡库', level: 2 }).elementHandle()
+  for (const width of [1023, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.waitForFunction(desktop => document.documentElement.hasAttribute('data-dsh-desktop-ui') === desktop, width === 1440)
+    assert.ok(await heading.evaluate(node => node.isConnected))
+    assert.equal(await page.getByRole('heading', { name: '人物卡库', level: 2 }).count(), 1)
+  }
   assert.equal(await search.inputValue(), 'no-results')
   await search.fill('')
   await page.locator('main').evaluate(el => { el.style.width = '300px' })
@@ -109,7 +112,7 @@ test('人物卡详情期间拖窄侧栏，返回后仍能看见并操作原来�
     return route.fulfill({ json: { ok: true, cards, tags: [], card: cards.find(c => c.path === (args.path || args.cardPath)) } })
   })
   await openCardDetail(page)
-  for (const file of ['tavern', 'theme', 'desktop']) {
+  for (const file of ['tavern', 'theme', 'panels']) {
     await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + file + '.css', import.meta.url), 'utf8') })
   }
   const columns = n => page.waitForFunction(n => document.querySelector('.dsh-ui-card-grid')?.style.getPropertyValue('--dsh-tavern-card-grid-cols') === String(n), n)
