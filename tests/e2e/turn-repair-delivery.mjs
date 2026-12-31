@@ -16,9 +16,9 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
   const { readImageFile } = await import(pathToFileURL(join(modules, '@deepseek-ai/dsh-attachment-local/lib/index.js')))
   const draftFiles = page.locator('[data-composer-card] input[type=file]')
   const composer = page.locator('[data-composer-card] :is(textarea, [contenteditable="true"])').first()
-  const dock = page.locator('[data-queue-dock]')
-  const queueRow = dock.locator('li').filter({ hasText: marker })
-  const submittedRow = page.locator('.dsh-tavern-story-input').filter({ hasText: marker })
+  const recovery = page.locator('[data-turn-repair-input]')
+  const submittedRow = recovery.filter({ hasText: marker })
+  const restore = row => row.getByRole('button', { name: '恢复到输入框', exact: true })
   const send = () => page.locator('[data-composer-card]').getByRole('button', { name: /^(发送消息|发送|Send message)$/i }).click()
   const original = await savedChat()
   async function until(check) {
@@ -41,8 +41,8 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
     assert.ok(log, 'the original session log must still exist')
     return parseNativeSessionLog(await readFile(log.path)).events
   }
-  let blockedId, recoveredFiles, refs, viewAfterRestart
-  await step('真实宿主拦住带图和文件的输入并保留原生队列', async () => {
+  let blockedId, recoveredFiles, refs
+  await step('真实宿主拦住带图和文件的输入并显示恢复记录', async () => {
     const store = createChatJournalStore({ dataRoot: data })
     try {
       await createChatPersistence({ store }).update(original.id, chat => {
@@ -60,6 +60,7 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
       assert.equal(saved.turnRepairInputs?.length, 1)
       const captured = saved.turnRepairInputs[0]
       blockedId = captured.id
+      assert.equal(captured.state, 'ready')
       assert.equal(captured.text, marker)
       assert.deepEqual(captured.content.flatMap(part => part.attachment ? [part.attachment.name] : []), files.map(file => file.name))
       assert.ok(saved.messages.every(message => message.role !== 'user'))
@@ -68,8 +69,6 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
     })
     await submittedRow.getByRole('button', { name: /retained-note.txt/ }).click()
     await page.getByText('Durable note for the recovery fixture.', { exact: true }).waitFor()
-    const image = submittedRow.locator('[data-message-attachments] img')
-    await until(async () => assert.ok(await image.evaluate(img => img.complete && img.naturalWidth > 0)))
   })
 
   await step('重启原轨后按稳定 ID 从磁盘找回原文和附件字节', async () => {
@@ -94,11 +93,14 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
         return { ...files[index], buffer }
       }))
     })
-    await queueRow.waitFor()
-    assert.ok((await queueRow.innerText()).includes(marker))
-    viewAfterRestart = {
-      queueRowVisible: true,
-      submittedRowVisible: await submittedRow.isVisible()
+    await submittedRow.waitFor()
+    for (const file of recoveredFiles) {
+      const link = submittedRow.getByRole('link', { name: '下载 ' + file.name, exact: true })
+      const [download] = await Promise.all([page.waitForEvent('download'), link.click()])
+      assert.equal(download.suggestedFilename(), file.name)
+      const buffer = await readFile(await download.path())
+      assert.deepEqual(buffer, file.buffer)
+      file.buffer = buffer
     }
     assert.equal((await savedChat()).sessionId, original.sessionId)
     const preview = await page.evaluate(async ({ sessionId, attachmentId }) => (await fetch('/api/dsh-tavern/readSessionAttachment', {
@@ -110,16 +112,11 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
   })
 
   await step('手动重附恢复文件，旧输入保持未执行', async () => {
-    if (await dock.isVisible()) {
-      const expand = dock.locator('button[aria-expanded=false]')
-      if (await expand.isVisible()) await expand.click()
-      if (await queueRow.isVisible()) {
-        await queueRow.getByRole('button', { name: '删除排队消息' }).click()
-        await queueRow.waitFor({ state: 'detached' })
-      }
-    }
+    await restore(submittedRow).click()
+    await restore(submittedRow).waitFor({ state: 'detached' })
+    assert.equal(await composer.innerText(), marker)
+    assert.equal((await requestsFor()).length, 0)
     await draftFiles.setInputFiles(recoveredFiles)
-    await composer.fill(marker)
     await send()
     await until(async () => {
       const after = await savedChat()
@@ -130,7 +127,7 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
       assert.equal((await requestsFor()).length, 1)
       assert.ok((await nativeEvents()).every(event => event.type !== 'user/message' || event.data.id !== blockedId))
     })
-    report.turnRepairDelivery = { preservedNativeSession: true, recoveredFiles: files.map(file => file.name), matchingModelRequests: 1, ...viewAfterRestart }
+    report.turnRepairDelivery = { preservedNativeSession: true, recoveredFiles: files.map(file => file.name), matchingModelRequests: 1, recoveryRowAfterRestart: true }
   })
 
   await step('浏览器在草稿写入前中断，重载后保留同一份输入并且不自动执行', async () => {
@@ -159,6 +156,9 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
     } finally { await store.closeAll() }
     await composer.fill(interrupted)
     await send()
+    const interruptedRow = recovery.filter({ hasText: interrupted })
+    await restore(interruptedRow).click()
+    await page.getByText('恢复输入失败，请重试。', { exact: true }).waitFor()
     let held
     await until(async () => {
       const saved = await savedChat()
@@ -179,7 +179,17 @@ export async function turnRepairDeliveryChecks({ page, step, savedChat, data, ro
     assert.equal(await composer.innerText(), '')
     assert.equal((await savedChat()).turnRepairInputs.find(row => row.id === held.id)?.text, interrupted)
     assert.equal((await requestsFor(interrupted)).length, 0)
-    await composer.fill(held.text)
+    await restore(interruptedRow).waitFor()
+    await restore(interruptedRow).evaluate(button => { button.click(); button.click() })
+    await restore(interruptedRow).waitFor({ state: 'detached' })
+    assert.equal(await composer.innerText(), held.text)
+    await page.reload()
+    await until(async () => {
+      assert.equal(await composer.innerText(), held.text)
+      assert.equal((await savedChat()).turnRepairInputs.find(row => row.id === held.id)?.state, 'closed')
+      assert.equal(await restore(interruptedRow).count(), 0)
+    })
+    assert.equal((await requestsFor(interrupted)).length, 0)
     await send()
     await until(async () => {
       const saved = await savedChat()

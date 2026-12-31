@@ -274,7 +274,7 @@ import { createConversationDeletionWorkflow } from './domain/conversation-deleti
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
 import { createForegroundTurnRepair, createTurnRepairScheduler } from './domain/foreground-turn-repair.js'
-import { createTurnRepairInputs } from './domain/turn-repair-inputs.js'
+import { createTurnRepairInputs, turnRepairAttachment } from './domain/turn-repair-inputs.js'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -3591,6 +3591,17 @@ export async function apply(ctx, config) {
     requestPerformance,
     runtimeGeneration,
     runtimeReadiness,
+    async readTurnRepairAttachment(sessionId, inputId, attachmentId, name, signal) {
+      const chat = await chatHeaderForSession(sessionId, ['sessionId', 'turnRepairInputs'])
+      const ref = turnRepairAttachment(chat, sessionId, attachmentId, { inputId, name })
+      const attachments = ctx.get('attachments')
+      if (!ref || !attachments) return
+      if (ref.mediaType) {
+        const image = await attachments.readImage(ref, signal)
+        return { name: ref.name, length: image.data.byteLength, data: image.data }
+      }
+      return { name: ref.name, length: ref.bytes, stream: () => attachments.readFileStream(ref, signal) }
+    },
     readPluginMediaFile: (...args) => readPluginMediaFile(...args),
     readPluginGalleryImage: (...args) => readPluginGalleryImage(...args),
     sessionResources,

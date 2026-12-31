@@ -2110,7 +2110,7 @@ function clipReplayCore() {
 				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
 				const input = conversation.input.for(scope);
 				return React.createElement(React.Fragment, null, React.createElement(TavernTurnRepairDraft, {
-					sessionId: props.sessionId, input: input, inputActions: props.inputActions
+					key: props.sessionId, sessionId: props.sessionId, input: input, inputActions: props.inputActions
 				}), React.createElement(TavernPlayerActionComposer, {
 					sessionId: props.sessionId,
 					input: input,

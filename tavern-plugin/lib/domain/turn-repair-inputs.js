@@ -4,13 +4,25 @@ import { sessionEvents } from './session-events.js'
 const fields = ['sessionId', 'turnRepairInputs']
 const metadata = { source: 'foreground.turn-repair-input', touchUpdatedAt: false }
 const records = chat => Array.isArray(chat?.turnRepairInputs) ? chat.turnRepairInputs : []
-const hasDraftText = row => Boolean(row.text) && !row.content
+const attachmentsOf = row => (Array.isArray(row.content) ? row.content : [])
+  .filter(part => ['image', 'file'].includes(part.type) && part.attachment?.attachmentId)
+function canDetach(row) {
+  if (row.content === undefined) return Boolean(row.text)
+  if (!Array.isArray(row.content)) return false
+  const count = attachmentsOf(row).length
+  return count > 0 && row.content.filter(part => part.type !== 'text').length === count
+}
 
 export function turnRepairFileForPreview(chat, sessionId, attachmentId) {
+  return turnRepairAttachment(chat, sessionId, attachmentId, { type: 'file' })
+}
+
+export function turnRepairAttachment(chat, sessionId, attachmentId, { type, inputId, name } = {}) {
   if (!attachmentId || chat?.sessionId !== sessionId) return
   for (const row of records(chat)) {
-    if (row.sessionId !== sessionId || !Array.isArray(row.content) || row.state === 'closed') continue
-    const part = row.content.find(block => block.type === 'file' && block.attachment?.attachmentId === attachmentId)
+    if (row.sessionId !== sessionId || row.state === 'closed' || (inputId && row.id !== inputId)) continue
+    const part = attachmentsOf(row).find(block => (!type || block.type === type) &&
+      block.attachment.attachmentId === attachmentId && (name === undefined || (block.attachment.name || '') === name))
     if (part) return part.attachment
   }
 }
@@ -74,7 +86,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
       })]
     })
     if (saved?.sessionId === sessionId) {
-      const persisted = new Set(records(saved).filter(hasDraftText).map(keyOf))
+      const persisted = new Set(records(saved).filter(row => row.text && !row.content).map(keyOf))
       return rows.filter(row => persisted.has(keyOf(row))).map(row => row.id)
     }
   }
@@ -106,7 +118,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
       const detach = new Map()
       let events = sessionEvents(agent.session)
       for (const row of active) {
-        if (!hasDraftText(row) || !queued(row.id) || inputDisposition(events, row) !== 'ended') continue
+        if (!canDetach(row) || !queued(row.id) || inputDisposition(events, row) !== 'ended') continue
         if (row.state === 'pending') detach.set(keyOf(row), 'detaching')
       }
       if (detach.size) {
@@ -120,7 +132,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
         const key = keyOf(row)
         const disposition = inputDisposition(events, row)
         if (queued(row.id)) {
-          if (!idle() || !hasDraftText(row) || disposition !== 'ended' || typeof inbox.remove !== 'function') continue
+          if (!idle() || !canDetach(row) || disposition !== 'ended' || typeof inbox.remove !== 'function') continue
           if (!inbox.remove(row.id)) continue
           removedHere.add(key)
           if (queued(row.id)) continue
@@ -134,7 +146,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
           results.set(key, interrupted ? 'uncertain' : 'closed')
           continue
         } else if (disposition !== 'ended' && !removedHere.has(key)) continue
-        if (hasDraftText(row)) results.set(key, 'ready')
+        if (canDetach(row)) results.set(key, 'ready')
       }
       if (results.size) await flush(agent.session)
     })
@@ -146,30 +158,34 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
       }
       publish(targetId)
     }
-    return active.every(row => !hasDraftText(row) || results.has(keyOf(row)))
+    return active.every(row => !canDetach(row) || results.has(keyOf(row)))
   }
 
   async function draft(sessionId, { action, id, client }) {
     const chat = await readHeader(sessionId, fields)
     if (!chat || chat.sessionId !== sessionId) return {}
-    if (action === 'peek') {
-      const row = records(chat).find(row => row.sessionId === sessionId &&
-        (row.state === 'ready' || (row.state === 'claimed' && row.client === client)))
-      return { id: row?.id }
+    if (typeof client !== 'string' || client.length !== 36) return {}
+    const available = row => row.sessionId === sessionId && canDetach(row) &&
+      (row.state === 'ready' || (row.state === 'claimed' && row.client === client))
+    if (action === 'list') {
+      return { rows: records(chat).filter(row => available(row) ||
+        (row.sessionId === sessionId && (row.state === 'restored')))
+        .map(row => ({ id: row.id, text: row.text, attachments: attachmentsOf(row),
+          canRestore: available(row) && Boolean(row.text) })) }
     }
-    if (!['claim', 'release', 'received'].includes(action) || typeof client !== 'string' || client.length !== 36) return {}
+    if (!['claim', 'release', 'received'].includes(action) || typeof id !== 'string') return {}
     const saved = await update(chat.id, (rows, head) => {
       if (head.sessionId !== sessionId) return
       return rows.map(row => {
         if (row.sessionId !== sessionId || row.id !== id) return row
-        if (action === 'claim' && row.state === 'ready') return { ...row, state: 'claimed', client }
+        if (action === 'claim' && available(row) && row.text && row.state === 'ready') return { ...row, state: 'claimed', client }
         if (row.state !== 'claimed' || row.client !== client) return row
-        if (action === 'received') return { ...row, state: 'closed', text: '', client: '' }
+        if (action === 'received') return { ...row, state: attachmentsOf(row).length ? 'restored' : 'closed', text: '', client: '' }
         if (action === 'release') return { ...row, state: 'ready', client: '' }
         return row
       })
     })
-    if (action === 'release') publish(sessionId)
+    if (action !== 'claim') publish(sessionId)
     const row = records(saved).find(row => row.sessionId === sessionId && row.id === id && row.state === 'claimed' && row.client === client)
     return { text: row?.text }
   }

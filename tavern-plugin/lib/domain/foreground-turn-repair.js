@@ -621,8 +621,8 @@ export function createForegroundTurnRepair({
     catch (error) { logger.warn?.('dsh-tavern: 安排轮次修复失败', str(current.id), str(error?.message || error)) }
     const hasAttachments = messages?.some(message => message.content?.some(part => part.type !== 'text'))
     const error = new Error(hasAttachments
-      ? '会话轮次错位，本轮已暂停。重新发送时，请重新添加原附件。'
-      : '会话轮次错位，本轮已暂停。修复后请检查输入框，再手动发送。')
+      ? '会话轮次错位，本轮已暂停。修复后可恢复输入，发送前请重新添加附件。'
+      : '会话轮次错位，本轮已暂停。修复后可将保留的输入恢复到输入框。')
     error.capturedIds = capturedIds
     error.code = 'TAVERN_TURN_OUT_OF_ORDER'
     error.details = { sessionId: str(sessionId), chatId: str(current.id), turn: nativeTurn, maxTurn }

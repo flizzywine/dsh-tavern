@@ -74,6 +74,7 @@ export function registerTavernHttpRoutes({
   runtimeGeneration,
   runtimeReadiness,
   runtimeAssets,
+  readTurnRepairAttachment,
   readPluginMediaFile,
   readPluginGalleryImage,
   pluginAssets,
@@ -600,6 +601,33 @@ export function registerTavernHttpRoutes({
             }
             res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': thumbnail.body.byteLength, 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' })
             res.end(thumbnail.body)
+            return
+          }
+          if (req.method === 'GET' && pathname === '/api/dsh-tavern/turn-repair-attachment' && external) {
+            const query = new URL(req.url, 'http://x').searchParams
+            const sessionId = query.get('sessionId'), inputId = query.get('inputId'), attachmentId = query.get('attachmentId')
+            const aborter = new AbortController()
+            res.on('close', () => aborter.abort())
+            const file = sessionId && inputId && attachmentId &&
+              await readTurnRepairAttachment(sessionId, inputId, attachmentId, query.get('name') || '', aborter.signal)
+            if (!file) { res.writeHead(404); res.end('not found'); return }
+            res.writeHead(200, {
+              'Content-Type': 'application/octet-stream',
+              ...(Number.isSafeInteger(file.length) && file.length >= 0 ? { 'Content-Length': file.length } : {}),
+              'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(String(file.name || 'attachment').toWellFormed()),
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+              'Cross-Origin-Resource-Policy': 'same-origin',
+              'Content-Security-Policy': "sandbox; default-src 'none'"
+            })
+            if (file.data) { res.end(file.data); return }
+            try {
+              for await (const chunk of file.stream()) {
+                if (!res.write(chunk)) await waitForWritable(res)
+                if (aborter.signal.aborted) return
+              }
+              res.end()
+            } catch { res.destroy() }
             return
           }
           if (req.method === 'GET' && pathname === '/api/dsh-tavern/plugin-media') {

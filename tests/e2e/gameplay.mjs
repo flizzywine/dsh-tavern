@@ -318,11 +318,11 @@ try {
     execFileSync('tar', ['-xzf', restoredSave, '-C', root])
   })
   await step('启动真实 DSH 与酒馆', async () => {
-    async function launchServer() {
+    async function launchServer(port = "0") {
       const logOffset = log.length
       // Do not inherit provider credentials or a production profile configuration.
       const env = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'SYSTEMROOT'].filter(key => process.env[key]).map(key => [key, process.env[key]]))
-      child = spawn(process.execPath, [...(process.argv.includes('--settlement-performance') ? ['--import', join(source, 'tests/e2e/settlement-perf-register.mjs')] : []), cli, '--profile', 'tavern', '--host', '127.0.0.1', '--port', '0', '--no-open'], {
+      child = spawn(process.execPath, [...(process.argv.includes('--settlement-performance') ? ['--import', join(source, 'tests/e2e/settlement-perf-register.mjs')] : []), cli, '--profile', 'tavern', '--host', '127.0.0.1', '--port', port, '--no-open'], {
         cwd: source, env: { ...env, DSH_HOME: root, DSH_CWD: root,
           TAVERN_E2E_DIRECTOR_DIR:stageDirectorFault?output:'',
           TAVERN_E2E_STAGE_CONTROL: stageServerLifecycle ? output : '',
@@ -380,7 +380,7 @@ try {
       assert.ok(serverExited(), '旧服务必须退出后再重启')
       await whileStopped?.()
       const bootStarted = Date.now()
-      const next = new URL(await launchServer())
+      const next = new URL(await launchServer(turnRepairDeliveryScenario ? current.port : undefined))
       const bootMs = Date.now() - bootStarted
       current.host = next.host
       current.searchParams.set('token', next.searchParams.get('token'))
@@ -668,9 +668,11 @@ try {
           return current
         }, { source: 'e2e.turn-repair-fixture' })
       } finally { await store.closeAll() }
+      const restore = page.getByRole('button', { name: '恢复到输入框', exact: true })
       try {
         await composer.fill(marker)
         await send()
+        await restore.click()
         await Promise.race([
           turnRepairRace.claim.promise,
           page.waitForTimeout(10000).then(() => assert.fail('恢复草稿请求未到达输入框'))
@@ -680,8 +682,11 @@ try {
         await turnRepairRace.released.promise
         assert.equal(await composer.innerText(), '玩家在修复期间写下的草稿')
       } finally { turnRepairRace.release.resolve() }
-      await composer.fill('')
-      await page.getByText('已恢复被暂停的输入。请检查后手动发送。', { exact: true }).waitFor()
+      await composer.press('ControlOrMeta+A')
+      await composer.press('Backspace')
+      await page.waitForFunction(() => document.querySelector('[data-composer-card] [contenteditable=true]')?.textContent === '')
+      await restore.click()
+      await restore.waitFor({ state: 'detached' })
       assert.equal(await composer.innerText(), marker)
       assert.equal((await savedChat()).messages.filter(row => row.role === 'user').length, 0)
       await send()

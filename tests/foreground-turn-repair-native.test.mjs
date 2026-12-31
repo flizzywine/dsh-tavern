@@ -275,7 +275,7 @@ test('生成前守卫拒绝后，空闲延后修复完成，后续输入从新�
   assert.equal(agent.inbox.hasPending, false)
 })
 
-for (const hostOutcome of ['retained', 'discarded', 'canceled', 'flush-retry', 'interrupted-transfer']) {
+for (const hostOutcome of ['retained', 'discarded', 'canceled', 'executed', 'flush-retry', 'interrupted-transfer']) {
   test('只移交被拦输入，原生队列结果 ' + hostOutcome, native, async t => {
     const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
     t.after(() => h.dispose())
@@ -298,9 +298,10 @@ for (const hostOutcome of ['retained', 'discarded', 'canceled', 'flush-retry', '
       publish() {}
     }
     let drafts = createTurnRepairInputs(deps)
-    const off = h.ctx.on('agent/pre-step', async payload => {
+    const off = h.ctx.on('agent/pre-step', async (payload, next) => {
       await drafts.capture(chat.id, session.id, payload.turn, payload.messages)
       if (hostOutcome === 'discarded') return { kind: 'reject' }
+      if (hostOutcome === 'executed') return next()
       throw new Error('turn rollback guard')
     })
     agent.followup(blocked)
@@ -330,23 +331,23 @@ for (const hostOutcome of ['retained', 'discarded', 'canceled', 'flush-retry', '
     await drafts.settle(await h.persistence.read(chat.id), repair)
     assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), [following.id])
     assert.deepEqual(agent.inbox.nextStep.map(message => message.id), [steer.id])
-    assert.equal(h.requests.length, 0)
+    assert.equal(h.requests.length, hostOutcome === 'executed' ? 1 : 0)
     const client = '10000000-0000-4000-8000-000000000000'
     if (hostOutcome === 'interrupted-transfer') {
       const [entry] = (await h.persistence.read(chat.id)).turnRepairInputs
       assert.equal(entry.state, 'uncertain')
       assert.equal(entry.text, '相同文字')
-      assert.equal((await drafts.draft(session.id, { action: 'peek', client })).id, undefined)
+      assert.deepEqual((await drafts.draft(session.id, { action: 'list', client })).rows, [])
       return
     }
-    if (hostOutcome === 'canceled' && retained) {
-      assert.equal((await drafts.draft(session.id, { action: 'peek', client })).id, undefined)
+    if (hostOutcome === 'executed' || (hostOutcome === 'canceled' && retained)) {
+      assert.deepEqual((await drafts.draft(session.id, { action: 'list', client })).rows, [])
       return
     }
     const lease = await drafts.draft(session.id, { action: 'claim', id: blocked.id, client })
     assert.equal(lease.text, '相同文字')
     assert.equal((await drafts.draft(session.id, { action: 'claim', id: blocked.id, client: '20000000-0000-4000-8000-000000000000' })).text, undefined)
     await drafts.draft(session.id, { action: 'received', id: blocked.id, client })
-    assert.equal((await drafts.draft(session.id, { action: 'peek', client })).id, undefined)
+    assert.deepEqual((await drafts.draft(session.id, { action: 'list', client })).rows, [])
   })
 }

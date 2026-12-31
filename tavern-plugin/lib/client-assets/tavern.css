@@ -608,6 +608,21 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 :root[data-dsh-motion="reduced"] .dsh-tavern-story-switch-cover,
 :root[data-dsh-motion="reduced"] .dsh-tavern-story-switch-cover > * { animation: none; transition: none; }
 .dsh-tavern-story-error { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--dsh-tavern-accent-error); }
+.dsh-tavern-turn-repair-input {
+  box-sizing: border-box;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 12px;
+}
+.dsh-tavern-turn-repair-input > .dsh-tavern-user-bubble {
+  max-height: 8em;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.dsh-tavern-turn-repair-attachments { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dsh-tavern-story-input .dsh-tavern-user-bubble { box-sizing: border-box; max-width: min(525px, 82%); }
 .dsh-tavern-illustration { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
 .dsh-tavern-image-preview { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
