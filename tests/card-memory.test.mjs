@@ -14,6 +14,38 @@ async function fixture(t) {
   return { dataRoot, memory: createCardMemory({ dataRoot }), chat: { id: 'card-editor', mode: 'card', cardPath: 'cards/中文 卡片.json', sessionId: 'session-a' } }
 }
 
+test('共享改卡偏好能继续读取旧数据并保存至 16 KiB，超限修改保留原数据', { skip: process.platform === 'win32' ? 'Native Mnemon dependency aborts with 0xC0000409' : false }, async t => {
+  const { createRuntimeMemorySource } = await import('dsh-mnemon-source-runtime')
+  const { dataRoot, memory, chat } = await fixture(t)
+  const legacyPreference = '保留原卡结构'
+  const legacySource = createRuntimeMemorySource({ dataDir: join(dataRoot, 'card-memory', 'preferences') }).create({
+    sourceInstanceKey: 'tavern-preferences', configuration: {},
+    provenance: { packageName: 'dsh-mnemon-source-runtime', entryId: 'tavern-preferences' }
+  })
+  await legacySource.manage({ scope: {}, operation: 'mutate', mode: 'write', confirmed: true,
+    input: { action: 'add', target: 'user', content: legacyPreference } })
+  assert.deepEqual((await memory.search(chat)).preferences, [legacyPreference])
+
+  const additional = Array.from({ length: 5 }, (_, index) => `${index} ${'保留细节'.repeat(247)}`)
+  const preferences = [legacyPreference, ...additional]
+  const storedBytes = entries => Buffer.byteLength(entries.join('\n§\n'), 'utf8')
+  assert.ok(storedBytes(preferences) > 4096 && storedBytes(preferences) < 16384)
+  for (const content of additional) await memory.preference(chat, { action: 'add', content })
+  const otherCard = { ...chat, cardPath: 'cards/另一张.json' }
+  assert.deepEqual((await createCardMemory({ dataRoot }).search(otherCard)).preferences, preferences)
+
+  const remaining = 16384 - storedBytes([...preferences, ''])
+  const lastPreference = '校'.repeat(Math.floor(remaining / 3)) + '!'.repeat(remaining % 3)
+  preferences.push(lastPreference)
+  assert.equal(storedBytes(preferences), 16384)
+  await memory.preference(chat, { action: 'add', content: lastPreference })
+  assert.deepEqual((await memory.search(chat)).preferences, preferences)
+  await assert.rejects(memory.preference(chat, {
+    action: 'replace', oldText: lastPreference, content: lastPreference + '!'
+  }), { code: 'runtime-capacity', target: 'user', used: 16384, projected: 16385, limit: 16384 })
+  assert.deepEqual((await createCardMemory({ dataRoot }).search(otherCard)).preferences, preferences)
+})
+
 test('card-specific errors never leak to other cards; shared experience is searchable and can be archived', { skip: process.platform === 'win32' ? 'Native Mnemon dependency aborts with 0xC0000409' : false }, async t => {
   const { dataRoot, memory, chat } = await fixture(t)
   const privateRow = await memory.experience(chat, { title: '中文状态栏空白', problem: '本卡金币字段错了', status: 'unverified' })

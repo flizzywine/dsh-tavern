@@ -41,7 +41,8 @@ export function createCardMemory({ dataRoot }) {
   }
   function storage() {
     return sources ||= {
-      preferences: createSource(createRuntimeMemorySource, { dataDir: join(root, 'preferences') }, 'tavern-preferences', 'dsh-mnemon-source-runtime')
+      preferences: createSource(createRuntimeMemorySource,
+        { dataDir: join(root, 'preferences'), userLimitBytes: 16384 }, 'tavern-preferences', 'dsh-mnemon-source-runtime')
     }
   }
   async function scope(chat, shared = false, options) {
