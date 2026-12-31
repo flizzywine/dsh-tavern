@@ -27,7 +27,7 @@
    on the input. Target the frame only, never the input inside another frame. */
 :root[data-dsh-desktop-ui] .dsh-tavern-start-search { padding-inline-start: 34px; }
 :root :is(.dsh-tavern-skills, .dsh-tavern-rx) .dsh-ui-panel-search,
-:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar, .dsh-wbd-detail) .ap-search > input) {
+:root[data-dsh-desktop-ui] :is(input[type="search"], .dsh-card-ui-input-host).dsh-ui-panel-search {
   box-sizing: border-box;
   min-width: 0;
   height: var(--dsh-ui-control-height);
@@ -39,7 +39,7 @@
   box-shadow: none;
 }
 :root :is(.dsh-tavern-skills, .dsh-tavern-rx) .dsh-ui-panel-search:focus-within,
-:root[data-dsh-desktop-ui] :is(.dsh-ui-panel-search, :is(.dsh-tavern-wblib .ap-pack-toolbar, .dsh-tavern-history-manager-toolbar, .dsh-wbd-detail) .ap-search > input):focus-within {
+:root[data-dsh-desktop-ui] :is(input[type="search"], .dsh-card-ui-input-host).dsh-ui-panel-search:focus-within {
   border-color: var(--dsh-ui-accent);
   box-shadow: none;
   outline: var(--dsh-ui-focus-ring);

@@ -33,7 +33,7 @@ function harness(cards, { batch = {}, stored = new Map() } = {}) {
     useTavernCardGridColumns: () => [4, () => {}],
     useInlinePopup: popup, inlineMenuKeys() {},
     askTavernText: async () => null,
-    EmptyState: 'EmptyState', Segmented: 'Segmented', packUi: { Glyph: 'Glyph', PackSearchBox: 'PackSearchBox' },
+    SearchBox: 'SearchBox', EmptyState: 'EmptyState', Segmented: 'Segmented', packUi: { Glyph: 'Glyph', PackSearchBox: 'PackSearchBox' },
     notifyTavernDataChanged() {},
     rpc: async (method, input) => { calls.push({ method, input }); return { tags: ['同人', '待玩'] } }
   }
@@ -242,10 +242,10 @@ test('当前列表里每张都有的标签不在卡上显示：只筛一个、�
   assert.deepEqual(shown(ui), { 甲: '', 乙: '' }, '同人 且 待玩：两个都不显示')
   assert.equal(label(ui), '同人 且 待玩', '筛选按钮写出被隐藏的条件')
   pick(ui, '全部').props.onClick(); ui = render()
-  const searchBox = tree => nodes(tree).find(node => node.props?.role === 'searchbox')
-  searchBox(ui.toolbar()).props.onChange({ target: { value: '丁' } }); ui = render()
+  const searchBox = tree => nodes(tree).find(node => node.type === 'SearchBox')
+  searchBox(ui.toolbar()).props.onChange('丁'); ui = render()
   assert.deepEqual(shown(ui), { 丁: '待玩' }, '只剩一张：标签照常显示')
-  searchBox(ui.toolbar()).props.onChange({ target: { value: '.json' } }); ui = render()
+  searchBox(ui.toolbar()).props.onChange('.json'); ui = render()
   pick(ui, '待玩').props.onClick(); ui = render()
   assert.deepEqual(shown(ui), { 甲: '同人', 乙: '同人', 丁: '' }, '搜索加筛选后的这批卡里待玩人人都有')
 })

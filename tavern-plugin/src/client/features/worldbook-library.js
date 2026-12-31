@@ -587,7 +587,7 @@
 				h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), help: h(WorldBookRecallGuide) }),
 				h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } }),
 				h("div", { className: "ap-pack-toolbar" },
-					h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT?.("worldbookLibrary.fa3094ee") ?? "搜索世界书"), placeholder: (globalThis.__dshTavernT?.("worldbookLibrary.87a4b154") ?? "搜索世界书或人物卡"), value: searchQuery, onChange: setSearchQuery }),
+					h(packUi.PackSearchBox, { panel: true, label: (globalThis.__dshTavernT?.("worldbookLibrary.fa3094ee") ?? "搜索世界书"), placeholder: (globalThis.__dshTavernT?.("worldbookLibrary.87a4b154") ?? "搜索世界书或人物卡"), value: searchQuery, onChange: setSearchQuery }),
 					h(packUi.IconButton, { icon: "layers", label: layoutBtnLabel, onClick: function () { setLayoutOpen(true); } }),
 					h(packUi.SortMenu, { sort: sortMode, onSort: changeSortMode, sorts: WORLD_BOOK_SORTS, reversed: sortReversed, onReverse: setSortReversed }),
 					h(packUi.IconButton, { icon: "download", label: (globalThis.__dshTavernT?.("common.0270837c") ?? "导入世界书"), disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } })),

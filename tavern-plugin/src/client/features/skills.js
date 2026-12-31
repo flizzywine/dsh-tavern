@@ -113,7 +113,7 @@
 					h("button", { className: "dsh-tavern-btn", disabled: busy, title: (globalThis.__dshTavernT?.("skills.8efc7d3d") ?? "导入 SKILL.md，或包含 SKILL.md 与 references/ 的文件夹压缩包"), onClick: () => importInput.current && importInput.current.click() }, (globalThis.__dshTavernT?.("skills.b44d3227") ?? "导入 Skill")),
 					h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: () => run(refresh) }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))),
 				h(SearchBox, {
-					bare: true, inputClassName: "dsh-ui-panel-search", inputRef: search,
+					bare: true, panel: true, inputRef: search,
 					label: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索") + " Skill",
 					value: query, onChange: text => { setQuery(text); setMatches({}); }
 				}),

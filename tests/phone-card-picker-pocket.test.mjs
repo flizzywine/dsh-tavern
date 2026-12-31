@@ -58,6 +58,7 @@ for (const [width, height] of [[390, 844], [844, 390]]) {
     // The play picker's own column choice is the desktop's 6.
     await page.evaluate(() => window.localStorage.setItem('dsh-tavern-card-grid-cols-play', '6'))
     await page.addScriptTag({ content: await browserReactScript() + ';window.React=modules.react;window.ReactDOM=modules["react-dom/client"];' + organization + '\n'
+      + 'const SearchBox=(()=>{' + await read('../tavern-plugin/src/client/inline-field.js') + '\nreturn SearchBox})()\n'
       + 'const EmptyState=()=>null,Segmented=()=>null,Switch=()=>null;'
       + 'const useTavernConfirm=()=>async()=>true,askTavernText=async()=>null,notifyTavernDataChanged=()=>{},inlineMenuKeys=()=>{};'
       + 'const useInlinePopup=()=>({open:false,setOpen(){},close(){},root:{current:null},trigger:{current:null},keys(){},layer:()=>null});'

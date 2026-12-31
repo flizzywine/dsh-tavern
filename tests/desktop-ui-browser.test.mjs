@@ -18,7 +18,7 @@ async function desktopPage(t) {
   await page.setContent('<!doctype html><html lang="zh"><body class="dsh-tavern-shell-active"><main data-sidebar-right-panel></main></body></html>')
   const styles = await Promise.all(['tavern', 'theme', 'mod-config', 'panels'].map(file => read('lib/client-assets/' + file + '.css')))
   await page.addStyleTag({ content: styles.join('\n') })
-  const code = await Promise.all(['ui/primitives', 'modules/host-theme', 'tab-icons', 'modules/sidebar-start'].map(file => read('src/client/' + file + '.js')))
+  const code = await Promise.all(['ui/primitives', 'inline-field', 'modules/host-theme', 'tab-icons', 'modules/sidebar-start'].map(file => read('src/client/' + file + '.js')))
   await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + code.join('\n') })
   return page
 }
@@ -63,9 +63,44 @@ test('桌面开始页按栏宽排列、合并同名插件组，窗口切换不�
   assert.equal(await search.inputValue(), '导入导出')
   await page.setViewportSize({ width: 1024, height: 800 })
   await page.locator('[data-layout="directory"]').waitFor()
+  // A composition cancellation must not clear the filter or act as a page back.
+  await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true })
+  assert.equal(await search.inputValue(), '导入导出')
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  assert.ok(await search.evaluate(el => document.activeElement === el))
+  await search.fill('导入导出')
   await search.press('Tab')
   await page.keyboard.press('Enter')
   assert.equal(await page.evaluate(() => window.opened), 'dsh-tavern:transfer')
+})
+
+test('资料页和素材包搜索在各自的表单样式中仍共用面板边框、焦点和底色', async t => {
+  const page = await desktopPage(t)
+  await page.evaluate(() => {
+    document.documentElement.dataset.dshDesktopUi = ''
+    const h = React.createElement
+    const pages = ['dsh-tavern-start', 'dsh-tavern-resources dsh-tavern-skills', 'dsh-tavern-user-profile dsh-tavern-rx', 'ap-ui']
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(
+      pages.map(className => h('div', { key: className, className },
+        h(SearchBox, { panel: true, bare: className !== 'ap-ui', label: className, onChange() {} }))))
+  })
+  const fields = page.getByRole('searchbox')
+  await fields.first().waitFor()
+  assert.equal(await fields.count(), 4)
+  const styles = field => field.evaluate(el => {
+    const s = getComputedStyle(el)
+    return [s.height, s.borderRadius, s.backgroundColor, s.borderColor, s.outlineWidth]
+  })
+  const normal = await styles(fields.first())
+  await fields.first().focus()
+  const focused = await styles(fields.first())
+  assert.notEqual(focused[4], normal[4])
+  for (const field of (await fields.all()).slice(1)) {
+    assert.deepEqual(await styles(field), normal)
+    await field.focus()
+    assert.deepEqual(await styles(field), focused)
+  }
 })
 
 test('宽触屏和原生壳沿用既有布局', async t => {

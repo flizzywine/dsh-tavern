@@ -107,7 +107,7 @@ function PlayerPersonaTab({ sessionId, invalidateView }) {
     return h("section", { className: "fork-tab-scroll dsh-tavern-wblib", ref: listReturn.ref, "aria-label": (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理") }, h("div", { className: "ap-ui ap-library" },
         h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理") }),
         h("div", { className: "ap-pack-toolbar" },
-            h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT?.("playerPersonas.3c8ef28e") ?? "搜索人设"), placeholder: (globalThis.__dshTavernT?.("playerPersonas.3c8ef28e") ?? "搜索人设"), value: query, onChange: setQuery }),
+            h(packUi.PackSearchBox, { panel: true, label: (globalThis.__dshTavernT?.("playerPersonas.3c8ef28e") ?? "搜索人设"), value: query, onChange: setQuery }),
             h("button", { type: "button", className: "dsh-tavern-btn", "data-dsh-list-key": listReturn.keyFor("new"), disabled: !library || busy,
                 onClick: () => edit({ name: "", description: "" }) }, (globalThis.__dshTavernT?.("playerPersonas.fc7deaff") ?? "新建玩家设定"))),
         feedback,

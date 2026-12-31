@@ -313,7 +313,7 @@
 				search ? h("div", { className: "dsh-tavern-history-search",
 					onCompositionStart: () => { composing.current = true; },
 					onCompositionEnd: event => { composing.current = false; update(event.target.value); }
-				}, h(SearchBox, { bare: true, inputRef: input, autoFocus: true, inputClassName: "dsh-ui-panel-search",
+				}, h(SearchBox, { bare: true, inputRef: input, autoFocus: true, panel: true,
 					label: find, onChange: update, onKeyDown: handleKey })) : null,
 				h("button", { type: "button", ref: button, className: "dsh-tavern-history-search-toggle",
 					title: label, "aria-label": label, "aria-expanded": !!search, onClick: toggle }, search ? label : dshCardIcon("search", 16))) : null;
@@ -2672,7 +2672,7 @@
 					pickingPlayChat ? null : h(HistoryManagerCheck, { className: "dsh-tavern-history-manager-select-all", label: (globalThis.__dshTavernT?.("sidebar.d96a34b4") ?? "全选筛选结果"), disabled: busy || !managerVisible.length, checked: allVisibleSelected ? true : someVisibleSelected ? "mixed" : false,
 						onToggle: () => setSelectedChats(allVisibleSelected ? [] : managerVisible.map(item => item.chatId)) },
 						(globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
-					h(packUi.PackSearchBox, { className: "dsh-tavern-history-manager-search", value: managerQuery, placeholder: (globalThis.__dshTavernT?.("sidebar.a89c91c2") ?? "搜索对话"), label: (globalThis.__dshTavernT?.("sidebar.11b93c0d") ?? "搜索会话"), onChange: setManagerQuery }),
+					h(packUi.PackSearchBox, { panel: true, className: "dsh-tavern-history-manager-search", value: managerQuery, placeholder: (globalThis.__dshTavernT?.("sidebar.a89c91c2") ?? "搜索对话"), label: (globalThis.__dshTavernT?.("sidebar.11b93c0d") ?? "搜索会话"), onChange: setManagerQuery }),
 					h("div", { className: "dsh-tavern-history-manager-filters" },
 						managerCardOptions.length ? h(HistoryCardFilter, { options: managerCardOptions, value: managerCardFilter, onChange: setManagerCardFilter }) : null,
 						h(InlineMenu, { name: (globalThis.__dshTavernT?.("sidebar.fe317271") ?? "按状态筛选"), controlClassName: "dsh-tavern-history-card-trigger", options: historyStatusOptions, value: managerStatusFilter, onCommit: setManagerStatusFilter }))),

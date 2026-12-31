@@ -944,7 +944,7 @@
                     notice ? h("p", { className: "dsh-tavern-rx-notice", role: "status" }, notice) : null,
                     h("div", { className: "dsh-tavern-rx-toolbar" },
                         h(SearchBox, {
-                            bare: true, inputClassName: "dsh-tavern-rx-search dsh-ui-panel-search", label: (globalThis.__dshTavernT?.("regexLibrary.f2416ae7") ?? "搜索正则"), placeholder: (globalThis.__dshTavernT?.("regexLibrary.89e701ef") ?? "搜索名称、查找规则或替换内容"),
+                            bare: true, panel: true, inputClassName: "dsh-tavern-rx-search", label: (globalThis.__dshTavernT?.("regexLibrary.f2416ae7") ?? "搜索正则"), placeholder: (globalThis.__dshTavernT?.("regexLibrary.89e701ef") ?? "搜索名称、查找规则或替换内容"),
                             value: query, onChange: setQuery
                         }),
                         h("div", { className: "ap-ui dsh-tavern-rx-filter-bars" },

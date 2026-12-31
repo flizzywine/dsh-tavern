@@ -623,8 +623,18 @@ function InlineGrid(props) {
 // focus / blur), so a filter field that opens a list stays this one input.
 function SearchBox(props) {
     const h = React.createElement, p = props || {};
-    const input = h("input", { ref: p.inputRef, type: "search", className: p.inputClassName || undefined, "aria-label": p.label, placeholder: p.placeholder === undefined ? p.label : p.placeholder,
-        value: p.value, disabled: p.disabled || undefined, autoFocus: p.autoFocus || undefined, spellCheck: p.spellCheck, onKeyDown: p.onKeyDown, onChange: e => p.onChange(e.target.value), ...p.inputProps });
+    // A panel search can delegate its frame to the host (card library). Keep
+    // Escape local while clearing a controlled search, then let the parent close.
+    const cls = p.panel ? [p.inputClassName, "dsh-ui-panel-search"].filter(Boolean).join(" ") : p.inputClassName;
+    const onKeyDown = p.onKeyDown || (p.panel && p.value ? event => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229) return;
+        if (!event.currentTarget.closest("[data-dsh-desktop-ui]")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        p.onChange("");
+    } : undefined);
+    const input = h(p.as || "input", { ref: p.inputRef, type: "search", className: cls || undefined, "aria-label": p.label, placeholder: p.placeholder === undefined ? p.label : p.placeholder,
+        value: p.value, disabled: p.disabled || undefined, autoFocus: p.autoFocus || undefined, spellCheck: p.spellCheck, onKeyDown, onChange: e => p.onChange(e.target.value), ...p.inputProps });
     if (p.bare) return input;
     return h("label", { className: p.className || "ap-search" }, p.icon || null, input);
 }

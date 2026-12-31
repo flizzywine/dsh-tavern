@@ -276,10 +276,12 @@ function TavernStartCards(props) {
 			})));
 	}).filter(Boolean);
 	return h("div", { className: "dsh-tavern-start" },
-		h("label", { className: "dsh-tavern-start-find" },
-			h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true },
-				h("circle", { cx: 10.5, cy: 10.5, r: 7 }), h("path", { d: "M16 16l5 5" })),
-			h("input", { className: "dsh-tavern-start-search dsh-ui-panel-search", type: "search", placeholder: searchLabel, "aria-label": searchLabel, value: query, onChange: e => setQuery(e.target.value) })),
+		h(SearchBox, {
+			panel: true, className: "dsh-tavern-start-find", inputClassName: "dsh-tavern-start-search",
+			label: searchLabel, value: query, onChange: setQuery,
+			icon: h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true },
+				h("circle", { cx: 10.5, cy: 10.5, r: 7 }), h("path", { d: "M16 16l5 5" }))
+		}),
 		sections.length ? sections : h("div", { className: "dsh-tavern-empty", role: "status" }, globalThis.__dshTavernT?.("sidebarStart.noMatches") ?? "没有匹配项"));
 }
 

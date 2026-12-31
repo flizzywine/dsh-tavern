@@ -927,8 +927,8 @@ function createAssetPackUI(React, {DecisionModelField, VoicePicker, AvatarImage,
   function KindSortTools({packs,kind,setKind,sort,onSort}) {
     return h(React.Fragment,null,h(PackKindFilter,{packs,kind,setKind}),h(SortMenu,{sort,onSort}));
   }
-  function PackSearchBox({value,onChange,label,placeholder,className='',onKeyDown}) {
-    return h(SearchBox,{className:('ap-search '+className).trim(),icon:h(Glyph,{name:'search'}),label,placeholder:placeholder||label,value,onChange,onKeyDown});
+  function PackSearchBox({className='', ...props}) {
+    return h(SearchBox,{...props,placeholder:props.placeholder||props.label,className:('ap-search '+className).trim(),icon:h(Glyph,{name:'search'})});
   }
   // New pack: an inline row in edit state, right under the toolbar. Enter creates; Escape / ✕ cancels.
   function NewPackRow({onCreate,onCancel,busy}) {

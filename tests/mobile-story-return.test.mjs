@@ -57,10 +57,11 @@ test('开始页按面板宽度排列入口，搜索支持简称、空结果和�
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage()
+  const controls = readFileSync(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8')
   const icons = readFileSync(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
   await page.setContent('<!doctype html><body class="dsh-tavern-shell-active" style="margin:0"><main data-sidebar-right-panel></main>')
   await page.addStyleTag({ content: css + '\n' + themeCss })
-  await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + primitives + '\n' + icons + '\n' + sidebarStartSrc })
+  await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + primitives + '\n' + icons + '\n' + controls + '\n' + sidebarStartSrc })
   await page.evaluate(() => {
     const options = [
       ['status', '酒馆状态'], ['conversation-settings', '本局设置'], ['worldbooks', '世界书库'],

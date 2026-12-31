@@ -435,17 +435,11 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
           h('div', { className: 'dsh-tavern-card-search' },
             // DshUi.Input draws its own icon inside its one frame; the plain fallback places the icon over its input.
             nativeInput ? null : h('span', { className: 'dsh-tavern-card-search-icon', 'aria-hidden': true }, dshCardIcon('search', 15)),
-            dshCardInput({
-              type: 'search', role: 'searchbox', className: 'dsh-tavern-card-search-input dsh-ui-panel-search',
-              icon: nativeInput ? dshCardIcon('search', 15) : undefined,
-              'aria-label': searchLabel, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),
-              value: query, onChange: event => setQuery(event.target.value),
-              onKeyDown: desktop && query ? event => {
-                if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229) return;
-                event.preventDefault();
-                event.stopPropagation();
-                setQuery('');
-              } : undefined
+            h(SearchBox, {
+              panel: true, bare: true, as: dshCardInput, inputClassName: 'dsh-tavern-card-search-input',
+              inputProps: { role: 'searchbox', icon: nativeInput ? dshCardIcon('search', 15) : undefined },
+              label: searchLabel, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),
+              value: query, onChange: setQuery
             }),
             query ? dshCardIconButton({
               icon: dshCardIcon('close', 13), className: 'dsh-tavern-card-search-clear',
