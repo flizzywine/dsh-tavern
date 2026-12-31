@@ -1021,7 +1021,7 @@ test('选表面纹理或底图后，火漆信、船票、航海图、塔罗牌�
   assert.deepEqual(errors, [])
 })
 
-test('HTTP 环境下核心道具命中预制无字 WebP，零 Worker 制版且支持拆信撕票与零残留释放', browser, async t => {
+async function openPrintPage(t) {
   const service = await makeHarness(t)
   const { chromium } = await import('playwright')
   const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
@@ -1050,6 +1050,58 @@ test('HTTP 环境下核心道具命中预制无字 WebP，零 Worker 制版且�
   })
   await page.goto('http://prints.test/')
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  return { page, errors, printHits }
+}
+
+test('按需加载时首次点航图即展开，信笺反复开合有纸面，手记各自显示选图', browser, async t => {
+  const { page, errors, printHits } = await openPrintPage(t)
+  page.setDefaultTimeout(8000)
+  await page.evaluate(() => {
+    const mount = (template, fields, image) => {
+      const d = document.createElement('div')
+      document.querySelector('main').append(d)
+      paper.mountCard(d, { block: { item: { template }, fields, image, raw: fields.join('｜') } })
+    }
+    mount('map', ['航图', '渡口:一；灯塔:二'])
+    mount('letter', ['来信', '正文。', '署名'])
+    for (const color of ['red', 'blue']) {
+      const c = document.createElement('canvas')
+      const g = c.getContext('2d')
+      g.fillStyle = color
+      g.fillRect(0, 0, c.width, c.height)
+      mount('diary', ['日记', '正文。', ''], { src: c.toDataURL() })
+    }
+  })
+  await page.locator('.pt-map .touch').click()
+  await page.getByText('展开中折', { exact: true }).waitFor()
+  assert.ok(printHits.some(name => name.startsWith('map-chart-')))
+  const letter = page.locator('.pt-letter')
+  const opaque = canvas => canvas.getContext('2d').getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data[3]
+  for (const state of ['ready', 'rest']) {
+    await letter.locator('button').click()
+    await letter.locator('.piece.' + state).waitFor()
+    assert.equal(await letter.locator('canvas').evaluate(opaque), 255)
+  }
+  // 缺少动画部件时本地补画，不能只剩正文。
+  await page.route('**/*print=letter-back-*', route => route.fulfill({ status: 404 }))
+  await letter.locator('button').click()
+  await letter.locator('.piece.ready').waitFor()
+  assert.equal(await letter.locator('canvas').evaluate(opaque), 255)
+  for (const [i, channel] of [[0, 0], [1, 2]]) {
+    const diary = page.locator('.pt-diary').nth(i)
+    await diary.scrollIntoViewIfNeeded()
+    await page.waitForFunction(([i, channel]) => {
+      const c = document.querySelectorAll('.pt-diary > div')[i]?.shadowRoot?.querySelector('canvas')
+      if (!c) return false
+      const rgb = c.getContext('2d').getImageData(c.width / 2, c.height / 3, 1, 1).data
+      return rgb[channel] - rgb[2 - channel] > 120
+    }, [i, channel])
+  }
+  assert.deepEqual(errors, [])
+})
+
+test('HTTP 环境下核心道具命中预制无字 WebP，零 Worker 制版且支持拆信撕票与零残留释放', browser, async t => {
+  const { page, errors, printHits } = await openPrintPage(t)
   const out = await page.evaluate(async () => {
     let workers = 0
     const live = new Set()

@@ -735,7 +735,9 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     const sc = base.width / W
     return plate(W, H, sc, () => {
       g.drawImage(base, 0, 0, W, H)
-      clip(56, 56, W - 112, H - 112, paintChartDynamic)
+      const rect = new Path2D()
+      rect.rect(54, 54, W - 108, H - 108)
+      clip(rect, paintChartDynamic)
     })
   }
   // The coastline is subdivided once, then used for ink, the land mask, bathymetry and clipping.
@@ -2217,7 +2219,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       if (d.step < 3) {
         let amt = d.step === 0 ? hypot(dx, dy) : max(abs(dx), abs(dy) * 0.55)
         d.amount = clamp(amt / clamp(this.w * 0.29, 85, 214))
-        if (!this.motion.matches) {
+        if (chart && !this.motion.matches) {
           this.p = d.step + d.amount * 0.999
           this.queue()
         }

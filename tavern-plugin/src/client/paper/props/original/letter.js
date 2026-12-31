@@ -871,7 +871,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     dropTemp(tex); dropTemp(seal); dropTemp(liningPlate)
     return { back, front, lid, liner, face, verso, closed }
   }
-  let art, customTexture = null
+  let art, initialArt, customTexture = null
   const restTag = block.image?.src || ''
   // Hinge integrator. Walk material distance, not screen distance: every step
   // advances by ds along a unit tangent in the (vertical, depth) section.
@@ -1015,8 +1015,8 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       }
     }
     connectedCallback() {
-      if (!art) art = engrave(this.goal ? 'open' : 'closed')
-      else art = { ...art }
+      initialArt = prepared || engrave(this.goal ? 'open' : 'closed')
+      art = { ...initialArt }
       if (!this.ctx) {
         this.ctx = this.canvas.getContext('2d')
       }
@@ -1101,18 +1101,11 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     trimAfterSettle() {
       this.dropAnimBuffers()
       if (!releasePart) return
-      // 动画结束后释放全套 6 张部件，避免引用到已关闭的 ImageBitmap；
-      // 仅保留初始挂载 part 持有的单张底图，后续若因缩放重绘再按需拉取。
-      delete art.back
-      delete art.front
-      delete art.lid
-      delete art.liner
-      delete art.verso
-      if (part !== 'closed') delete art.closed
-      if (part !== 'open') delete art.face
+      // full 也包含 closed 和 face，释放前换回挂载时持有的位图。
+      art = { ...initialArt }
       releasePart('full')
-      if (part !== 'closed') releasePart('closed')
-      if (part !== 'open') releasePart('open')
+      releasePart('closed')
+      releasePart('open')
     }
     toggle(v) {
       this.goal = +v
@@ -1372,6 +1365,5 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     }
   }
   if (!host) return engrave(part)
-  art = prepared
   return new MistLetter()
 }

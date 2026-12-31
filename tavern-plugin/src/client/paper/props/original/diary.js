@@ -274,6 +274,17 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     g.fillStyle = grad(g, 0, 252, 0, 286, '#805024', '#c89348', '#f6dea0', '#b28241', '#e9c474', '#96632a')
     g.fillText(title, 176, 282, 244)
   }
+  function drawCoverFinish(g) {
+    if (customTexture) {
+      // 留出书脊与包边，让底图保留原色，标题压在图案上方。
+      g.save()
+      g.clip(rounded(31, 12, C - 43, D - 24, 7))
+      g.globalAlpha = 0.82
+      drawCoverImage(g, customTexture, 31, 12, C - 43, D - 24, block.image?.focus)
+      g.restore()
+    }
+    drawCoverTitle(g)
+  }
   function cover() {
     if (host && baseCover) {
       return keep('cover', () =>
@@ -282,14 +293,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
           g.save()
           g.clip(outline)
           stamp(g, baseCover, 0, 0, C, D)
-          if (customTexture) {
-            g.save()
-            g.globalCompositeOperation = 'multiply'
-            g.globalAlpha = 0.28
-            drawCoverImage(g, customTexture, 0, 0, C, D, block.image?.focus)
-            g.restore()
-          }
-          drawCoverTitle(g)
+          drawCoverFinish(g)
           g.restore()
         }),
       )
@@ -433,14 +437,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         }
         incise(beacon)
         if (host) {
-          if (customTexture) {
-            g.save()
-            g.globalCompositeOperation = 'multiply'
-            g.globalAlpha = 0.28
-            drawCoverImage(g, customTexture, 0, 0, C, D, block.image?.focus)
-            g.restore()
-          }
-          drawCoverTitle(g)
+          drawCoverFinish(g)
         }
         incise((c) => {
           line(g, 110, 314, 164, 314, c, 0.68)
@@ -1065,7 +1062,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       this.live = $('[aria-live]')
       this.cv = $('canvas')
       this.g = this.cv.getContext('2d')
-      this.rest = createRestLayer(prepared, 'cover', this.g)
+      this.rest = createRestLayer(block.image?.src ? null : prepared, skin?.header || '', this.g)
       this.index = progress.get() === 'open' ? 1 : limit(parseInt(progress.get()) || 0, 0, spreads)
       this.out = hasNote && this.index === 2 && progress.get() === '2-note'
       this.fold = null

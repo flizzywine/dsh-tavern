@@ -138,29 +138,38 @@ function mountWhenVisible(root, options) {
   const extraParts = new Map()
 
   function releaseExtraPart(part) {
-    const stop = extraParts.get(part)
-    if (!stop) return
+    const request = extraParts.get(part)
+    if (!request) return
     extraParts.delete(part)
-    stop()
+    request.stop()
   }
 
   function releaseAllExtraParts() {
-    for (const stop of extraParts.values()) stop()
+    for (const request of extraParts.values()) request.stop()
     extraParts.clear()
   }
 
   function requestPart(part, onReady, onFailed) {
     if (disposed) return
-    if (extraParts.has(part)) return
-    const partOpts = { ...options, part, scale: activeScale }
-    const stop = acquireEngraving(partOpts, plates => {
-      if (disposed || !extraParts.has(part)) return
-      onReady?.(plates)
-    }, error => {
-      extraParts.delete(part)
-      onFailed?.(error)
-    }, () => true)
-    extraParts.set(part, stop)
+    // 按下预取和松手展开可能等同一张图，交付时执行最后一次操作。
+    const pending = extraParts.get(part)
+    if (pending) {
+      pending.onReady = onReady
+      pending.onFailed = onFailed
+      return
+    }
+    const request = { onReady, onFailed }
+    const fail = error => {
+      if (extraParts.get(part) !== request) return
+      releaseExtraPart(part)
+      request.onFailed?.(error)
+    }
+    request.stop = acquireEngraving({ ...options, part, scale: activeScale }, plates => {
+      if (disposed || extraParts.get(part) !== request) return
+      if (!plates) return fail()
+      request.onReady(plates)
+    }, fail, () => true)
+    extraParts.set(part, request)
   }
 
   function connect(prepared, photo, shared = false) {
