@@ -5301,6 +5301,9 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-widget-reading .ap-glyph { width: 14px; height: 14px; color: var(--ap-state-card); }
 .ap-widget-settings-head > .ap-hint-line { margin-left: auto; }
 .ap-widget-fields { display: grid; min-width: 0; }
+.ap-widget-setting .ap-segmented { max-width: 100%; flex-wrap: wrap; }
+.ap-widget-setting > .fork-inline-field[data-kind=custom] { align-items: start; }
+.ap-widget-setting > .fork-inline-field[data-kind=custom] > .fork-inline-label { min-height: 38px; }
 /* each setting is one inline row (InlineField / InlineRow) with its status lines
    under it; labels may wrap in their column. */
 .ap-widget-setting { display: grid; gap: 2px; padding: 0; min-width: 0; }
@@ -5312,8 +5315,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-widget-origin { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11.5px; line-height: 1; white-space: nowrap; background: var(--ap-state-off); color: color-mix(in srgb, var(--fork-ink) 80%, transparent); }
 .ap-widget-origin[data-origin=card] { background: color-mix(in srgb, var(--ap-state-card) 14%, transparent); color: color-mix(in srgb, var(--ap-state-card) 80%, var(--fork-ink)); }
 .ap-widget-origin[data-origin=shared], .ap-widget-origin[data-origin=binding] { background: color-mix(in srgb, var(--ap-state-global) 14%, transparent); color: color-mix(in srgb, var(--ap-state-global) 80%, var(--fork-ink)); }
-.ap-ui button.ap-widget-reset { width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 50%; color: var(--fork-ink-2); }
-.ap-ui button.ap-widget-reset:hover:not(:disabled) { color: var(--fork-accent); background: var(--fork-hover); }
 .ap-widget-mode { display: flex; align-items: center; gap: 6px; }
 /* pack-level only — a changed field says 「已修改」 in quiet ink next to its title; a
    field on the widget default shows nothing. */
@@ -5323,22 +5324,13 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-detail-pane > .ap-widget-settings { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ap-border); }
 .ap-detail-pane > .ap-widget-settings > .ap-widget-settings-head { margin: 0; }
 .ap-entry-menu { flex: none; }
-/* Switch (a button with role=switch). */
-.ap-ui button.ap-widget-switch { position: relative; gap: 8px; min-height: 30px; padding: 0; border: 0; border-radius: 15px; background: none; font-size: var(--fork-fs-meta); color: var(--fork-ink-2); }
-.ap-ui button.ap-widget-switch:hover:not(:disabled) { background: none; color: var(--fork-ink); }
-.ap-widget-knob { position: relative; flex: none; width: 36px; height: 20px; border-radius: 10px; background: var(--ap-border-strong); transition: background-color .15s; }
-.ap-widget-knob::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px #0003; transition: transform .15s; }
-.ap-widget-switch[aria-checked=true] .ap-widget-knob { background: var(--fork-accent); }
-.ap-widget-switch[aria-checked=true] .ap-widget-knob::after { transform: translateX(16px); }
-.ap-widget-switch-text { order: -1; min-width: 2em; text-align: right; }
+.ap-inline-switch.ap-widget-switch { gap: 8px; min-height: 30px; font-size: var(--fork-fs-meta); color: var(--fork-ink-2); }
+.ap-widget-switch:hover { color: var(--fork-ink); }
+.ap-widget-switch-text { min-width: 2em; text-align: right; }
 /* Slider + number. */
-.ap-widget-range { display: flex; flex: 1 1 auto; align-items: center; gap: 14px; min-width: 0; max-width: 420px; }
-.ap-widget-slider { --ratio: 0; position: relative; flex: 1 1 160px; min-width: 120px; height: 44px; touch-action: none; cursor: pointer; border-radius: 6px; }
-.ap-widget-slider::before { content: ""; position: absolute; left: 0; right: 0; top: 20px; height: 4px; border-radius: 2px; background: var(--ap-border-strong); }
-.ap-widget-slider-fill { position: absolute; left: 0; top: 20px; height: 4px; width: calc(var(--ratio) * 100%); border-radius: 2px; background: var(--fork-accent); pointer-events: none; }
-.ap-widget-slider-thumb { position: absolute; top: 13px; left: calc(var(--ratio) * (100% - 18px)); width: 18px; height: 18px; border-radius: 50%; background: var(--ap-field); box-shadow: 0 0 0 1.5px var(--fork-accent), 0 1px 3px #0003; pointer-events: none; }
-.ap-widget-slider:focus-visible { outline: none; }
-.ap-widget-slider:focus-visible .ap-widget-slider-thumb { box-shadow: 0 0 0 1.5px var(--fork-accent), 0 0 0 5px color-mix(in srgb, var(--fork-accent) 22%, transparent); }
+.ap-widget-range { display: flex; flex: 1 1 320px; align-items: center; gap: 14px; min-width: 0; max-width: 420px; }
+.ap-widget-range .ap-slider { min-height: 44px; }
+.ap-widget-range .ap-slider-track::before { inset-block: -20px; }
 /* the slider's exact value is an inline number (InlineField, hidden label). */
 .ap-widget-range > .fork-inline-field.ap-widget-number { flex: none; min-height: 0; }
 /* Colour: the live swatch, 跟随舞台 / 自定义颜色, quick swatches, exact hex. */
@@ -5374,7 +5366,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-widget-head-end { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; min-width: 0; }
 .ap-widget-head-end > .ap-widget-reading { margin-left: 0; }
 .ap-widget-settings-head > .ap-widget-head-end > .ap-hint-line { margin: 0; }
-.ap-ui .ap-widget-card button.ap-widget-switch { min-height: 44px; }
+.ap-ui .ap-widget-card label.ap-widget-switch { min-height: 44px; }
 /* Stage theme (background author panel). */
 .ap-stage-theme > summary { display: flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; font-weight: 600; font-size: var(--fork-fs-body); }
 /* Export dependency list. */
@@ -5385,14 +5377,13 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-dependency-from[data-missing] { color: var(--fork-warn); }
 .ap-dependency-from .ap-glyph { width: 13px; height: 13px; }
 @media (max-width: 420px) {
-  .ap-widget-setting .ap-segmented { flex-wrap: wrap; }
+  .ap-widget-setting > .fork-inline-field { --fork-inline-label-w: 5em; }
   .ap-widget-range { gap: 8px; }
   .ap-ui button.ap-widget-reset { min-width: 36px; min-height: 36px; }
 }
 @media (pointer: coarse) {
-  .ap-ui button.ap-widget-reset, .ap-ui button.ap-widget-switch { min-width: 44px; min-height: 44px; }
+  .ap-ui button.ap-widget-reset, .ap-ui label.ap-widget-switch { min-width: 44px; min-height: 44px; }
 }
-  :root[data-dsh-motion="reduced"] .ap-widget-knob, :root[data-dsh-motion="reduced"] .ap-widget-knob::after { transition: none; }
 
 /* cast binding choices are readable cards, not white captions over stage art. */
 /* 角色表 — story name → figure + 出场方式 as transparent faces on a floor tinted

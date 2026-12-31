@@ -749,6 +749,7 @@ function Segmented(props) {
 //   onChange(v) follows the drag and every key step (live preview / live setting); onCommit(v) once on release or per key
 //   step, only when the value changed. A release also fires a bubbling DOM `change` on the track, like a native range, so
 //   delegated listeners (the stage's UI sounds, ui-sfx.js) hear it.
+//   A cancelled drag keeps its last preview by default. Set commitOnCancel=false for a draft saved only on release.
 //   Keys: ← ↓ / → ↑ one step, PageDown / PageUp ten, Home / End the ends. Double click goes to `reset` when given.
 //   skin: the class prefix — `ap-slider` (panels, --fork-*), `fork-gal-slider` (stage, --gal-ui-*), `fork-bgm-slider` (BGM
 //   player, --bgm-*): `<skin>` wraps, `<skin>-track` / `-fill` / `-thumb` draw it; `output` (a node, or shown => node) is the reading; `valueText` likewise.
@@ -773,7 +774,10 @@ function Slider(props) {
             onPointerDown: event => { if (p.disabled || event.button > 0) return; if (event.currentTarget && event.currentTarget.setPointerCapture) event.currentTarget.setPointerCapture(event.pointerId); start.current = value; move(at(event)); },
             onPointerMove: event => { if (draft !== null) move(at(event)); },
             onPointerUp: event => { if (draft !== null) done(at(event), start.current ?? value); },
-            onPointerCancel: () => { if (draft !== null) done(draft, start.current ?? value); },
+            onPointerCancel: () => {
+                if (p.commitOnCancel === false) setDraft(null);
+                else if (draft !== null) done(draft, start.current ?? value);
+            },
             onDoubleClick: p.reset !== undefined ? () => done(p.reset, value) : undefined, onKeyDown: keys },
             h("span", { className: skin + "-fill", style: { width: pct + "%" } }), h("span", { className: skin + "-thumb", style: { left: pct + "%" } })),
         p.output !== undefined ? h("output", { className: p.outputClassName, "aria-hidden": p.outputHidden || undefined }, typeof p.output === "function" ? p.output(shown) : p.output) : null);

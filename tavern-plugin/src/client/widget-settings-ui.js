@@ -2,18 +2,11 @@
 // Galgame panel language: hairline rows, no boxes inside the dialog, no grey notes —
 // explanations live in 「?」 tips, states that need attention are ⚠ chips beside the field they belong to.
 function WidgetSettingRange({field,value,onCommit,label}) {
-  const [draft,setDraft]=React.useState(value),dragging=React.useRef(false);
-  React.useEffect(()=>{if(!dragging.current)setDraft(value);},[value]);
-  const clamp=n=>Math.max(field.min,Math.min(field.max,Number((field.min+Math.round((n-field.min)/field.step)*field.step).toFixed(3))));
-  const move=e=>{const r=e.currentTarget.getBoundingClientRect();const next=clamp(field.min+(e.clientX-r.left)/r.width*(field.max-field.min));setDraft(next);return next;};
-  const ratio=Math.max(0,Math.min(1,(draft-field.min)/(field.max-field.min)));
-  return h('div',{className:'ap-widget-range'},h('div',{className:'ap-widget-slider',role:'slider',tabIndex:0,'aria-label':label,'aria-valuemin':field.min,'aria-valuemax':field.max,'aria-valuenow':draft,'aria-valuetext':draft+(field.unit||''),style:{'--ratio':ratio},
-    onPointerDown:e=>{dragging.current=true;e.currentTarget.setPointerCapture(e.pointerId);move(e);},onPointerMove:e=>{if(dragging.current)move(e);},onPointerUp:e=>{if(dragging.current){const next=move(e);dragging.current=false;onCommit(next);}},onPointerCancel:()=>{dragging.current=false;setDraft(value);},
-    onKeyDown:e=>{const n=({ArrowLeft:draft-field.step,ArrowDown:draft-field.step,ArrowRight:draft+field.step,ArrowUp:draft+field.step,Home:field.min,End:field.max})[e.key];if(n!==undefined){e.preventDefault();const next=clamp(n);setDraft(next);onCommit(next);}}},
-    h('span',{className:'ap-widget-slider-fill'}),h('span',{className:'ap-widget-slider-thumb'})),
+  return h('div',{className:'ap-widget-range'},
+    h(Slider,{label,min:field.min,max:field.max,step:field.step,value,valueText:n=>n+(field.unit||''),onCommit,commitOnCancel:false}),
     // the exact value is an inline number beside the slider (no box).
     h(InlineField,{kind:'number',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("widgetSettingsUi.849df2b0", { p0: label }) : (label+' 数值')),hideLabel:true,className:'ap-widget-number',unit:field.unit||undefined,min:field.min,max:field.max,step:field.step,value,
-      validate:n=>stageWidgetSettingValue(field,n)?'':(globalThis.__dshTavernT?.("widgetSettingsUi.34bcd2ba") ?? "数值不符合范围或步长"),onCommit:onCommit}));
+      validate:n=>stageWidgetSettingValue(field,n)?'':(globalThis.__dshTavernT?.("widgetSettingsUi.34bcd2ba") ?? "数值不符合范围或步长"),onCommit}));
 }
 const widgetSettingStatus={ready:(globalThis.__dshTavernT?.("widgetSettingsUi.b166c863") ?? "已解析"),truncated:(globalThis.__dshTavernT?.("widgetSettingsUi.bf37b3c0") ?? "文字过长，已截断"),missing:(globalThis.__dshTavernT?.("widgetSettingsUi.8540a6da") ?? "变量路径没有值"),unavailable:(globalThis.__dshTavernT?.("widgetSettingsUi.8338708e") ?? "此阅读点没有可用快照"),'type-mismatch':(globalThis.__dshTavernT?.("widgetSettingsUi.d1b18d0f") ?? "变量类型不符，使用固定默认值"),'invalid-setting':(globalThis.__dshTavernT?.("widgetSettingsUi.5f79f3c8") ?? "保存值已不适用"),'invalid-binding':(globalThis.__dshTavernT?.("widgetSettingsUi.55ae7894") ?? "绑定已不适用"),'asset-unavailable':(globalThis.__dshTavernT?.("widgetSettingsUi.e9285007") ?? "图片未授权、已停用或缺失"),'image-format':(globalThis.__dshTavernT?.("widgetSettingsUi.7f07cc6e") ?? "图片格式不支持"),'image-bytes':(globalThis.__dshTavernT?.("widgetSettingsUi.1f4e1805") ?? "图片超过 8 MiB 限额"),'image-pixels':(globalThis.__dshTavernT?.("widgetSettingsUi.f8dee9b5") ?? "图片尺寸或像素超过限额"),'image-projection':(globalThis.__dshTavernT?.("widgetSettingsUi.5434928e") ?? "图片压缩后仍超过限额"),'image-decode':(globalThis.__dshTavernT?.("widgetSettingsUi.c30b2ee7") ?? "图片解码失败"),loading:(globalThis.__dshTavernT?.("widgetSettingsUi.62e51561") ?? "正在读取"),suspended:(globalThis.__dshTavernT?.("widgetSettingsUi.4856653c") ?? "模组暂停，未读取"),revoked:(globalThis.__dshTavernT?.("widgetSettingsUi.92caa669") ?? "模组授权已失效"),'position-changed':(globalThis.__dshTavernT?.("widgetSettingsUi.4a2cc028") ?? "阅读位置已变化")};
 const widgetSnapshotLabels={exact:(globalThis.__dshTavernT?.("widgetSettingsUi.837f265f") ?? "本轮已保存"),inherited:(globalThis.__dshTavernT?.("widgetSettingsUi.4935378b") ?? "前轮已保存"),'saved-unverified':(globalThis.__dshTavernT?.("widgetSettingsUi.47f7e12f") ?? "已保存但未验证"),'live-only':(globalThis.__dshTavernT?.("widgetSettingsUi.9fcd21b9") ?? "仅当前会话"),unavailable:(globalThis.__dshTavernT?.("widgetSettingsUi.b6c11ae2") ?? "无可用快照")};
@@ -33,12 +26,14 @@ function WidgetSettingFeedback({feedback}) {
 function WidgetSettingField({document:declaration,field,value,changed,binding,packs,boundPackIds=[],feedback,stageColor,onChange,onReset}) {
   const label=stageWidgetSettingLabel(declaration,field.label),help=field.help&&stageWidgetSettingLabel(declaration,field.help);
   const validate=next=>stageWidgetSettingValue(field,next)?'':(globalThis.__dshTavernT?.("widgetSettingsUi.c9d24266") ?? "值不符合模组声明");
-  const choices=(rows,current,change,groupLabel=label)=>h('div',{className:'ap-segmented',role:'group','aria-label':groupLabel,onKeyDown:e=>{if(!['ArrowLeft','ArrowRight'].includes(e.key))return;const nodes=[...e.currentTarget.querySelectorAll('button')],at=nodes.indexOf(document.activeElement);e.preventDefault();nodes[(at+(e.key==='ArrowRight'?1:nodes.length-1))%nodes.length]?.focus();}},rows.map(([key,text])=>h(Button,{key,'aria-pressed':current===key,onClick:()=>change(key)},text)));
-  const marker=changed&&h('span',{className:'ap-widget-modified'},(globalThis.__dshTavernT?.("common.c920e429") ?? "已修改"));
-  const reset=changed&&h(Button,{className:'ap-icon-button ap-widget-reset','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("widgetSettingsUi.6aa8bb05", { p0: label }) : ('恢复默认 '+label)),title:(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:onReset},h(Glyph,{name:'reset'}));
+  const trail=changed&&h('span',{className:'ap-widget-modified'},(globalThis.__dshTavernT?.("common.c920e429") ?? "已修改"),
+    h(ResetButton,{className:'ap-widget-reset',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("widgetSettingsUi.6aa8bb05", { p0: label }) : ('恢复默认 '+label)),onClick:onReset}));
   let control=null;
-  if(field.type==='toggle')control=h(Button,{className:'ap-widget-switch',role:'switch','aria-label':label,'aria-checked':value,onClick:()=>onChange(!value)},h('span',{className:'ap-widget-knob','aria-hidden':true}),h('span',{className:'ap-widget-switch-text'},value?(globalThis.__dshTavernT?.("common.256783b7") ?? "开启"):(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")));
-  else if(field.type==='choice')control=choices(field.choices.map(item=>[item.value,stageWidgetSettingLabel(declaration,item.label)]),value,onChange);
+  if(field.type==='toggle')control=h('label',{className:'ap-inline-switch ap-widget-switch'},
+    h(Switch,{bare:true,compact:true,label,checked:value,onChange}),
+    h('span',{className:'ap-widget-switch-text'},value?(globalThis.__dshTavernT?.("common.256783b7") ?? "开启"):(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")));
+  else if(field.type==='choice'&&field.choices.length<=4)control=h(Segmented,{label,value,onChange,
+    options:field.choices.map(item=>[item.value,stageWidgetSettingLabel(declaration,item.label)])});
   else if(field.type==='range')control=h(WidgetSettingRange,{field,value,onCommit:onChange,label});
   else if(field.type==='pack-asset'){
     // One control showing the current choice; it opens the shared background picker (the opening editor's: search,
@@ -60,7 +55,7 @@ function WidgetSettingField({document:declaration,field,value,changed,binding,pa
   // is a InlineField (value read as text, edited in place; the colour's palette and hex in its popup, 自动 = 跟随舞台),
   // a switch, a short choice, a slider or the picture picker sits in the same row (InlineRow). 已修改 and the reset follow
   // the value.
-  const trail=changed?h(React.Fragment,null,marker,reset):null,helpTip=help?h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))}):null;
+  const helpTip=help?h(Help,{text:help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))}):null;
   const hexDefault=typeof field.default==='string'&&/^#[0-9a-f]{6}$/i.test(field.default)?field.default:undefined;
   const row=field.type==='colour'?h(InlineField,{kind:'color',label,help:helpTip,trail,auto:stageColor||hexDefault,value:value==='stage'?'':value||'',
       onCommit:next=>next?onChange(next.toLowerCase()):field.stageToken?onChange('stage'):onReset()}):
@@ -109,7 +104,7 @@ function BackgroundStageTheme({asset,onCommit}) {
     // number in px, the fonts as menus whose first item is 跟随舞台.
     h('div',{className:'ap-widget-fields ap-stage-theme-fields'},Object.entries(labels).map(([key,label])=>{const set=values[key]!==undefined;
       // A colour returns to the stage with its popup's 自动; the radius and the fonts have a reset beside the value.
-      const reset=set&&['radius','fontFamily','headingFont'].includes(key)&&h(Button,{className:'ap-icon-button ap-widget-reset','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("widgetSettingsUi.750a3163", { p0: label }) : ('恢复跟随 '+label)),title:(globalThis.__dshTavernT?.("widgetSettingsUi.ca08a3d8") ?? "恢复跟随"),onClick:()=>commit(key,undefined)},h(Glyph,{name:'reset'}));
+      const reset=set&&['radius','fontFamily','headingFont'].includes(key)&&h(ResetButton,{className:'ap-widget-reset',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("widgetSettingsUi.750a3163", { p0: label }) : ('恢复跟随 '+label)),onClick:()=>commit(key,undefined)});
       const field=key==='fontFamily'||key==='headingFont'?h(InlineField,{kind:'menu',label,controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("widgetSettingsUi.df34a671", { p0: label }) : ('舞台'+label)),trail:reset,value:values[key]||'',
           options:[{value:'',label:(globalThis.__dshTavernT?.("widgetSettingsUi.a01158f1") ?? "跟随舞台")},...(values[key]&&!fonts.some(font=>font.id===values[key])?[{value:values[key],label:(globalThis.__dshTavernT?.("widgetSettingsUi.d6c9147b") ?? "字体不可用")}]:[]),...fonts.map(font=>({value:font.id,label:font.family}))],onCommit:v=>commit(key,v||undefined)}):
         key==='radius'?h(InlineField,{kind:'number',label,controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("widgetSettingsUi.df34a671", { p0: label }) : ('舞台'+label)),trail:reset,unit:'px',integer:false,min:0,max:40,optional:true,placeholder:(globalThis.__dshTavernT?.("widgetSettingsUi.a01158f1") ?? "跟随舞台"),value:values[key]??null,onCommit:v=>commit(key,v===null?undefined:v)}):
