@@ -769,96 +769,6 @@
 				active ? React.createElement("div", { ref: layer, className: "mes_text dsh-tavern-script-layer", "data-dsh-script-layer": "", "data-session": props.layer.sessionId, "data-mesid": String(props.layer.messageId) }) : null);
 		}
 
-		function TavernAssistantReasoningBox(props) {
-			const h = React.createElement;
-			const live = Boolean(props && props.live);
-			const rawText = String(props && props.text || "");
-			const text = typeof formatTavernReasoningText === "function"
-				? formatTavernReasoningText(rawText, { view: props && props.reasoningView, depth: props && props.depth })
-				: rawText;
-			const canHook = typeof React.useRef === "function";
-			const detailsRef = canHook ? React.useRef(null) : null;
-			const preRef = canHook ? React.useRef(null) : null;
-			const scrollStateRef = canHook ? React.useRef({
-				pinned: true,
-				prevActive: live,
-				lastTop: 0,
-				programmaticTop: null,
-				rafId: 0
-			}) : null;
-			const useEffectHook = canHook ? (typeof React.useLayoutEffect === "function" ? React.useLayoutEffect : React.useEffect) : null;
-			const syncToBottom = canHook ? React.useCallback(function () {
-				const pre = preRef.current;
-				const details = detailsRef.current;
-				if (!pre || !live || !scrollStateRef.current.pinned) return;
-				if (details && details.open === false) return;
-				const floor = Math.max(0, pre.scrollHeight - pre.clientHeight);
-				if (floor <= 0) {
-					scrollStateRef.current.lastTop = pre.scrollTop;
-					return;
-				}
-				if (floor - pre.scrollTop > 1) {
-					pre.scrollTop = pre.scrollHeight;
-					scrollStateRef.current.programmaticTop = pre.scrollTop;
-					scrollStateRef.current.lastTop = pre.scrollTop;
-				}
-			}, [live]) : null;
-			if (canHook) {
-				useEffectHook(function () {
-					const state = scrollStateRef.current;
-					if (live && !state.prevActive) state.pinned = true;
-					state.prevActive = live;
-					if (!text) return;
-					if (typeof requestAnimationFrame !== "function") {
-						syncToBottom();
-						return;
-					}
-					if (state.rafId) return;
-					state.rafId = requestAnimationFrame(function () {
-						state.rafId = 0;
-						syncToBottom();
-					});
-				}, [live, text, syncToBottom]);
-				React.useEffect(function () {
-					return function () {
-						const state = scrollStateRef.current;
-						if (state && state.rafId && typeof cancelAnimationFrame === "function") {
-							cancelAnimationFrame(state.rafId);
-							state.rafId = 0;
-						}
-					};
-				}, []);
-			}
-			const onScroll = canHook ? React.useCallback(function (event) {
-				const el = event && event.currentTarget;
-				if (!el) return;
-				const state = scrollStateRef.current;
-				const top = el.scrollTop;
-				const floor = Math.max(0, el.scrollHeight - el.clientHeight);
-				if (floor - top <= 16) {
-					state.pinned = true;
-				} else if (state.programmaticTop !== null && Math.abs(top - state.programmaticTop) <= 1) {
-					// Ignore async scroll event emitted by syncToBottom when newer chunks grew scrollHeight.
-				} else if (top < state.lastTop - 1 || state.programmaticTop === null) {
-					state.pinned = false;
-				}
-				state.programmaticTop = null;
-				state.lastTop = top;
-			}, []) : undefined;
-			const onToggle = canHook ? React.useCallback(function (event) {
-				if (event && event.currentTarget && event.currentTarget.open && live && scrollStateRef.current.pinned) {
-					syncToBottom();
-				}
-			}, [live, syncToBottom]) : undefined;
-			if (!text) return null;
-			return h("details", {
-				ref: detailsRef || undefined,
-				className: "dsh-tavern-assistant-reasoning",
-				open: live,
-				onToggle: onToggle
-			}, h("summary", null, live ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")), h("pre", { ref: preRef || undefined, onScroll: onScroll }, text));
-		}
-
 		// Third-party plugins: use the public tavernUi API (docs/plugin-api.md), never patch this file; its structure changes freely.
 		function renderTavernAssistantBlocks(input) {
 			const h = React.createElement;
@@ -904,7 +814,7 @@
 					continue;
 				}
 				if (block.kind === "reasoning") {
-					rendered.push(h(TavernAssistantReasoningBox, { key: index, live: Boolean(input.streaming && index === blocks.length - 1), text: String(block.text || ""), reasoningView: input.reasoningView, depth: input.depth }));
+					rendered.push(h(TavernReasoningBox, { key: index, live: Boolean(input.streaming && index === blocks.length - 1), text: String(block.text || ""), reasoningView: input.reasoningView, depth: input.depth }));
 					continue;
 				}
 				if (block.kind === "image") {

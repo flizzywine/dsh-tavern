@@ -1039,7 +1039,8 @@ function createTavernStoryTranscriptFeature(deps) {
 					})
 				}
 				return row.reasoningText
-					? h(StoryTurnReasoningBox, {
+					? h(TavernReasoningBox, {
+						wholeTurn: true,
 						key: 'reasoning-static',
 						text: row.reasoningText,
 						live: row.streaming === true && row.reasoningLive === true,
@@ -1084,75 +1085,6 @@ function createTavernStoryTranscriptFeature(deps) {
 				view: props.helperView, latest: props.latest, latestTurn: props.latestTurn, host: props.host, turnFooter: props.turnFooter }))
 	})
 
-	function StoryTurnReasoningBox({ text, live, reasoningView, depth }) {
-		const active = live === true
-		const displayText = typeof formatTavernReasoningText === 'function'
-			? formatTavernReasoningText(text, { view: reasoningView, depth })
-			: String(text || '')
-		const detailsRef = React.useRef(null)
-		const preRef = React.useRef(null)
-		const scrollStateRef = React.useRef({
-			pinned: true,
-			prevActive: active,
-			lastTop: 0,
-			programmaticTop: null
-		})
-		const syncToBottom = React.useCallback(function () {
-			const pre = preRef.current
-			const details = detailsRef.current
-			if (!pre || !active || !scrollStateRef.current.pinned) return
-			if (details && details.open === false) return
-			const floor = Math.max(0, pre.scrollHeight - pre.clientHeight)
-			if (floor <= 0) {
-				scrollStateRef.current.lastTop = pre.scrollTop
-				return
-			}
-			if (floor - pre.scrollTop > 1) {
-				pre.scrollTop = floor
-				const actual = pre.scrollTop
-				scrollStateRef.current.programmaticTop = actual
-				scrollStateRef.current.lastTop = actual
-			}
-		}, [active])
-		React.useEffect(function () {
-			const state = scrollStateRef.current
-			if (active && !state.prevActive) state.pinned = true
-			state.prevActive = active
-			if (!displayText) return
-			syncToBottom()
-		}, [active, displayText, syncToBottom])
-		const onScroll = React.useCallback(function (event) {
-			const el = event && event.currentTarget
-			if (!el) return
-			const state = scrollStateRef.current
-			const top = el.scrollTop
-			const floor = Math.max(0, el.scrollHeight - el.clientHeight)
-			if (floor - top <= 16) {
-				state.pinned = true
-			} else if (state.programmaticTop !== null && Math.abs(top - state.programmaticTop) <= 1) {
-				// 忽略自身同步滚动触发的异步 scroll 事件，防止新分片继续撑高内容时误判为上翻
-			} else if (top < state.lastTop - 1 || state.programmaticTop === null) {
-				state.pinned = false
-			}
-			state.programmaticTop = null
-			state.lastTop = top
-		}, [])
-		const onToggle = React.useCallback(function (event) {
-			if (event && event.currentTarget && event.currentTarget.open && active && scrollStateRef.current.pinned) {
-				syncToBottom()
-			}
-		}, [active, syncToBottom])
-		if (!displayText) return null
-		return h('details', {
-			ref: detailsRef,
-			className: 'dsh-tavern-assistant-reasoning dsh-tavern-stream-reasoning',
-			open: active,
-			onToggle: onToggle
-		},
-			h('summary', null, active ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")),
-			h('pre', { ref: preRef, onScroll: onScroll }, displayText))
-	}
-
 	function StoryTurnReasoningLive({ useChat, nativeTurn, fallbackText, fallbackLive, streaming, reasoningView, depth }) {
 		const turn = useChat(function (snapshot) {
 			return snapshot && snapshot.timeline && snapshot.timeline.turns
@@ -1162,7 +1094,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		const resolved = tavernStoryTranscriptTurnReasoning(turn)
 		const text = resolved.text !== '' ? resolved.text : fallbackText
 		const live = (resolved.text !== '' ? resolved.live : fallbackLive) && streaming === true
-		return h(StoryTurnReasoningBox, { text: text, live: live, reasoningView, depth })
+		return h(TavernReasoningBox, { wholeTurn: true, text, live, reasoningView, depth })
 	}
 
 	function StoryToolCalls({ calls, visibility }) {

@@ -1,10 +1,54 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { chromium } from 'playwright'
+import { browserReactScript } from './fixtures/browser-react.mjs'
 import {
   CHAT_REASONING_STREAM_MARKER,
   patchReasoningChatSource
 } from '../tavern-plugin/lib/domain/chat-reasoning-fold.js'
 import { chatAnswerBootScript } from '../tavern-plugin/lib/domain/chat-answer-boot-patch.js'
+
+const reasoningBox = await readFile(new URL('../tavern-plugin/src/client/ui/reasoning-box.js', import.meta.url), 'utf8')
+const staticHooks = { useRef: current => ({ current }), useLayoutEffect() {} }
+
+test('真实滚动区中，思考框跟随新内容，上翻暂停，重新到底后恢复，结束后折叠', async t => {
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 640 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setContent('<main></main>')
+  await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8') })
+  await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + reasoningBox })
+  await page.evaluate(() => {
+    const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
+    window.renderBox = (count, live = true) => root.render(React.createElement(TavernReasoningBox, {
+      wholeTurn: true, live, text: '内容分片\n'.repeat(count)
+    }))
+    window.renderBox(60)
+  })
+  const atBottom = () => page.waitForFunction(() => {
+    const pre = document.querySelector('details[open] pre')
+    return pre && pre.scrollTop > 0 && Math.abs(pre.scrollHeight - pre.scrollTop - pre.clientHeight) <= 1
+  })
+  await atBottom()
+  const pre = page.locator('pre')
+  await pre.evaluate(el => { el.scrollTop = 40 })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => { window.renderBox(90); resolve() })))
+  await page.waitForFunction(() => document.querySelector('pre').textContent === '内容分片\n'.repeat(90))
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  assert.equal(await pre.evaluate(el => el.scrollTop), 40)
+  await pre.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => { window.renderBox(130); resolve() })))
+  await page.waitForFunction(() => document.querySelector('pre').textContent === '内容分片\n'.repeat(130))
+  await atBottom()
+  await page.evaluate(() => window.renderBox(130, false))
+  await page.locator('details:not([open])').waitFor()
+  await page.evaluate(() => window.renderBox(150))
+  await atBottom()
+  assert.deepEqual(errors, [])
+})
 
 // The shipped shape: ReasoningRow is memoized and reads its disclosure state from the
 // props the host injects. The fixture keeps that call path so the patch is exercised
@@ -154,6 +198,7 @@ test('原生对话流在出正文前借宿步骤槽流式展开思维链，出�
   const snippet = source.slice(start, end)
   let streamEnabled = true
   const FakeReact = {
+    ...staticHooks,
     createElement(type, props, ...children) {
       const nextProps = children.length ? Object.assign({}, props, { children }) : Object.assign({}, props)
       if (typeof type === 'function') return type(nextProps)
@@ -167,7 +212,7 @@ test('原生对话流在出正文前借宿步骤槽流式展开思维链，出�
     useTavernReasoningStreamEnabled: () => streamEnabled,
     tavernReasoningStreamEnabled: () => streamEnabled
   })
-  vm.runInContext(snippet, context)
+  vm.runInContext(reasoningBox + snippet, context)
   const { TavernAssistantReasoningSlot, TavernTurnReasoning, tavernTurnReasoningIsLive } = context
 
   const step1Running = {
@@ -249,7 +294,7 @@ test('原生视图流式思维链自动跟随底部并允许上翻暂停', async
     useTavernReasoningStreamEnabled: () => true,
     tavernReasoningStreamEnabled: () => true
   })
-  vm.runInContext(source.slice(start, end), context)
+  vm.runInContext(reasoningBox + source.slice(start, end), context)
   const { TavernTurnReasoning } = context
 
   const makeTurn = text => ({ status: 'open', steps: [{ data: { status: 'running', blocks: [{ kind: 'reasoning', text }] } }] })
@@ -304,9 +349,9 @@ test('placement 6 (reasoning) 只影响思维链展示且保留 VM 隔离兜底'
 
   const start = assistantSource.indexOf('function tavernAssistantStepNode(')
   const end = assistantSource.indexOf('// Third-party plugins:', start)
-  const React = { createElement: (type, props, ...children) => (typeof type === 'function' ? type(Object.assign({}, props, children.length ? { children } : {})) : { type, props: props || {}, children }) }
+  const React = { ...staticHooks, createElement: (type, props, ...children) => (typeof type === 'function' ? type(Object.assign({}, props, children.length ? { children } : {})) : { type, props: props || {}, children }) }
   const ctx = vm.createContext({ React, formatTavernReasoningText, useTavernReasoningStreamEnabled: () => true, tavernReasoningStreamEnabled: () => true })
-  vm.runInContext(assistantSource.slice(start, end), ctx)
+  vm.runInContext(reasoningBox + assistantSource.slice(start, end), ctx)
   const rendered = ctx.TavernTurnReasoning({
     turn: { status: 'closed', steps: [{ data: { status: 'settled', blocks: [{ kind: 'reasoning', text: '<secret>x</secret>Aria plan' }] } }] },
     reasoningView: view,

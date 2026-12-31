@@ -14,11 +14,12 @@ import { pruneSupersededTailPlayerInputs } from '../tavern-plugin/lib/domain/rol
 
 const dataSource = await readFile(new URL('../tavern-plugin/src/client/features/story-transcript-data.js', import.meta.url), 'utf8').then(withStyleReferenceProtocol)
 const refreshSource = await readFile(new URL('../tavern-plugin/src/client/modules/session-refresh-controller.js', import.meta.url), 'utf8')
+const reasoningBoxSource = await readFile(new URL('../tavern-plugin/src/client/ui/reasoning-box.js', import.meta.url), 'utf8')
 const listSource = await readFile(new URL('../tavern-plugin/src/client/features/story-transcript-list.js', import.meta.url), 'utf8')
 const messageFrameSource = await readFile(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
 const messageFrameProjectionSlice = messageFrameSource.slice(
 	messageFrameSource.indexOf('function htmlPartHasPresentation('),
-	messageFrameSource.indexOf('function TavernAssistantReasoningBox(')
+	messageFrameSource.indexOf('function renderTavernAssistantBlocks(')
 )
 const deletionSource = await readFile(new URL('../tavern-plugin/src/client/features/message-deletion.js', import.meta.url), 'utf8')
 const playControlsSource = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
@@ -60,7 +61,7 @@ function createPage(t, extra) {
 		vm.runInContext(deletionSource, context)
 		vm.runInContext('globalThis.__storyMessageDeletion = messageDeletionFeature', context)
 	}
-	vm.runInContext(listSource, context)
+	vm.runInContext(reasoningBoxSource + listSource, context)
 	return { dom, context, roots }
 }
 

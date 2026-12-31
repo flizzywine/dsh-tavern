@@ -1479,6 +1479,7 @@ function formatTavernReasoningText(text, options = {}) {
 
 // @include features/cast-stage.js
 
+// @include ui/reasoning-box.js
 // @include ui/message-frame.js
 
 // @include modules/optimistic-story-transitions.js

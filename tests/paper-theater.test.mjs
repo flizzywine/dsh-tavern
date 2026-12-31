@@ -1117,7 +1117,7 @@ test('TavernScriptLayerPart 接管后保留 Canvas 像素与点击交互，且�
     'const bubblePublicationType = () => ({ text }) => React.createElement("p", null, text);',
     'const galParagraphCount = () => 1;',
     slice('runtime/helper-host.js', 'function mountTavernScriptLayer(', 'function tavernScriptLayers('),
-    slice('ui/message-frame.js', 'function projectionPartsOf(', 'function TavernAssistantReasoningBox(')
+    slice('ui/message-frame.js', 'function projectionPartsOf(', 'function renderTavernAssistantBlocks(')
   ].join('\n') })
 
   const out = await page.evaluate(async catalog => {
