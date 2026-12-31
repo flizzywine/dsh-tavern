@@ -43,7 +43,7 @@ import { bindPlayerInbox, registerTurnLifecycleHooks } from './hooks/turn-lifecy
 import { createPaperTheater } from './paper-theater/service.js'
 import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
-import { isSurfaceEditTurn } from './domain/session-events.js'
+import { isSurfaceEditTurn, reserveStoryTurns, sessionScanState } from './domain/session-events.js'
 import { createNarrativeDamper, normalizeDamperGameOverride } from './domain/narrative-damper.js'
 import { createDamperSettings, DAMPER_GAME_DATA_OWNER } from './domain/damper-settings.js'
 import { createPlayerActions } from './domain/player-actions.js'
@@ -274,6 +274,7 @@ import { createGameFootprint } from './domain/game-footprint.js'
 import { createConversationDeletionWorkflow } from './domain/conversation-deletion.js'
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
+import { createForegroundTurnRepair, createTurnRepairScheduler } from './domain/foreground-turn-repair.js'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -2811,12 +2812,16 @@ export async function apply(ctx, config) {
     logger: console
   })
 
+  let foregroundTurnRepair = null
+  let scheduleTurnRepair = null
   let settleRuntimeReadiness
   const runtimeReadiness = new Promise(function (resolve) { settleRuntimeReadiness = resolve })
   async function initializeRuntimeState() {
     await fileResources.migrateLegacy(await readIndex(), readJson, writeIndex, readChat, writeChat)
     await presetLibrary.migrate()
     await resourceGraph.recover()
+    const index = await readIndex()
+    if (foregroundTurnRepair) await foregroundTurnRepair.recoverAll(index.chats || [])
     return await readIndex()
   }
   // ---------- 重新生成正文（生成即替换，无确认） ----------
@@ -3034,6 +3039,31 @@ export async function apply(ctx, config) {
     sessionSignals,
     notifyPluginTimeline,
     mvuForegroundPolicyFor
+  })
+  scheduleTurnRepair = createTurnRepairScheduler({
+    getAgent: id => agentRegistry.get(id),
+    repair: chatId => foregroundTurnRepair.repairChatById(chatId, { reason: 'guard-retry', deferIfBusy: false }),
+    logger: console
+  })
+  foregroundTurnRepair = createForegroundTurnRepair({
+    readChat, updateChat, readNativeEvents: id => readNativeEvents(id),
+    reserveSessionTurns: (sessionId, maxTurn, { reason } = {}) => withForegroundTaskAgent(sessionId, async agent => {
+      const session = agent?.session
+      if (!session) throw new Error('找不到要修复轮次的前台会话')
+      if ((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running') return false
+      const scan = sessionScanState(session)
+      if (scan.openTurn !== null || scan.lastTurnStartIndex > scan.lastTurnEndIndex || scan.compactionOpen) return false
+      reserveStoryTurns(session, maxTurn, agent)
+      await sessionStore.flush(session)
+      return true
+    }),
+    rotateSession: (sessionId, options) => foregroundSessionRotation.rotate(sessionId, options),
+    isSessionBusy: sessionId => {
+      const agent = agentRegistry.get(str(sessionId))
+      return Boolean((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running')
+    },
+    requestSessionRepair: (sessionId, chatId) => scheduleTurnRepair?.(sessionId, chatId),
+    logger: console
   })
 
   // 小组件变量、CG 图鉴、舞台计时器（stage-module.js）。
@@ -3630,6 +3660,7 @@ export async function apply(ctx, config) {
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
       historyLayout: resolveActiveHistoryLayout,
+      assertTurnAlignment: input => foregroundTurnRepair.assertTurnAlignment(input),
       resolveHistoryPolicy: ({ gameId, ...context }) => pluginApi.historyPolicies.forGame(gameId, context),
       systemAppend: sessionId => resolveSystemAppend(sessionId),
       stagedRequests: runtimePresetSnapshots,
