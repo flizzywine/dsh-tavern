@@ -325,6 +325,7 @@ export function createConversationPrewarmModule(options) {
             key: String(request.key || ""),
             sessionId: String(request.sessionId || ""),
             workspaceId: String(request.workspaceId || ""),
+            request,
             promise: Promise.resolve().then(() => options.resolveWorkspace(request))
         };
         active = record;
@@ -338,11 +339,20 @@ export function createConversationPrewarmModule(options) {
             active = null;
             throw ownerChangedError();
         }
-        active = null;
-        const workspaceId = await record.promise;
-        const after = liveOwner();
-        if (after && !sameOwner(record, after)) throw ownerChangedError();
-        return workspaceId;
+        // Keep the preview's owner on retry and repeat a failed lookup for that owner.
+        const pending = record.promise ||= Promise.resolve().then(() => options.resolveWorkspace(record.request));
+        try {
+            return await pending;
+        } catch (error) {
+            if (record.promise === pending) record.promise = null;
+            throw error;
+        } finally {
+            const after = liveOwner();
+            if (active !== record || (after && !sameOwner(record, after))) {
+                if (active === record) active = null;
+                throw ownerChangedError();
+            }
+        }
     }
     return Object.freeze({ begin, claim, cancel });
 }

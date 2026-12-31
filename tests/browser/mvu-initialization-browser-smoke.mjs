@@ -544,7 +544,7 @@ const server = createServer(async (req, res) => {
         owner.start();
         const openingPicker={openings:[]}, uiMode='play', setBusy=()=>{}, setError=()=>{}, setOpeningPicker=()=>{};
         const openingPerformance={begin:()=>({measure:(_name,run)=>run(),finish(){}})};
-        const playPrewarmRef={current:{claim:async()=>''}};
+        const workspaceId='', playPrewarmRef={current:{claim:async()=>''}}, playStartInProgress={current:false};
         const substituteTavernIdentityMacros=text=>text;
         const conversationLifecycle={start:async()=>{current=id;sessionListeners.forEach(fn=>fn());return {sessionId:id}}};
         const props={executeSlash(){if(tavernSessionTransition.getSnapshot())throw Error('Initial send still holds the session transition');flow=rpc('run-opening-flow');return flow}};

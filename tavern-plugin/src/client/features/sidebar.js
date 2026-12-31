@@ -996,6 +996,7 @@
 			const playCurrentSessionRef = React.useRef(current);
 			const playWorkspaceResolverRef = React.useRef(null);
 			const playPrewarmRef = React.useRef(null);
+			const playStartInProgress = React.useRef(false);
             const startAttemptsRef = React.useRef(null);
             if (!startAttemptsRef.current) startAttemptsRef.current = createConversationAttemptStore(window.localStorage);
 			const sessionListRecoveryRef = React.useRef(null);
@@ -1482,6 +1483,7 @@
 					else (pending.selectedResources || []).forEach(function (resource) { props.appendMention(pending.sessionId, resource.kind, resource.path, resource.title); });
 				} else if (typeof props.openConversationSettingsTab === "function") props.openConversationSettingsTab(pending.sessionId);
 				if (pending.targetMode !== "card") {
+                    playPrewarmRef.current.cancel();
                     const id = openingPicker && openingPicker.preparationId;
                     setOpeningPicker(null);
                     if (id) void call("releaseOpeningPreparation", { id: id }).catch(function () {});
@@ -1495,7 +1497,7 @@
                 trace: stage => openingPerformance.begin(stage),
 				archiveCurrent: archiveCurrentBlankSession,
 				resolveWorkspace: async function (request) {
-					if (request.kind !== "card") return playWorkspaceResolverRef.current();
+					if (request.kind !== "card") return playWorkspaceResolverRef.current(request, { workspaceId: request.workspaceId });
 					const resourceRoot = await call("getResourceWorkspace");
 					const resourceWorkspace = await props.workspaces.create({ path: resourceRoot.path });
 					return resourceWorkspace.workspaceId;
@@ -1705,6 +1707,11 @@
 			// from: a start that is not the 游戏准备 page's ({preparationId, replaces, onCreated(created)}: a card's opening page on the
 			// stage); its failure is thrown to the caller and the page stays where it is.
 			async function newConversation(card, requestedMode, openingId, userName, initialMessage, from) {
+				if (playStartInProgress.current) {
+					if (from && from.preparationId) throw new Error((globalThis.__dshTavernT?.("sidebar.80673462") ?? "正在处理别的操作，请稍候再开始"));
+					return;
+				}
+				playStartInProgress.current = true;
 				const targetMode = requestedMode || (uiMode === "play" ? playModeOfCard(card) : "card");
 				const startedAt = Date.now();
                 const timing = openingPerformance.begin("startClick");
@@ -1719,7 +1726,7 @@
 					let preparedWorkspaceId = "";
 					try {
 						preparedWorkspaceId = await timing.measure("claimPrewarm", () => playPrewarmRef.current.claim(card && card.path, { sessionId: current, workspaceId: workspaceId }));
-						created = await conversationLifecycle.start({ kind: "play", targetMode: targetMode, card: card, preparationId: previousOpeningPicker && previousOpeningPicker.preparationId || "", openingId: openingId || "", userName: resolvedUserName, preparedWorkspaceId: preparedWorkspaceId });
+						created = await conversationLifecycle.start({ kind: "play", targetMode: targetMode, card: card, preparationId: previousOpeningPicker && previousOpeningPicker.preparationId || "", openingId: openingId || "", userName: resolvedUserName, preparedWorkspaceId: preparedWorkspaceId, workspaceId: workspaceId });
 					} finally {
 						// Release the script owner before /trigger waits for its MVU initialization.
 						tavernSessionTransition.end();
@@ -1752,7 +1759,7 @@
 					setError((created ? (globalThis.__dshTavernT?.("sidebar.72cd5eba") ?? "游戏已创建，开局消息发送失败：") : String(err && err.phase || (globalThis.__dshTavernT?.("sidebar.ab35f0de") ?? "创建对话")) + (globalThis.__dshTavernT?.("common.8703d7ba") ?? "失败：")) + String(err && err.message || err));
 					if (initialMessage || (from && from.preparationId)) throw err;
 				}
-				finally { timing.finish(successful); setBusy(false); }
+				finally { playStartInProgress.current = false; timing.finish(successful); setBusy(false); }
 			}
 			// toOpening: the player asked for a new game on the stage (its title page's 新游戏 on a saved chat), so a card with an
 			// opening page enters it at once instead of at its title page.
@@ -2027,7 +2034,6 @@
 				return (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"));
 			}
 			async function switchMode(nextMode, showPanel) {
-				playPrewarmRef.current.cancel();
 				setUiMode(nextMode); setPicking(false); setMenuSession(null);
 				// Back to the conversation last used in that mode, not the newest created (#220).
 				const first = unarchivedHistory.filter(function (item) {
@@ -2068,7 +2074,6 @@
 			}, [history, unarchivedHistory, current, busy, picking, pendingOpen]);
 
 			async function switchToPlay(showPanel) {
-				playPrewarmRef.current.cancel();
 				setUiMode("play"); setPicking(false); setMenuSession(null); setBusy(true); setError("");
                 if (openingPicker) {
                     showPanel?.("picker"); setPicking(true); setBusy(false); return;

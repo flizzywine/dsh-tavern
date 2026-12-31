@@ -12,6 +12,7 @@ function fixture({ failCreate = false, failSend = false, prewarm, current = 'ses
   const context = vm.createContext({
     uiMode: 'play', openingPicker: { openings: [], preparationId: 'preview-old' }, current, workspaceId,
     openingPerformance: { begin: () => ({ measure: (_name, run) => run(), finish() {} }) },
+    playStartInProgress: { current: false },
     playPrewarmRef: { current: prewarm || { claim: async () => '' } },
     call: async (method, args) => { rpcCalls.push([method, args]); return {} },
     tavernSessionTransition: {
@@ -109,6 +110,24 @@ test('预热失败时保留原始错误，不开始新局', async () => {
   await h.start('')
   assert.equal(h.events.includes('open'), false)
   assert.ok(h.errors.at(-1).includes('forbidden'))
+  await h.start('')
+  assert.equal(h.events.includes('open'), false)
+  assert.ok(h.errors.at(-1).includes('forbidden'))
+})
+
+test('并行确认等待同一项预热，只启动一次新局', async () => {
+  let resolveWorkspace
+  const prewarm = createConversationPrewarmModule({
+    resolveWorkspace: () => new Promise(resolve => { resolveWorkspace = resolve })
+  })
+  const h = fixture({ prewarm })
+  prewarm.begin({ key: '', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  const first = h.start('')
+  await h.start('')
+  assert.deepEqual(h.events, ['begin'])
+  resolveWorkspace('workspace-a')
+  await first
+  assert.deepEqual(h.events, ['begin', 'open', 'end'])
 })
 
 test('from 开局归属变化时同时释放舞台与侧栏旧预览的准备页', async () => {
