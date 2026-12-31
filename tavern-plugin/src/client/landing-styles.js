@@ -227,6 +227,7 @@ function installTavernLandingStyles(doc) {
   const origRemoveAttr = elProto && typeof elProto.removeAttribute === 'function' ? elProto.removeAttribute : null;
   const inertDesc = htmlProto ? Object.getOwnPropertyDescriptor(htmlProto, 'inert') : null;
   const patchedSetAttr = origSetAttr ? function tavernMobileInertSetAttr(name, value) {
+    if (this === doc.documentElement && this.getAttribute(name) === String(value)) return;
     if (touchMobileCached && (name === 'inert' || name === 'aria-modal' || (name === 'role' && value === 'dialog'))) {
       if (name === 'inert' && isDrawerFrameCol(this)) return;
       if ((name === 'aria-modal' || name === 'role') && isDrawerSidebarRoot(this)) return;

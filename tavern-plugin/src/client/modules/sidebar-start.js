@@ -689,7 +689,12 @@ function installTavernPhoneTabStrip(options) {
  }
  function clearPhoneDock(strip, state) {
   strip.removeAttribute("data-dsh-phone-dock");
-  doc.body?.classList.remove("dsh-tavern-phone-dock-open");
+  const petStage = doc.getElementById("desktop-pet-stage");
+  if (petStage && petStage.dataset && petStage.dataset.dshDockLowered === "1") {
+   delete petStage.dataset.dshDockLowered;
+   petStage.style.removeProperty("z-index");
+  }
+  if (doc.body?.classList.contains("dsh-tavern-phone-dock-open")) doc.body.classList.remove("dsh-tavern-phone-dock-open");
   for (const tab of strip.querySelectorAll("[data-dsh-tab-label]")) tab.removeAttribute("data-dsh-tab-label");
   strip.querySelector("[data-sidebar-right-toggle]")?.removeAttribute("data-dsh-dock-label");
   for (const tab of strip.querySelectorAll("[data-dsh-temp-guide]")) tab.removeAttribute("data-dsh-temp-guide");
@@ -753,7 +758,21 @@ function installTavernPhoneTabStrip(options) {
   const rightPanel = strip.closest("[data-sidebar-right-panel]");
   const dockOpen = Boolean(rightPanel && rightPanel.getAttribute("data-sidebar-right-panel") === "fullscreen"
    && rightPanel.hasAttribute("data-sidebar-right-open") && rightPanel.getAttribute("data-sidebar-right-open") !== "false");
-  doc.body?.classList.toggle("dsh-tavern-phone-dock-open", dockOpen);
+  // Lower #desktop-pet-stage directly instead of toggling a class on <body>,
+  // which otherwise triggers a full-document style recalc + host-theme observer
+  // on every mobile right-drawer open/close.
+  const petStage = doc.getElementById("desktop-pet-stage");
+  if (petStage) {
+   if (dockOpen) {
+    if (petStage.dataset.dshDockLowered !== "1") {
+     petStage.dataset.dshDockLowered = "1";
+     petStage.style.setProperty("z-index", "0", "important");
+    }
+   } else if (petStage.dataset.dshDockLowered === "1") {
+    delete petStage.dataset.dshDockLowered;
+    petStage.style.removeProperty("z-index");
+   }
+  }
   if (!state.stopPreview) {
    strip.setAttribute("data-dsh-phone-dock", "");
    state.stopPreview = installPreview(strip);
