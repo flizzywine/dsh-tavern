@@ -1087,6 +1087,7 @@ function paintStage(g, M, plates, sec, winding, press) {
 /* ═════ 四、实例控制器：展示状态与持久状态分离；仅完成动作才发送 ═════ */
 const css = `:host{display:block;width:100%;min-width:0;max-width:680px;margin:auto;touch-action:pan-y;font:14px/1.6 system-ui,'PingFang SC',sans-serif;overflow-wrap:anywhere}*{box-sizing:border-box;min-width:0;touch-action:pan-y}article{--fg:#302c24;--muted:#675d4d;--line:#62533838;--accent:#715124;--paper:#e7e0d0;--well:radial-gradient(ellipse at 48% 40%,#f5f1e6 0,#ddd5c3 64%,#ccc0a9);color:var(--fg);background:var(--paper);border-radius:9px;overflow:hidden;isolation:isolate}article.dark{--fg:#f4ebd9;--muted:#c0bba8;--line:#eee6c531;--accent:#e7c585;--paper:#172824;--well:radial-gradient(ellipse at 44% 39%,#39574e 0,#1b342f 58%,#0e201e 100%)}article.quiet{--well:linear-gradient(transparent,transparent);background:transparent;color:#3a3b34;--muted:#656659}article.quiet.dark{background:#1d2423;color:#f3efdc;--muted:#bbbdb7}article.stream{border-radius:3px}.top,.foot{display:flex;align-items:center;gap:8px;padding:13px 5%;flex-wrap:wrap}.top{border-bottom:1px solid var(--line)}h3{font:normal 19px/1.45 ${serif};margin:0;flex:1 1 120px}.read{font-size:11px;letter-spacing:.12em;color:var(--accent)}.area{position:relative;width:100%;background:var(--well);aspect-ratio:1/1.02}.area:before{content:'';position:absolute;inset:0;opacity:.28;pointer-events:none;background:repeating-linear-gradient(32deg,#00000012 0 1px,transparent 1px 3px),repeating-linear-gradient(121deg,#ffffff0a 0 1px,transparent 1px 4px)}.quiet .area:before{display:none}canvas{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}.hit{position:absolute;background:transparent;border:0;padding:0;margin:0;touch-action:none;-webkit-tap-highlight-color:transparent;cursor:grab;border-radius:50%}.hit:active{cursor:grabbing}.hit:focus-visible{box-shadow:inset 0 0 0 3px var(--accent)}button{color:inherit;font:inherit;cursor:pointer;background:transparent;border:1px solid var(--line);border-radius:20px;padding:6px 14px}button:hover:not(.hit){border-color:var(--accent)}button:focus-visible,summary:focus-visible,.copy:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.foot{flex-direction:column;gap:10px;border-top:1px solid var(--line)}.tools{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}.tools button{font-size:13px}.tools button:first-child{background:var(--accent);color:var(--paper);border-color:transparent}.hint{color:var(--muted);font-size:12px;text-align:center;margin:0}.tick{color:var(--accent);font:12px/1.6 monospace;font-variant-numeric:tabular-nums}.paper{padding:17px 6%;border-top:1px solid var(--line);user-select:text}.copy{max-height:15em;overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;font:17px/1.95 ${serif};padding:4px 8px}.copy p{margin:.55em 0}.copy .sign{text-align:right;font-size:.91em}.copy time{font:15px monospace}.paper summary{cursor:pointer;color:var(--accent);padding:4px}article.stream .top,article.stream .foot{padding:8px 3%}article.stream h3{font-size:16px}.stream .area{max-width:450px;margin:auto}.quiet .tick{display:none}.small .tools button{padding:6px 10px}.small h3{font-size:16px}[hidden]{display:none!important}`
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   let host = document.createElement('div')
   host.style.cssText = 'width:100%;min-width:0;max-width:680px;margin:auto'
   root.append(host)
@@ -1270,7 +1271,7 @@ export function mountComponent(root, initialProps = {}) {
     placeHit(lidBtn, x + ((R.x + L.x) * z) / 2, y, width, min(400 * z * P(200).q, M.h * 0.83))
   }
   function stop() {
-    if (raf) cancelAnimationFrame(raf)
+    if (raf) frames.cancelAnimationFrame(raf)
     if (timer) clearTimeout(timer)
     timer = raf = last = 0
   }
@@ -1402,7 +1403,7 @@ export function mountComponent(root, initialProps = {}) {
     }
     if (raf || timer) return
     if (!gesture && (a !== target || v || press || pending || (a > 0 && !reduce())))
-      raf = requestAnimationFrame(frame)
+      raf = frames.requestAnimationFrame(frame)
     else {
       last = 0
       if (!gesture && a > 0 && reduce()) timer = setTimeout(wake, 1000)

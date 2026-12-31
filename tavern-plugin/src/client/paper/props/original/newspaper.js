@@ -1154,6 +1154,7 @@ export function preparePlates({ skin }) {
   return { tile, key: tiles.keys().next().value }
 }
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   if (initialProps.prepared) {
     const { key, tile } = initialProps.prepared
     tiles.set(key, tile)
@@ -1349,7 +1350,7 @@ export function mountComponent(root, initialProps = {}) {
     if (v) prop.dataset.phase = 'moving'
   }
   function halt() {
-    if (raf) cancelAnimationFrame(raf)
+    if (raf) frames.cancelAnimationFrame(raf)
     raf = 0
     anim = null
     const d = drag
@@ -1410,9 +1411,9 @@ export function mountComponent(root, initialProps = {}) {
         return
       }
       draw()
-      raf = requestAnimationFrame(tick)
+      raf = frames.requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
+    raf = frames.requestAnimationFrame(tick)
   }
   function go(n) {
     if (!pl || plain() || anim || drag) return
@@ -1533,7 +1534,7 @@ export function mountComponent(root, initialProps = {}) {
     pos = i + q * d.dir
     bias = clamp(((i === 1 ? x : y) / width) * 3, -1, 1)
     if (!raf)
-      raf = requestAnimationFrame(() => {
+      raf = frames.requestAnimationFrame(() => {
         raf = 0
         draw()
       })
@@ -1544,7 +1545,7 @@ export function mountComponent(root, initialProps = {}) {
     if (!d || d.id !== e.pointerId) return
     if (!cancel) track(e)
     drag = null
-    if (raf) cancelAnimationFrame(raf)
+    if (raf) frames.cancelAnimationFrame(raf)
     raf = 0
     if (hot.hasPointerCapture(e.pointerId)) hot.releasePointerCapture(e.pointerId)
     const yes = !cancel && (d.peak < 7 || d.progress > 0.42 || (d.progress > 0.09 && d.v > 0.88))

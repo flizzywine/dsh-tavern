@@ -261,6 +261,16 @@ export function normalizeWidgetSpec(raw = {}) {
   }
 }
 
+const performanceRequirements = `### 性能与集成（硬性要求）
+
+保留物理骨架、表面材质、任意剧情文字三层解耦，精美实物质感、4～5 套材质、可选纹理、五态、离线单 HTML 和现有宿主接口。示例仅作数据。先在 HTML 注释中写出初始化、静止、动画、拖拽、离屏各阶段的工作、触发条件、像素与耗时预算、缓存失效和释放时机。
+
+1. **先制版，再按需合成。** 默认用 Canvas 2D 与 CSS transform。微纹理、光照、复杂光学和弯折几何预计算，实时层使用缓存采样、查找表、网格或局部重绘。仅在实测必要且有降级时用 WebGL。禁止逐帧全图读写像素、光线追踪、重新生成噪点和排版、反复大半径模糊或分配画布。交互可局部采样，停止后补全精细画面。保留文字清晰度、物理过程、核心效果和最终静态精度。
+2. **沿用 window.mountComponent(root, props)，返回 update(nextProps) 与 dispose()。** 宿主提供可选 props.frames，读取 frames.visible，用 frames.onVisibility(fn) 订阅变化并保存其返回的退订函数。仅有真实变化时用 frames.requestAnimationFrame(fn) 排一帧，用 frames.cancelAnimationFrame(id) 撤销。每实例最多一个待绘回调。旧宿主和独立 Demo 缺少此能力时用轻量共享适配器。离屏、后台或折叠即取消动画和排队，保存逻辑状态，恢复只画当前状态。静止时无持续 RAF、计时器或绘制，时钟只在可见且读数变化时低频更新。禁止自建永久循环、每卡 Worker 或成批观察器。
+3. **分层缓存 Surface Plates。** 按真实依赖组合材质、字段、纹理版本和尺寸档，复用只读材质与微纹理，隔离文字印版和实例动态状态，缓存文字量测和折行。update 仅重做变更部分。按宿主提供的 frames.maxPixels（若有，为单层建议上限）、DPR 和面积分档，ResizeObserver 合并通知，避免一像素抖动触发重制。另设总像素和字节预算，引用计数或 LRU 淘汰闲置项。RGBA 每像素 4 字节只是下限，计入中间板、双缓冲、ImageBitmap 和 GPU 副本。优先保障文字、当前操作和最终画面。禁止复制全图库或预制所有皮肤。
+4. **渐进挂载，输入优先。** 先显示语义内容和廉价真实预览，优先可见项，限量分批细化。可用时复用宿主后台制版，否则主线程分片，沙盒不依赖 Worker。滚动和换肤保留已有静态画面，纹理异步解码失败回退程序化材质。缩略图和互动首帧共用相同数据与失效规则。尺寸、状态、主题、纹理或版本变化时取消或丢弃过期结果。手势开始只读一次布局，pointermove 仅记录最新输入并请求帧，合并同帧事件，优先当前触点，非热区允许阅读滚动。完成后才调用 onStateChange。plain 只输出可复制文字，零画布。dispose 取消帧、计时器、后台任务，解除监听和观察，关闭位图并释放缓冲。
+5. **交付可复测的诊断入口。** 独立 Demo 默认 390px，另测 320/680px。真实宿主用至少 40 张混合卡，含多种物理形态、排版和新组件。同设备、DPR、降速、轨迹和数量至少跑三轮，测冷启动、首次显示、制版、往返滚动、触控拖拽、反复挂卸、快速换肤、纹理失败、reducedMotion 和 plain。报告可见完整率、滚动与拖拽的 P50/P95 帧间隔和 FPS、超过 50ms 的长任务、常驻画布数与像素、内存、离屏及静止 RAF 和 Worker 任务数。核对文字、状态、触摸、缩略图和释放。以 60 FPS、P95 接近 16.7ms 为目标，区分真机和模拟，未测项明确标注，未达标定位瓶颈并复测。不得隐藏可见卡片、缩短交互或简化基准。`
+
 export function buildWidgetDesignPrompt(rawSpec) {
   const spec = normalizeWidgetSpec(rawSpec)
   const fieldSyntaxCols = spec.fieldNames.map((n, i) => i >= spec.minFields ? `${n}(可选)` : n)
@@ -355,10 +365,11 @@ export function buildWidgetDesignPrompt(rawSpec) {
    - 适配 \`320px ~ 680px\` 宽度，\`ResizeObserver\` 响应式重排，禁止横向溢出。
    - 仅在命中拖拽/拨动热区时调用 \`preventDefault()\` 与 \`setPointerCapture\`，非交互区保持 \`touch-action: pan-y\`（不拦截阅读器滚动与翻页）。
    - 遵循 \`reducedMotion\`（及 \`prefers-reduced-motion: reduce\`）：开启时跳过复杂过渡动画，点击即直达目标状态。
-4. **性能与环境自适应**：
-   - 公共程序化微纹理贴图（噪点/拉丝/颗粒等）**全局只生成一次**并按材质缓存复用，禁止每次重绘跑像素循环。
-   - 使用 \`IntersectionObserver\` 懒初始化离屏 Canvas；\`dispose()\` 必须取消动画帧、断开观察器、移除事件监听并释放离屏画布内存。
    - 自适应 \`book\`（亮/暗）、\`quiet\`（夜读深灰）、\`stream\`（清透连读）三种背景环境，阴影和轮廓在明暗底色下均有层次感。
+
+---
+
+${performanceRequirements}
 
 ---
 
@@ -402,6 +413,8 @@ ${String(instruction || '').trim()}
 2. 保留 \`window.mountComponent = mountComponent\` 导出及 \`if (!window.__PAPER_HOST_BRIDGE__)\` 判断（桥接模式下不渲染独立控制台）。
 3. 保留完整 \`onStateChange\`、\`reducedMotion\`、\`plain\`、\`ResizeObserver\` 与 \`textures\` 支持，禁止在组件本体内读写 \`localStorage\`。
 4. 直接输出修改后的完整 \`.html\` 文件（放在 \`\`\`html 代码块中，禁止省略或使用 \`// ...\` 占位）。
+
+${performanceRequirements}
 
 ## 当前 HTML
 \`\`\`html

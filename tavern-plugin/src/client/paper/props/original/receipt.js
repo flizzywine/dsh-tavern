@@ -1084,6 +1084,7 @@ const css = `:host{display:block;max-width:680px;width:100%;margin:auto;min-widt
 // 仅自检实例替换时间源；走相同的 mount、实体按键、advance、draw 和合成路径。
 const testClocks = new WeakMap()
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   let clock = testClocks.get(root),
     host = document.createElement('div')
   host.style.cssText = 'display:block;width:100%;max-width:680px;margin:auto;min-width:0;overflow-anchor:none'
@@ -1313,7 +1314,7 @@ export function mountComponent(root, initialProps = {}) {
     if (typeof p.onStateChange === 'function' && !dead) p.onStateChange({ ...st, action })
   }
   function stop() {
-    if (raf) cancelAnimationFrame(raf)
+    if (raf) frames.cancelAnimationFrame(raf)
     raf = last = 0
   }
   function flush() {
@@ -1502,7 +1503,7 @@ export function mountComponent(root, initialProps = {}) {
       fault(e)
       return
     }
-    if (!clock && !raf && ready() && (job || phys.a !== goal || speed)) raf = requestAnimationFrame(frame)
+    if (!clock && !raf && ready() && (job || phys.a !== goal || speed)) raf = frames.requestAnimationFrame(frame)
     else if (!raf) last = 0
   }
   function wake() {
@@ -1651,13 +1652,13 @@ export function mountComponent(root, initialProps = {}) {
       v = clamp((2 * (e.clientX - b.left)) / max(1, b.width) - 1, -1, 1)
     if (abs(tilt - v) > 0.018) {
       tilt = v
-      if (!raf && !clock) raf = requestAnimationFrame(frame)
+      if (!raf && !clock) raf = frames.requestAnimationFrame(frame)
     }
   }
   function leaveArea() {
     if (tilt && !drag) {
       tilt = 0
-      if (!raf && ready() && !clock) raf = requestAnimationFrame(frame)
+      if (!raf && ready() && !clock) raf = frames.requestAnimationFrame(frame)
     }
   }
   function keysDown(e) {

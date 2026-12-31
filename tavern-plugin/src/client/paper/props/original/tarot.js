@@ -1402,6 +1402,7 @@ function hotArea(hot, g) {
 const css = `:host{display:block;min-width:0;max-width:680px;contain:content}*{box-sizing:border-box}section{--paper:#f4f0e6;--ink:#203d38;--dim:#696457;--rule:#b2a58c80;--bar:#23473e;--on:#fff8df;background:var(--paper);color:var(--ink);font:14px/1.65 system-ui,sans-serif;padding:14px 16px 17px;overflow:hidden;overflow-wrap:anywhere;touch-action:pan-y;border-radius:10px}section.dark{--paper:#192425;--ink:#efe5ce;--dim:#c1bda9;--rule:#d6c29255;--bar:#e0c799;--on:#21332f;color-scheme:dark}section.quiet{padding:6px 8px;background:transparent}section.stream{padding:5px 5px 10px;border-radius:4px}.meta,.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between}.meta{font-size:12px;letter-spacing:.1em;color:var(--dim);padding:0 2px 10px;border-bottom:1px solid var(--rule)}.quiet .meta,.stream .meta{display:none}.stage{position:relative;width:100%;max-width:100%;margin:auto;isolation:isolate;touch-action:pan-y}.stream .stage{max-width:400px}.stage:before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,#ad905624,transparent 69%);z-index:-1}.quiet .stage:before{display:none}canvas{display:block;width:100%;height:100%;pointer-events:none}.hot{position:absolute;left:22%;top:8%;width:53%;height:82%;border:none;touch-action:none;cursor:grab;padding:0;background:transparent;-webkit-tap-highlight-color:transparent;border-radius:7%;user-select:none;-webkit-user-select:none}.hot:active{cursor:grabbing}.hot:focus-visible,button:focus-visible,article:focus-visible{outline:2px solid var(--ink);outline-offset:3px}.controls{justify-content:center;border-top:1px solid var(--rule);padding-top:13px}.controls button{font:inherit;padding:7px 19px;min-height:40px;border-radius:24px;background:none;color:var(--ink);border:1px solid var(--rule);cursor:pointer}.controls .main{background:var(--bar);border-color:var(--bar);color:var(--on)}.msg{text-align:center;color:var(--dim);font-size:12px;margin:0 0 9px}.stream .msg{margin:3px}.stream .controls{padding-top:7px}.stream .controls button{font-size:13px;padding:4px 15px;min-height:34px}article{font:16px/1.95 ${serif};margin:16px auto 0;padding:8px 6px 0;max-block-size:21em;overflow:auto;white-space:pre-wrap;user-select:text;scrollbar-width:thin}article h3{font:600 1.4em/1.5 ${serif};margin:0 0 .3em}article p{margin:.5em 0 0}article div{font:13px/1.7 system-ui,sans-serif;color:var(--dim)}.plain article{margin:0;padding:10px;max-block-size:none}.fallback{position:absolute;inset:9% 27%;display:grid;place-items:center;border:6px double #c6ac70;background:repeating-linear-gradient(45deg,#143934 0 8px,#25483d 8px 9px);color:#e8c887;font:52px Georgia;border-radius:12px;box-shadow:3px 8px 0 #aa8a5e,5px 11px 16px #21170f47;transform:rotate(-5deg);pointer-events:none}.warn{color:var(--dim);text-align:center;font-size:12px}[hidden]{display:none!important}@media(max-width:420px){section{padding:9px 5px}.meta{padding-inline:6px}}`
 /* 生命周期：挂载、懒初始化、热更新、交互提交、可见性与资源回收 */
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   if (!root || !root.appendChild) throw TypeError('需要一个容器')
   let host = document.createElement('div')
   root.appendChild(host)
@@ -1510,7 +1511,7 @@ export function mountComponent(root, initialProps = {}) {
     if (plain) badge.textContent = '纯文本'
   }
   function stop() {
-    if (raf) cancelAnimationFrame(raf)
+    if (raf) frames.cancelAnimationFrame(raf)
     raf = 0
     last = 0
   }
@@ -1645,7 +1646,7 @@ export function mountComponent(root, initialProps = {}) {
     } else request()
   }
   function request() {
-    if (!dead && visible && !plain && !raf) raf = requestAnimationFrame(frameTick)
+    if (!dead && visible && !plain && !raf) raf = frames.requestAnimationFrame(frameTick)
   }
   function sync() {
     if (plain || dead || !visible) return

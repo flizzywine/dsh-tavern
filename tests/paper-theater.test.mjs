@@ -10,7 +10,6 @@ import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.j
 import { packPaperTheaterArchive, unpackPaperTheaterArchive, PAPER_PACK_FORMAT } from '../tavern-plugin/lib/paper-theater/pack.js'
 import { compileReading, splitReading, marker, SCENES } from '../tavern-plugin/lib/paper-theater/contract.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
-import { buildPaperPreviewBundle } from '../bin/build-tavern-client.mjs'
 import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import { decodeMedia } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/media.js'
 import { writeZip } from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
@@ -447,6 +446,136 @@ test('可见插图共享动效偏好，最后一张离屏释放监听，销毁�
   assert.deepEqual(steps, [[0, 0], [1, 2], [1, 0], [1, 2], [1, 1], [0, 0]])
 })
 
+test('后台队列只移交已完成的线程，取消和清空后无存活线程', async t => {
+  const { prepare } = await import('../tavern-plugin/src/client/paper/props/original/prepare.js')
+  const workers = new Set(), completed = []
+  let count = 0
+  const globals = { __DSH_PAPER_WORKER__: '', Worker: class {
+    constructor() { workers.add(this); count++ }
+    postMessage(input) { this.id = input.block.fields[0] }
+    terminate() { workers.delete(this) }
+    finish() { this.onmessage({ data: { plates: { id: this.id }, sizes: {} } }) }
+  } }
+  for (const [key, value] of Object.entries(globals)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => {
+      if (old) Object.defineProperty(globalThis, key, old)
+      else delete globalThis[key]
+    })
+  }
+  const submit = id => prepare({ block: { item: { template: 'custom' }, fields: [id] } },
+    plates => completed.push(plates.id), assert.fail, () => true)
+  const cancel = [1, 2, 3, 4].map(submit)
+  t.after(() => cancel.forEach(stop => stop()))
+  cancel[3]()
+  await Promise.resolve()
+  const parallelism = workers.size
+  assert.ok(parallelism === 1 || parallelism === 2)
+  while (workers.size) {
+    workers.values().next().value.finish()
+    await Promise.resolve()
+  }
+  assert.equal(count, parallelism)
+  assert.deepEqual(completed.sort(), [1, 2, 3])
+  const abort = submit(5)
+  await Promise.resolve()
+  assert.equal(workers.size, 1)
+  abort()
+  assert.equal(workers.size, 0)
+})
+
+test('静止层按印版、图层和像素尺寸隔离，动态绘制和释放后不再借用', async () => {
+  const { createRestLayer } = await import('../tavern-plugin/src/client/paper/props/original/still.js')
+  const plates = {}
+  const copied = []
+  let paints = 0
+  const draw = () => paints++
+  const layer = (width, name = 'base', edition = plates) => createRestLayer(edition, name, {
+    canvas: { width, height: 100 }, save() {}, resetTransform() {}, restore() {},
+    drawImage(source) { copied.push(source.width) }
+  })
+  const a = layer(200), b = layer(200)
+  a.paint(draw)
+  a.paint(draw)
+  b.paint(draw)
+  layer(201).paint(draw)
+  layer(200, 'overlay').paint(draw)
+  layer(200, 'base', {}).paint(draw)
+  a.invalidate()
+  b.invalidate()
+  layer(200).paint(draw)
+  assert.equal(paints, 5)
+  assert.deepEqual(copied, [200])
+})
+
+test('自建 HTML 共用宿主帧时钟，离屏暂停、更新不重挂、纯文字释放', browser, async t => {
+  const { chromium } = await import('playwright')
+  const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => instance.close())
+  const page = await instance.newPage({ viewport: { width: 390, height: 800 } })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  const bundle = await build({
+    entryPoints: ['tavern-plugin/src/client/paper/props/widget-sandbox.js'],
+    bundle: true, format: 'iife', globalName: 'sandbox', write: false
+  })
+  await page.route('https://bad.invalid/**', async route => {
+    await new Promise(resolve => setTimeout(resolve, 50))
+    await route.abort()
+  })
+  await page.route('http://widget.test/', route => route.fulfill({
+    contentType: 'text/html', body: '<div style="height:1800px"></div><main></main>'
+  }))
+  await page.goto('http://widget.test/')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  await page.evaluate(() => {
+    const inlineHtml = `<!doctype html><html><head></head><body><script>
+      window.mountComponent = (root, props) => {
+        const frames = props.frames
+        let draws = 0
+        function update(next) {
+          const cancel = frames.requestAnimationFrame(() => { root.textContent = 'stale' })
+          frames.cancelAnimationFrame(cancel)
+          frames.requestAnimationFrame(time => {
+            root.textContent = [++draws, next.skin.preset, frames.visible, frames.maxPixels > 0,
+              Number.isFinite(time), next.frames === frames, !!next.textures.bad].join('/')
+          })
+        }
+        const unsubscribe = frames.onVisibility(v => { root.dataset.visible = v })
+        root.textContent = 'waiting'
+        update(props)
+        return { update, dispose: unsubscribe }
+      }
+    </script></body></html>`
+    window.widget = sandbox.mountWidgetSandbox(document.querySelector('main'), {
+      inlineHtml, block: { item: { skin: 'a' }, fallback: '正文' }
+    })
+  })
+  const root = page.frameLocator('iframe').locator('#pt-host-root')
+  await root.waitFor()
+  assert.equal(await root.textContent(), 'waiting')
+  await page.locator('iframe').scrollIntoViewIfNeeded()
+  await root.filter({ hasText: '1/a/true/true/true/true/false' }).waitFor()
+  await page.evaluate(() => scrollTo(0, 0))
+  await page.frameLocator('iframe').locator('[data-visible=false]').waitFor()
+  await page.evaluate(() => {
+    widget.update({ inlineTextures: { bad: 'https://bad.invalid/texture' }, block: { item: { skin: 'b' } } })
+    widget.update({ inlineTextures: {}, block: { item: { skin: 'c' }, fallback: '正文' } })
+  })
+  await page.waitForTimeout(100)
+  assert.match(await root.textContent(), /^1\/a\//)
+  await page.locator('iframe').scrollIntoViewIfNeeded()
+  await root.filter({ hasText: '2/c/true/true/true/true/false' }).waitFor()
+  await page.evaluate(() => widget.update({ plain: true }))
+  assert.equal(await page.locator('iframe,canvas').count(), 0)
+  assert.equal(await page.locator('.pt-plain').textContent(), '正文')
+  await page.evaluate(() => widget.dispose())
+  assert.deepEqual(errors, [])
+})
+
 test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保持独立', browser, async t => {
   const { chromium } = await import('playwright')
   const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
@@ -601,12 +730,17 @@ test('不同信件独立显示和恢复，短篇手记不会读到另一篇的�
 })
 
 test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用道具、交互与高度上报', browser, async t => {
-  await buildPaperPreviewBundle({ check: false })
+  // 在内存中验证源码，不覆盖本机正在使用的预览脚本。
+  const preview = await build({
+    entryPoints: ['tavern-plugin/src/client/paper/preview-entry.js'],
+    define: await paperWorkerDefine(build), bundle: true, minify: true, write: false
+  })
   const service = await makeHarness(t)
   const view = await service.request({ sessionId: 's1', op: 'read' })
   view.enabled = true
   view.selected = view.groups.flatMap(g => g.items.map(i => i.key))
-  const html = await service.previewPage()
+  const html = (await service.previewPage()).replace(/<script>[\s\S]*?<\/script>/,
+    () => '<script>' + preview.outputFiles[0].text.replace(/<\/script/gi, '<\\/script') + '</script>')
 
   const { chromium } = await import('playwright')
   const browserInst = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
@@ -717,6 +851,7 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
   }, { catalog: view, text: sampleText })
 
   assert.ok(result.heights.some(h => h > 200), '应上报真实内容高度')
+  assert.deepEqual(errors, [])
   assert.deepEqual(result.painted, ['archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals'])
   assert.equal(result.mapOpen, true)
   assert.equal(result.sheetVisible, true)

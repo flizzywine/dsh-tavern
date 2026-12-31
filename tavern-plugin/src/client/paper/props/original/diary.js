@@ -1,3 +1,4 @@
+import { createRestLayer } from './still.js'
 import { motionPreference } from './motion.js'
 
 /* 纸上剧场 VI · 雾港私人日记。嵌入时保留脚本，在正文中放置自定义元素即可。 */
@@ -1022,6 +1023,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       this.live = $('[aria-live]')
       this.cv = $('canvas')
       this.g = this.cv.getContext('2d')
+      this.rest = createRestLayer(prepared, 'cover', this.g)
       this.index = progress.get() === 'open' ? 1 : limit(parseInt(progress.get()) || 0, 0, spreads)
       this.out = hasNote && this.index === 2 && progress.get() === '2-note'
       this.fold = null
@@ -1068,6 +1070,7 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       this.sync()
     }
     disconnectedCallback() {
+      this.rest.invalidate()
       this.ro?.disconnect()
       window.removeEventListener('resize', this.resize)
       frames.cancelAnimationFrame(this.frame)
@@ -1085,12 +1088,18 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       let w = Math.round(VW * r),
         h = Math.round(VH * r)
       if (this.cv.width !== w || this.cv.height !== h) {
+        this.rest.invalidate()
         this.cv.width = w
         this.cv.height = h
       }
       this.paint()
     }
     paint() {
+      if (!this.fold && !this.index && this.r) return this.rest.paint(() => this.draw())
+      this.rest.invalidate()
+      this.draw()
+    }
+    draw() {
       let g = this.g
       if (!this.r) return
       let i = this.index,

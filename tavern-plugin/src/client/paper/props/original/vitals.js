@@ -1451,6 +1451,7 @@ export function preparePlates({ skin }) {
   return { tile, key: tiles.keys().next().value }
 }
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   if (initialProps.prepared) {
     const { key, tile } = initialProps.prepared
     tiles.set(key, tile)
@@ -1592,7 +1593,7 @@ export function mountComponent(root, initialProps = {}) {
     article.scrollTop = 0
   }
   function stop() {
-    if (raf) cancelAnimationFrame(raf)
+    if (raf) frames.cancelAnimationFrame(raf)
     raf = 0
     last = null
     painted = 0
@@ -1735,7 +1736,7 @@ export function mountComponent(root, initialProps = {}) {
     return !dead && !failed && visible && !plain && canvas && !st.paused && !st.reviewing && !still()
   }
   function request() {
-    if (active() && (st.open || spring) && !raf) raf = requestAnimationFrame(tick)
+    if (active() && (st.open || spring) && !raf) raf = frames.requestAnimationFrame(tick)
   }
   function tick(now) {
     raf = 0

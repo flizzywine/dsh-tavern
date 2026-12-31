@@ -13,6 +13,7 @@ const universal = { archive, tarot, watch, receipt, newspaper, phone, scroll, vi
 self.onmessage = ({ data }) => {
   const template = data.block.item.template
   const plates = data.props ? universal[template](data.props) : engravings[template](null, data)
+  data.photo?.close()
   const sizes = {}
   const transfers = []
   for (const [key, canvas] of Object.entries(plates)) {

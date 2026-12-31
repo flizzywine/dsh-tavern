@@ -92,6 +92,8 @@ const dimensions = {
 }
 
 const nearby = new WeakMap()
+// 外圈不分配显示画布，且同一宿主最多提前持有两份制版任务或结果。
+const speculative = new Set()
 const retained = new Set()
 // 仅为快速回滚保留的显示画布合计不超过 4M 像素（RGBA 约 16 MiB）。
 const retainedPixelLimit = 4 * 1024 * 1024
@@ -100,7 +102,7 @@ let retainedPixels = 0
 function forget(parked) {
   if (retained.delete(parked)) retainedPixels -= parked.pixels
 }
-let proximity
+let proximity, horizon
 
 function mountWhenVisible(root, options) {
   const { block, props, progress } = options
@@ -120,16 +122,18 @@ function mountWhenVisible(root, options) {
   })
   root.append(placeholder)
   let disposed = false
-  let initialWidth, lastHeight, edition, inView = true
+  let initialWidth, lastHeight, edition, inView = true, near = false, staged
   const visible = () => frames?.visible ?? inView
   let instance, cancel, images, releaseTimer, localRequest, relinquish, frames
 
   function connect(prepared, photo, shared = false) {
     if (disposed) return
+    frames ??= createFrames(root, inView)
     if (props) {
       root.replaceChildren()
       instance = universal[template](root, {
         ...props,
+        frames,
         prepared,
         onStateChange(value) {
           props.state = value
@@ -138,12 +142,11 @@ function mountWhenVisible(root, options) {
       })
     } else {
       const host = createEl('div')
-      frames ??= createFrames(root, inView)
       if (!relinquish) images = prepared
       // 同一批印版的静止画布可直接移交。只移交像素，不转移 DOM 控件、监听器与阅读进度。
       edition = prepared
       let surface
-      if (prepared && !progress.get() && (template === 'letter' || template === 'ticket')) {
+      if (prepared && !progress.get()) {
         for (const parked of retained) {
           surface = parked.take(prepared)
           if (surface) break
@@ -158,6 +161,8 @@ function mountWhenVisible(root, options) {
   }
 
   function release(keepCanvas = false) {
+    speculative.delete(root)
+    staged = null
     edition = null
     localRequest = null
     cancel?.()
@@ -186,6 +191,7 @@ function mountWhenVisible(root, options) {
   }
 
   function fallback(error) {
+    speculative.delete(root)
     cancel = null
     if (error) console.warn('纸上剧场后台绘制不可用', template, error)
     root.removeAttribute('aria-busy')
@@ -202,32 +208,47 @@ function mountWhenVisible(root, options) {
     )
   }
 
+  // 外圈仅允许后台制版。进入内圈才参加首帧调度、分配显示画布与绑定事件。
+  function stage(plates, photo, shared) {
+    const releasePlates = relinquish || (() => {
+      for (const plate of Object.values(plates)) plate?.close?.()
+    })
+    staged = () => {
+      staged = null
+      const unschedule = schedulePaint(() => connect(plates, photo, shared), visible)
+      cancel = () => {
+        unschedule()
+        releasePlates()
+      }
+    }
+    cancel = releasePlates
+    if (near) staged()
+  }
+
   function show() {
     forget(parked)
     clearTimeout(releaseTimer)
+    if (near && staged) return staged()
     if (instance || cancel || localRequest) return
     if (template === 'phone' && hasPhoneTile(props.skin)) {
-      cancel = schedulePaint(() => connect(), visible)
+      if (near) cancel = schedulePaint(() => connect(), visible)
       return
     }
     if (!canPrepare()) {
-      fallback()
+      if (near) fallback()
       return
     }
     root.setAttribute('aria-busy', 'true')
     placeholder.textContent = '正在绘制' + (block.item.name || '道具') + '…'
-    if (!props) frames ??= createFrames(root, inView)
+    frames ??= createFrames(root, inView)
     if (!props && template !== 'polaroid') {
-      relinquish = acquireEngraving(options, connect, fallback, visible)
+      relinquish = acquireEngraving(options, stage, fallback, visible)
       cancel = relinquish
     } else {
-      cancel = prepare(options, plates => {
-        const unschedule = schedulePaint(() => connect(plates), visible)
-        cancel = () => {
-          unschedule()
-          for (const plate of Object.values(plates)) plate?.close?.()
-        }
-      }, fallback, visible)
+      cancel = prepare(options, stage, error => {
+        if (near) fallback(error)
+        else release()
+      }, visible)
     }
   }
 
@@ -257,8 +278,13 @@ function mountWhenVisible(root, options) {
     inView = entry.boundingClientRect.bottom > 0 && entry.boundingClientRect.top < innerHeight
     initialWidth = Math.min(width, entry.boundingClientRect.width)
     lastHeight = entry.boundingClientRect.height
-    if (entry.isIntersecting) show()
-    else if (cancel || (localRequest && !instance)) {
+    // 两个观察器的首次通知顺序不固定，初始离屏不代表刚离开内圈。
+    if (!near && !entry.isIntersecting) return
+    near = entry.isIntersecting
+    if (near) {
+      speculative.delete(root)
+      show()
+    } else if (cancel || (localRequest && !instance)) {
       release()
       root.removeAttribute('aria-busy')
     } else if (instance) {
@@ -271,23 +297,58 @@ function mountWhenVisible(root, options) {
       retainedPixels += parked.pixels
       clearTimeout(releaseTimer)
       releaseTimer = setTimeout(unload, 5000)
-      while (retained.size > 2 || retainedPixels > retainedPixelLimit) retained.values().next().value.unload()
     }
   }
 
   if (typeof IntersectionObserver === 'function') {
     proximity ||= new IntersectionObserver(entries => {
-      for (const entry of entries) nearby.get(entry.target)?.(entry)
+      for (const entry of entries) nearby.get(entry.target)?.visibility(entry)
+      // 回滚时先让同批重新入场的实例退出回收队列，避免刚回到屏幕就被淘汰。
+      while (retained.size > 2 || retainedPixels > retainedPixelLimit) retained.values().next().value.unload()
     }, { rootMargin: '350px 0px' })
-    nearby.set(root, visibility)
+    horizon ||= new IntersectionObserver(entries => {
+      // 同一批内外圈通知顺序不固定。可见项先取得线程，下一帧再试加载。
+      const entering = []
+      for (const entry of entries) {
+        const target = nearby.get(entry.target)
+        if (!target) continue
+        target.latest = entry
+        if (entry.isIntersecting) entering.push(entry)
+        else target.prefetch(entry)
+      }
+      if (entering.length) requestAnimationFrame(() => {
+        for (const entry of entering) {
+          const target = nearby.get(entry.target)
+          if (target?.latest === entry) target.prefetch(entry)
+        }
+      })
+    }, { rootMargin: '1200px 0px' })
+    function prefetch(entry) {
+      if (near || instance || disposed) return
+      inView = false
+      if (entry.isIntersecting) {
+        if (speculative.size >= 2) return
+        show()
+        if (cancel) speculative.add(root)
+      } else if (cancel) {
+        release()
+        root.removeAttribute('aria-busy')
+      }
+    }
+    nearby.set(root, { visibility, prefetch })
+    horizon.observe(root)
     proximity.observe(root)
-  } else show()
+  } else {
+    near = true
+    show()
+  }
   return {
     root,
     // 雾港印版的颜色由纸张决定，阅读主题只改变外层 CSS。
     themeIndependent: !props,
     dispose() {
       disposed = true
+      horizon?.unobserve(root)
       proximity?.unobserve(root)
       nearby.delete(root)
       forget(parked)

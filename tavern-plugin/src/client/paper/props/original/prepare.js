@@ -23,26 +23,30 @@ function nextJob(queue) {
   return queue.values().next().value
 }
 
-function drain() {
+// 完成后只向已排队任务移交线程。队列清空、失败或中止时立即回收。
+function drain(reusable) {
   while (running < limit && pending.size) {
     const job = nextJob(pending)
     pending.delete(job)
     running++
-    job.start()
+    job.start(reusable)
+    reusable = null
   }
+  reusable?.terminate()
 }
 
 export function prepare({ block, skin, props }, ready, failed, visible) {
   let worker, url, timeout
   let done = false
-  function stop() {
+  function stop(reuse = false) {
     if (done) return
     done = true
     clearTimeout(timeout)
-    worker?.terminate()
+    if (reuse) worker.onmessage = worker.onerror = worker.onmessageerror = null
+    else worker?.terminate()
     if (url) URL.revokeObjectURL(url)
     if (!pending.delete(job)) running--
-    queueMicrotask(drain)
+    queueMicrotask(() => drain(reuse ? worker : null))
   }
 
   function fail(error) {
@@ -51,7 +55,8 @@ export function prepare({ block, skin, props }, ready, failed, visible) {
     failed(error)
   }
 
-  async function start() {
+  async function start(reusable) {
+    worker = reusable
     try {
       timeout = setTimeout(() => fail('绘制超时'), 30000)
       const { template, pins } = block.item
@@ -71,8 +76,10 @@ export function prepare({ block, skin, props }, ready, failed, visible) {
         }
       }
       source ||= new Blob([__DSH_PAPER_WORKER__], { type: 'text/javascript' })
-      url = URL.createObjectURL(source)
-      worker = new Worker(url, { name: 'paper-' + template })
+      if (!worker) {
+        url = URL.createObjectURL(source)
+        worker = new Worker(url, { name: 'paper-plates' })
+      }
       worker.onerror = (event) => {
         event.preventDefault()
         fail(event.message)
@@ -81,7 +88,7 @@ export function prepare({ block, skin, props }, ready, failed, visible) {
       worker.onmessage = ({ data: { plates, sizes } }) => {
         if (done) return
         for (const [key, size] of Object.entries(sizes)) Object.assign(plates[key], size)
-        stop()
+        stop(true)
         ready(plates)
       }
       worker.postMessage(input, transfer)
@@ -92,7 +99,7 @@ export function prepare({ block, skin, props }, ready, failed, visible) {
   const job = { start, visible }
   pending.add(job)
   queueMicrotask(drain)
-  return stop
+  return () => stop()
 }
 
 // 旧版道具的印版只读，动画缓冲和进度归各实例。最后一个使用者离开时
@@ -148,18 +155,18 @@ export function acquireEngraving(options, ready, failed, visible) {
       return false
     })
   }
-  let unschedule
   const user = {
     failed, visible,
     schedule() {
-      unschedule = schedulePaint(() => ready(edition.plates, undefined, edition.users.size > 1), visible)
+      ready(edition.plates, undefined, edition.users.size > 1)
     }
   }
   edition.users.add(user)
-  if (edition.plates) user.schedule()
+  if (edition.plates) queueMicrotask(() => {
+    if (edition.users.has(user)) user.schedule()
+  })
   return () => {
     if (!edition.users.delete(user)) return
-    unschedule?.()
     if (edition.users.size) return
     editions.delete(key)
     edition.stop?.()

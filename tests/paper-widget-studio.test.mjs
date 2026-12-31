@@ -10,6 +10,7 @@ import {
   DEFAULT_WIDGET_SPEC,
   auditWidgetHtml,
   buildWidgetDesignPrompt,
+  buildWidgetIteratePrompt,
   extractHtmlFromModelReply
 } from '../tavern-plugin/lib/paper-theater/widget-prompt.js'
 import { createPaperWidgetStore } from '../tavern-plugin/lib/paper-theater/widget-store.js'
@@ -111,6 +112,12 @@ test('widget-prompt 支持占位符替换、HTML 提取与静态体检', () => {
   assert.match(prompt, /window\.mountComponent = mountComponent/)
   assert.match(prompt, /!window\.__PAPER_HOST_BRIDGE__/)
   assert.match(prompt, /雾港夜航/)
+  for (const text of [prompt, buildWidgetIteratePrompt(DEFAULT_WIDGET_SPEC, VALID_WIDGET_HTML, '换肤')]) {
+    assert.match(text, /frames.onVisibility/)
+    assert.match(text, /frames.maxPixels/)
+    assert.match(text, /40 张混合卡/)
+    assert.match(text, /P50\/P95/)
+  }
 
   const extracted = extractHtmlFromModelReply('说明如下：\n```html\n' + VALID_WIDGET_HTML + '\n```')
   assert.equal(extracted.truncated, false)

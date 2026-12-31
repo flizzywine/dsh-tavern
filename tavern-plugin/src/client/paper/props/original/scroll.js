@@ -1068,6 +1068,7 @@ export function preparePlates({ skin }) {
   return { tile, key: stocks.keys().next().value }
 }
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   if (initialProps.prepared) {
     const { key, tile } = initialProps.prepared
     stocks.set(key, tile)
@@ -1112,7 +1113,7 @@ export function mountComponent(root, initialProps = {}) {
     read = false,
     preparing = false
   const stop = () => {
-    cancelAnimationFrame(raf)
+    frames.cancelAnimationFrame(raf)
     raf = 0
     then = 0
   }
@@ -1234,7 +1235,7 @@ export function mountComponent(root, initialProps = {}) {
       props.onStateChange({ ...props.state, ...next, open: p > 0, complete: p === b.L })
   }
   function queue() {
-    if (!raf && visible && !disposed && graph) raf = requestAnimationFrame(frame)
+    if (!raf && visible && !disposed && graph) raf = frames.requestAnimationFrame(frame)
   }
   function frame(now) {
     raf = 0

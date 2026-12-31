@@ -1062,6 +1062,7 @@ function el(tag, cls = '', text = '') {
   return e
 }
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   const host = el('div'),
     dom = host.attachShadow({ mode: 'open' }),
     unit = el('section', 'unit'),
@@ -1151,7 +1152,7 @@ export function mountComponent(root, initialProps = {}) {
     }
   }
   function wake() {
-    if (visible && live && ready && !raf) raf = requestAnimationFrame(frameLoop)
+    if (visible && live && ready && !raf) raf = frames.requestAnimationFrame(frameLoop)
   }
   function frameLoop(now) {
     raf = 0
@@ -1505,7 +1506,7 @@ export function mountComponent(root, initialProps = {}) {
     dirty = true
     ready = false
     release()
-    cancelAnimationFrame(raf)
+    frames.cancelAnimationFrame(raf)
     raf = 0
     if (S) discard(S)
     S = null
@@ -1643,7 +1644,7 @@ export function mountComponent(root, initialProps = {}) {
           resize()
         } else {
           cancel()
-          cancelAnimationFrame(raf)
+          frames.cancelAnimationFrame(raf)
           raf = 0
         }
       },

@@ -1,5 +1,6 @@
 // 纸上剧场自定义物理互动小组件受限 iframe 沙盒挂载器。
 // 遵循 sandbox="allow-scripts"（无 allow-same-origin），纹理经宿主转为 data URL 后通过 postMessage 注入。
+import { createFrames } from './original/frames.js'
 import { createEl, isReducedMotion } from './surface.js'
 
 const SANDBOX_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;"
@@ -58,15 +59,50 @@ function ensureRoot(){
   }
   return hostRoot;
 }
+// iframe 与宿主不同源。只传一条待执行帧请求，回调和输入留在沙盒内。
+var callbacks=new Map(),listeners=new Set(),seq=0,pending=0,visible=false;
+var input=false;
+function prioritize(){input=true;}
+window.addEventListener('pointerdown',prioritize,true);
+window.addEventListener('pointermove',prioritize,true);
+function schedule(){
+  if(visible&&callbacks.size&&!pending){
+    pending=++seq;
+    post('paper-widget:request',{id:pending,input:input});input=false;
+  }
+}
+var frames={
+  get visible(){return visible;},
+  onVisibility:function(fn){listeners.add(fn);return function(){listeners.delete(fn);};},
+  requestAnimationFrame:function(fn){var id=++seq;callbacks.set(id,fn);schedule();return id;},
+  cancelAnimationFrame:function(id){
+    callbacks.delete(id);
+    if(!callbacks.size&&pending){pending=0;post('paper-widget:cancel');}
+  }
+};
 function makeProps(payload){
   var p=Object.assign({},payload||{});
+  p.frames=frames;
   p.onStateChange=function(nextState){post('paper-widget:state',{state:nextState});};
   return p;
 }
 window.addEventListener('message',function(ev){
   var d=ev.data;
   if(!d||typeof d!=='object'||d.token!==token)return;
-  if(d.type==='paper-widget:init'||d.type==='paper-widget:update'){
+  if(d.type==='paper-widget:visibility'){
+    visible=d.visible;
+    listeners.forEach(function(fn){fn(visible);});
+    schedule();
+  }else if(d.type==='paper-widget:frame'){
+    if(!pending||pending!==d.id)return;
+    pending=0;
+    if(visible)Array.from(callbacks).forEach(function(pair){
+      if(callbacks.delete(pair[0]))pair[1](d.time-performance.timeOrigin);
+    });
+    schedule();
+  }else if(d.type==='paper-widget:init'||d.type==='paper-widget:update'){
+    visible=d.visible;
+    frames.maxPixels=d.maxPixels;
     var props=makeProps(d.props);
     var fn=window.mountComponent;
     if(typeof fn!=='function'){
@@ -90,7 +126,7 @@ window.addEventListener('message',function(ev){
   }else if(d.type==='paper-widget:dispose'){
     try{ro&&ro.disconnect();}catch(e){}
     try{instance&&typeof instance.dispose==='function'&&instance.dispose();}catch(e){}
-    instance=null;
+    callbacks.clear();listeners.clear();pending=0;instance=null;
   }
 });
 function notifyReady(){post('paper-widget:ready',{});}
@@ -166,6 +202,11 @@ export function mountWidgetSandbox(container, initial) {
   let disposed = false
   let iframe = null
   let iframeReady = false
+  let frames, frameId, generation = 0
+
+  function send(type, data) {
+    if (iframeReady) iframe?.contentWindow?.postMessage({ type, token: currentToken, ...data }, '*')
+  }
   let currentToken = ''
   let currentHtmlSignature = ''
   let resolvedTextures = {}
@@ -206,6 +247,8 @@ export function mountWidgetSandbox(container, initial) {
       iframe.contentWindow.postMessage({
         type,
         token: currentToken,
+        visible: frames.visible,
+        maxPixels: frames.maxPixels,
         props: buildWidgetProps()
       }, '*')
     } catch {}
@@ -219,6 +262,14 @@ export function mountWidgetSandbox(container, initial) {
       iframeReady = true
       if (statusNode) { statusNode.remove(); statusNode = null }
       postProps('paper-widget:init')
+    } else if (data.type === 'paper-widget:request' && frames && Number.isSafeInteger(data.id)) {
+      frames.cancelAnimationFrame(frameId)
+      if (data.input) frames.prioritize()
+      frameId = frames.requestAnimationFrame(time => {
+        send('paper-widget:frame', { id: data.id, time: performance.timeOrigin + time })
+      })
+    } else if (data.type === 'paper-widget:cancel') {
+      frames?.cancelAnimationFrame(frameId)
     } else if (data.type === 'paper-widget:resize') {
       const h = Math.max(120, Math.min(1800, Math.ceil(Number(data.height) || 260)))
       iframe.style.height = h + 'px'
@@ -237,6 +288,8 @@ export function mountWidgetSandbox(container, initial) {
     if (iframe?.contentWindow && !opts.demoMode) {
       try { iframe.contentWindow.postMessage({ type: 'paper-widget:dispose', token: currentToken }, '*') } catch {}
     }
+    frames?.dispose()
+    frames = null
     iframe?.remove()
     iframe = null
     iframeReady = false
@@ -252,6 +305,7 @@ export function mountWidgetSandbox(container, initial) {
 
   async function ensureLoadedAndMount(forceReload = false) {
     if (disposed) return
+    const version = ++generation
     if (opts.plain) { renderPlain(); return }
 
     const item = opts.block?.item || {}
@@ -269,8 +323,10 @@ export function mountWidgetSandbox(container, initial) {
 
     if (!forceReload && iframe && currentHtmlSignature === htmlSig) {
       const texSource = opts.inlineTextures || item.textures || {}
-      resolvedTextures = await resolveTextures(texSource)
-      if (!disposed) postProps('paper-widget:update')
+      const textures = await resolveTextures(texSource)
+      if (disposed || version !== generation) return
+      resolvedTextures = textures
+      postProps('paper-widget:update')
       return
     }
 
@@ -289,19 +345,20 @@ export function mountWidgetSandbox(container, initial) {
       try {
         rawHtml = await opts.loadWidgetHtml(item.widgetId, item.widgetVersion)
       } catch (err) {
-        if (!disposed) statusNode.textContent = (opts.block?.fallback ? opts.block.fallback + '\n' : '') + '（加载失败：' + String(err?.message || err) + '）'
+        if (!disposed && version === generation) statusNode.textContent = (opts.block?.fallback ? opts.block.fallback + '\n' : '') + '（加载失败：' + String(err?.message || err) + '）'
         return
       }
     }
-    if (disposed) return
+    if (disposed || version !== generation) return
     if (!rawHtml || !rawHtml.trim()) {
       statusNode.textContent = opts.block?.fallback || '尚未提供小组件 HTML'
       return
     }
 
     if (!opts.demoMode) {
-      resolvedTextures = await resolveTextures(opts.inlineTextures || item.textures || {})
-      if (disposed) return
+      const textures = await resolveTextures(opts.inlineTextures || item.textures || {})
+      if (disposed || version !== generation) return
+      resolvedTextures = textures
     }
 
     currentToken = randomToken()
@@ -314,6 +371,10 @@ export function mountWidgetSandbox(container, initial) {
     })
     frame.srcdoc = buildInjectedHtml(rawHtml, currentToken, Boolean(opts.demoMode))
     iframe = frame
+    if (!opts.demoMode) {
+      frames = createFrames(frame)
+      frames.onVisibility(visible => send('paper-widget:visibility', { visible }))
+    }
     root.append(frame)
     if (opts.demoMode && statusNode) { statusNode.remove(); statusNode = null }
   }

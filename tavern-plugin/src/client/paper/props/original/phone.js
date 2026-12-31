@@ -979,6 +979,7 @@ export function preparePlates({ skin }) {
   return { tile: grain(key), key }
 }
 export function mountComponent(root, initialProps = {}) {
+  const frames = initialProps.frames || globalThis
   if (initialProps.prepared) {
     const { key, tile } = initialProps.prepared
     if (tiles.has(key)) tile.close?.()
@@ -1200,14 +1201,14 @@ export function mountComponent(root, initialProps = {}) {
     } else draw()
   }
   function schedule() {
-    if (!raf && !dead && visible && !plain()) raf = requestAnimationFrame(frame)
+    if (!raf && !dead && visible && !plain()) raf = frames.requestAnimationFrame(frame)
   }
   function resetPose() {
     aim = { u: 0, v: 0, l: 0, dx: 0, dy: 0 }
     if (reduce()) Object.assign(t, aim)
   }
   function halt() {
-    if (raf) cancelAnimationFrame(raf)
+    if (raf) frames.cancelAnimationFrame(raf)
     raf = 0
     last = 0
     clearTimeout(wheelTimer)

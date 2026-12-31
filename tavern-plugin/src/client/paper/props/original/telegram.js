@@ -1,3 +1,4 @@
+import { createRestLayer } from './still.js'
 import { motionPreference } from './motion.js'
 
 /* DSH Tavern · 纸上剧场 / III   雾港密电
@@ -1101,6 +1102,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.film = $('.film')
       this.film.d = D
       this.ctx = this.film.getContext('2d')
+      this.rest = createRestLayer(prepared, 'film', this.ctx)
       this.words = $('.words')
       this.words.textContent = text
       this.btn = $('button')
@@ -1162,16 +1164,22 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.settle()
     }
     disconnectedCallback() {
+      this.rest.invalidate()
       frames.cancelAnimationFrame(this.idle)
       this.dropCapture()
       this.motion.removeEventListener?.('change', this.reduce)
       this.observer?.disconnect()
     }
     paint() {
+      this.words.hidden = this.p === 0
+      if (!this.p) return this.rest.paint(() => this.draw())
+      this.rest.invalidate()
+      this.draw()
+    }
+    draw() {
       g = this.ctx
       g.setTransform(D, 0, 0, D, 0, -270 * D)
       g.clearRect(0, 270, W, H - 270)
-      this.words.hidden = this.p === 0
       peel(this.p)
       g = null
     }

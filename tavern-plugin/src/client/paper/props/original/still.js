@@ -46,3 +46,32 @@ export function showStill(plates, canvas, width, height) {
   canvas.width = canvas.height = 1
   return still
 }
+
+// 同一印版、同一图层、同一物理尺寸才能复用。借用已挂载实例的静止像素，
+// 不保留额外位图。动态绘制、改变尺寸和卸载前必须撤销借用资格。
+const layers = new WeakMap()
+export function createRestLayer(plates, name, ctx) {
+  const canvas = ctx.canvas
+  let peers
+  if (plates) {
+    if (!layers.has(plates)) layers.set(plates, new Map())
+    const group = layers.get(plates)
+    if (!group.has(name)) group.set(name, new Set())
+    peers = group.get(name)
+  }
+  return {
+    invalidate() { peers?.delete(canvas) },
+    paint(draw) {
+      if (peers?.has(canvas)) return
+      const source = peers && [...peers].find(c => c.width === canvas.width && c.height === canvas.height)
+      if (source) {
+        ctx.save()
+        ctx.resetTransform()
+        ctx.globalCompositeOperation = 'copy'
+        ctx.drawImage(source, 0, 0)
+        ctx.restore()
+      } else draw()
+      peers?.add(canvas)
+    },
+  }
+}
