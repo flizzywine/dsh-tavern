@@ -14,6 +14,10 @@ function cloneSpec(spec) {
   return JSON.parse(JSON.stringify(normalizeWidgetSpec(spec)))
 }
 
+function textureBrief(slot) {
+  return [slot.label || slot.key, slot.description].filter(Boolean).join('，')
+}
+
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -169,7 +173,8 @@ export function createWidgetStudio({ React, rpc }) {
     const [textures, setTextures] = React.useState({})
     const [texUploads, setTexUploads] = React.useState({})
     const [texPrompts, setTexPrompts] = React.useState({})
-    const [texBusy, setTexBusy] = React.useState('')
+    const [texBusy, setTexBusy] = React.useState({})
+    const textureRequests = React.useRef(new Map())
     const [busy, setBusy] = React.useState(false)
     const [status, setStatus] = React.useState('')
     const [error, setError] = React.useState('')
@@ -208,9 +213,16 @@ export function createWidgetStudio({ React, rpc }) {
       return list
     }
 
+    function resetTextureDrafts() {
+      textureRequests.current.clear()
+      setTexPrompts({})
+      setTexBusy({})
+    }
+
     async function loadWidget(id) {
       if (!id) {
         const fresh = cloneSpec(DEFAULT_WIDGET_SPEC)
+        resetTextureDrafts()
         setSelectedId('')
         setSpec(fresh)
         setHtml('')
@@ -229,6 +241,7 @@ export function createWidgetStudio({ React, rpc }) {
         if (!mountedRef.current) return
         const w = res.widget
         const nextSpec = cloneSpec(w)
+        resetTextureDrafts()
         setSelectedId(w.id)
         setSpec(nextSpec)
         setHtml(w.html || '')
@@ -377,41 +390,49 @@ export function createWidgetStudio({ React, rpc }) {
       }
     }
 
-    async function handleUploadTexture(slotKey, file) {
-      if (!file) return
+    // 同名槽位可以出现在多个组件中。切换、清除或覆盖后，丢弃之前的异步结果。
+    function cancelTexture(slotKey) {
+      textureRequests.current.delete(slotKey)
+      setTexBusy(prev => ({ ...prev, [slotKey]: false }))
+    }
+
+    async function updateTexture(slotKey, load, generating) {
+      const request = Symbol()
+      textureRequests.current.set(slotKey, request)
+      const current = () => mountedRef.current && textureRequests.current.get(slotKey) === request
+      setTexBusy(prev => ({ ...prev, [slotKey]: generating }))
+      setError('')
       try {
-        const base64 = await fileToBase64(file)
-        const mime = file.type || 'image/png'
+        const { base64, dataUrl } = await load()
+        if (!current()) return
         setTexUploads(prev => ({ ...prev, [slotKey]: base64 }))
-        setTextures(prev => ({ ...prev, [slotKey]: `data:${mime};base64,${base64}` }))
-        setStatus(`已载入槽位 ${slotKey} 预览图，点击「保存」持久化`)
+        setTextures(prev => ({ ...prev, [slotKey]: dataUrl }))
+        setStatus(`已${generating ? '生成' : '载入'}槽位 ${slotKey} 纹理，点击「保存」写入小组件`)
       } catch (err) {
-        setError(err?.message || '读取纹理图片失败')
+        if (current()) setError(err?.message || (generating ? '纹理生图失败' : '读取纹理图片失败'))
+      } finally {
+        if (current()) cancelTexture(slotKey)
       }
     }
 
-    async function handleGenerateTexture(slot) {
-      const prompt = String(texPrompts[slot.key] || `${slot.label}，干净无字无折痕的平面材质纹理贴图`).trim()
-      setTexBusy(slot.key)
-      setError('')
-      try {
-        const res = await rpc('paperTheater', {
-          op: 'widgetGenerateTexture',
-          prompt,
-          width: 768,
-          height: 768,
-          background: 'opaque',
-          slotKey: slot.key
-        }, sessionId)
-        if (!mountedRef.current) return
-        setTexUploads(prev => ({ ...prev, [slot.key]: res.base64 }))
-        setTextures(prev => ({ ...prev, [slot.key]: res.dataUrl }))
-        setStatus(`已生成槽位 ${slot.key} 纹理，点击「保存」写入小组件`)
-      } catch (err) {
-        if (mountedRef.current) setError(err?.message || '纹理生图失败')
-      } finally {
-        if (mountedRef.current) setTexBusy('')
-      }
+    function handleUploadTexture(slotKey, file) {
+      if (!file) return
+      return updateTexture(slotKey, async () => {
+        const base64 = await fileToBase64(file)
+        return { base64, dataUrl: `data:${file.type || 'image/png'};base64,${base64}` }
+      }, false)
+    }
+
+    function handleGenerateTexture(slot) {
+      const draft = texPrompts[slot.key]
+      return updateTexture(slot.key, () => rpc('paperTheater', {
+        op: 'widgetGenerateTexture',
+        prompt: draft?.text?.trim() || textureBrief(slot),
+        width: 768,
+        height: 768,
+        background: draft?.transparent ? 'transparent' : 'opaque',
+        slotKey: slot.key
+      }, sessionId), true)
     }
 
     async function handleImportHtmlFile(ev) {
@@ -588,6 +609,7 @@ export function createWidgetStudio({ React, rpc }) {
               previewTextures[slot.key] && h('button', {
                 type: 'button', className: 'pt-mgr-btn',
                 onClick: () => {
+                  cancelTexture(slot.key)
                   setTexUploads(prev => ({ ...prev, [slot.key]: 'CLEAR' }))
                   setTextures(prev => { const n = { ...prev }; delete n[slot.key]; return n })
                 }
@@ -596,15 +618,26 @@ export function createWidgetStudio({ React, rpc }) {
             imageReady && h('div', { className: 'pt-studio-tex-gen' },
               h('input', {
                 type: 'text', className: 'pt-mgr-input',
-                placeholder: '可选：用 DSHT 配图渠道生成干净平面纹理',
-                value: texPrompts[slot.key] || '',
-                onChange: e => setTexPrompts(prev => ({ ...prev, [slot.key]: e.target.value }))
+                'aria-label': slot.label + '素材描述',
+                placeholder: textureBrief(slot),
+                value: texPrompts[slot.key]?.text || '',
+                onChange: e => {
+                  const text = e.target.value
+                  setTexPrompts(prev => ({ ...prev, [slot.key]: { ...prev[slot.key], text } }))
+                }
               }),
+              h('label', null, h('input', {
+                type: 'checkbox', checked: Boolean(texPrompts[slot.key]?.transparent),
+                onChange: e => {
+                  const transparent = e.target.checked
+                  setTexPrompts(prev => ({ ...prev, [slot.key]: { ...prev[slot.key], transparent } }))
+                }
+              }), '透明底'),
               h('button', {
                 type: 'button', className: 'pt-mgr-btn pt-mgr-btn-pill',
-                disabled: texBusy === slot.key,
+                disabled: busy || texBusy[slot.key],
                 onClick: () => void handleGenerateTexture(slot)
-              }, texBusy === slot.key ? '生成中…' : '生图')
+              }, texBusy[slot.key] ? '生成中…' : '生图')
             )
           )),
           h('div', { className: 'pt-mgr-actions', style: { marginTop: '12px' } },

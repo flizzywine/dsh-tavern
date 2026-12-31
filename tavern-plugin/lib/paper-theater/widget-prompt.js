@@ -108,15 +108,35 @@ export const DEFAULT_WIDGET_SPEC = Object.freeze({
     subtitle: 'NO.'
   },
   textureSlots: [
-    { key: 'body', label: '主体表面纹理', description: '金属或外壳底纹平面图' },
-    { key: 'face', label: '正面盘面底图', description: '表盘刻度或插画平面图' },
-    { key: 'emblem', label: '徽章印记', description: '中心或背面纹章图案' }
+    { key: 'body', label: '主体表面纹理', description: '正视黄铜外壳，细密拉丝沿边缘分布，中央为表盘留空' },
+    { key: 'face', label: '正面盘面底图', description: '正视圆形表盘，外缘细刻度，中央与下部留白供指针和读数叠加' },
+    { key: 'emblem', label: '徽章印记', description: '独立金属纹章，轮廓完整，边缘清晰，中央留白' }
   ],
   sampleTheme: '雾港夜航',
   extraRequirements: ''
 })
 
 export const MAX_WIDGET_HTML_BYTES = 1024 * 1024
+
+// 工坊、工作台工具和独立插件只在发送请求前添加一次素材约束。
+export function buildWidgetTexturePrompt(description, background = 'opaque') {
+  const brief = String(description || '').trim()
+  if (!brief) throw new Error('请输入有效的纹理生图提示词')
+  const backing = background === 'transparent'
+    ? 'Background: 只画指定部件，保留完整轮廓和干净的半透明边缘。轮廓外用真实透明通道，不画白底、棋盘格或外投影。'
+    : background === 'auto'
+      ? '按素材用途选择背景。独立部件保留透明轮廓，整面底纹铺满画幅。'
+      : '使用不透明背景，底纹铺满画幅，边缘不留多余画框。'
+  const prompt = [
+    '为互动道具制作一张可复用的无字平面素材。按以下美术描述保留指定的材质、配色、构图和固定装饰。',
+    brief,
+    '正视、平展、无透视。只交付指定图层，不画展示场景、手、界面、水印、其他活动部件或动作中的光影。',
+    '文字区按描述留白，保留细腻的低对比底纹，装饰避开排字区。不要绘制文字、数字、伪文字、占位符或排版辅助线。保留材质细节，避免满幅随机噪点。',
+    backing
+  ].join('\n')
+  if (prompt.length > 32000) throw new Error('素材描述加上制图要求超过 32000 字符，请缩短描述')
+  return prompt
+}
 
 function singleLine(v, maxLen = 200) {
   return String(v ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, maxLen)
@@ -265,11 +285,13 @@ const performanceRequirements = `### 性能与集成（硬性要求）
 
 保留物理骨架、表面材质、任意剧情文字三层解耦，精美实物质感、4～5 套材质、可选纹理、五态、离线单 HTML 和现有宿主接口。示例仅作数据。先在 HTML 注释中写出初始化、静止、动画、拖拽、离屏各阶段的工作、触发条件、像素与耗时预算、缓存失效和释放时机。
 
-1. **先制版，再按需合成。** 默认用 Canvas 2D 与 CSS transform。微纹理、光照、复杂光学和弯折几何预计算，实时层使用缓存采样、查找表、网格或局部重绘。仅在实测必要且有降级时用 WebGL。禁止逐帧全图读写像素、光线追踪、重新生成噪点和排版、反复大半径模糊或分配画布。交互可局部采样，停止后补全精细画面。保留文字清晰度、物理过程、核心效果和最终静态精度。
+1. **制作期预制固定美术，运行时只排字和互动。** 用压缩的无字底图、透明部件或静态矢量图交付纸纤维、磨损、雕花和固定阴影。裁掉多余透明边并记回原位置，共用相同素材。保留原始精度、细线、透明边缘和物理细节。首次打开、滚动回看、换字和首次互动都禁止现场生成固定美术，包括放进 Worker 延后生成。只解码当前状态所需素材。
+   - 比较无损 WebP 和 PNG，对不透明连续色调图再试高质量 WebP 或 JPEG。检查明暗背景上的细线、齿孔、透明边和拖拽中间帧，选通过画质检查且字节最少的版本。单文件 HTML 上限 1 MiB，单张上传图上限 8 MiB。大图放在纹理槽位，避免按皮肤或实例重复内嵌。
+   - 在原图坐标中标明 fields 和 skin.labels 的排字框、对齐、裁切和揭示时机。文字随所属部件运动，隐藏线索不得出现在封面。用两组不同正文验证固定图一致、可见文字各自正确。
 2. **沿用 window.mountComponent(root, props)，返回 update(nextProps) 与 dispose()。** 宿主提供可选 props.frames，读取 frames.visible，用 frames.onVisibility(fn) 订阅变化并保存其返回的退订函数。仅有真实变化时用 frames.requestAnimationFrame(fn) 排一帧，用 frames.cancelAnimationFrame(id) 撤销。每实例最多一个待绘回调。旧宿主和独立 Demo 缺少此能力时用轻量共享适配器。离屏、后台或折叠即取消动画和排队，保存逻辑状态，恢复只画当前状态。静止时无持续 RAF、计时器或绘制，时钟只在可见且读数变化时低频更新。禁止自建永久循环、每卡 Worker 或成批观察器。
-3. **分层缓存 Surface Plates。** 按真实依赖组合材质、字段、纹理版本和尺寸档，复用只读材质与微纹理，隔离文字印版和实例动态状态，缓存文字量测和折行。update 仅重做变更部分。按宿主提供的 frames.maxPixels（若有，为单层建议上限）、DPR 和面积分档，ResizeObserver 合并通知，避免一像素抖动触发重制。另设总像素和字节预算，引用计数或 LRU 淘汰闲置项。RGBA 每像素 4 字节只是下限，计入中间板、双缓冲、ImageBitmap 和 GPU 副本。优先保障文字、当前操作和最终画面。禁止复制全图库或预制所有皮肤。
-4. **渐进挂载，输入优先。** 先显示语义内容和廉价真实预览，优先可见项，限量分批细化。可用时复用宿主后台制版，否则主线程分片，沙盒不依赖 Worker。滚动和换肤保留已有静态画面，纹理异步解码失败回退程序化材质。缩略图和互动首帧共用相同数据与失效规则。尺寸、状态、主题、纹理或版本变化时取消或丢弃过期结果。手势开始只读一次布局，pointermove 仅记录最新输入并请求帧，合并同帧事件，优先当前触点，非热区允许阅读滚动。完成后才调用 onStateChange。plain 只输出可复制文字，零画布。dispose 取消帧、计时器、后台任务，解除监听和观察，关闭位图并释放缓冲。
-5. **交付可复测的诊断入口。** 独立 Demo 默认 390px，另测 320/680px。真实宿主用至少 40 张混合卡，含多种物理形态、排版和新组件。同设备、DPR、降速、轨迹和数量至少跑三轮，测冷启动、首次显示、制版、往返滚动、触控拖拽、反复挂卸、快速换肤、纹理失败、reducedMotion 和 plain。报告可见完整率、滚动与拖拽的 P50/P95 帧间隔和 FPS、超过 50ms 的长任务、常驻画布数与像素、内存、离屏及静止 RAF 和 Worker 任务数。核对文字、状态、触摸、缩略图和释放。以 60 FPS、P95 接近 16.7ms 为目标，区分真机和模拟，未测项明确标注，未达标定位瓶颈并复测。不得隐藏可见卡片、缩短交互或简化基准。`
+3. **分开缓存底图和排版。** 固定图按素材版本和尺寸档共享，不含剧情字段。文字按所属部件、内容、字体和排版宽度缓存，实例状态独立。update 仅重做变更部分。按宿主提供的 frames.maxPixels（若有，为单层建议上限）、DPR 和面积分档，ResizeObserver 合并通知，避免一像素抖动触发重制。另设总像素和字节预算，引用计数或 LRU 淘汰闲置项。RGBA 每像素 4 字节只是下限，计入中间板、双缓冲、ImageBitmap 和 GPU 副本。优先保障文字、当前操作和最终画面。禁止复制全图库或同时解码所有皮肤。
+4. **阅读时直接显示当前状态的成图和可选中文字。** 首次操作需要变形时才合成相关部件。滚动和换肤保留可用画面，缺图时用内置静态样式保留文字与操作。缩略图和互动首帧共用相同数据与失效规则。尺寸、状态、主题、纹理或版本变化时取消或丢弃过期结果。手势开始只读一次布局，pointermove 仅记录最新输入并请求帧，合并同帧事件，优先当前触点，非热区允许阅读滚动。完成后才调用 onStateChange。plain 只输出可复制文字，零画布。dispose 取消帧、计时器、后台任务，解除监听和观察，关闭位图并释放缓冲。
+5. **交付可复测的诊断入口。** 独立 Demo 默认 390px，另测 320/680px。真实宿主用至少 40 张混合卡，含多种物理形态、排版和新组件。同设备、DPR、降速、轨迹和数量至少跑三轮，测冷启动、首次显示、解码、桌面内层滚动区快速下拉再回顶、触控拖拽、反复挂卸、快速换肤、纹理失败、reducedMotion 和 plain。用两组不同剧情验证底图复用和排字更新。报告固定美术生成次数（应为零）、可见完整率、滚动与拖拽的 P50/P95 帧间隔和 FPS、超过 50ms 的长任务、常驻画布数与像素、内存、离屏及静止 RAF 和 Worker 任务数。核对文字、状态、触摸、缩略图和释放。以 60 FPS、P95 接近 16.7ms 为目标，区分真机和模拟，未测项明确标注，未达标定位瓶颈并复测。不得隐藏可见卡片、缩短交互或简化基准。`
 
 export function buildWidgetDesignPrompt(rawSpec) {
   const spec = normalizeWidgetSpec(rawSpec)
@@ -278,7 +300,7 @@ export function buildWidgetDesignPrompt(rawSpec) {
   const skinSummary = spec.skinPresets.map(p => `${p.label}（\`${p.key}\`）`).join(' / ')
   const slotSummary = spec.textureSlots.length
     ? spec.textureSlots.map(s => `\`${s.key}\`（${s.label}${s.description ? '：' + s.description : ''}）`).join('、')
-    : '无外部纹理槽位（纯程序化材质）'
+    : '无外部纹理槽位，使用内置静态素材'
   const extraBlock = spec.extraRequirements
     ? `\n- **补充要求**：${spec.extraRequirements}`
     : ''
@@ -304,25 +326,25 @@ export function buildWidgetDesignPrompt(rawSpec) {
 
 ### 1. 物理交互骨架层（通用、与题材无关）
 
-- 采用「**离屏表面贴图板（Offscreen Surface Plates） + 实时物理变形/光学舞台（Physics Stage）**」双阶段绘制：
-  - **合成阶段**：根据当前材质预设、平面纹理槽位和动态文本，在离屏 Canvas 上合成道具各部件的表面图板。
+- 按阅读和操作分配工作，保留完整物理反馈。
+  - **阅读阶段**直接显示当前状态的预制图与动态文字。需要变形时才将参与动作的图层和对应文字合成局部纹理。
   - **交互阶段**：通过真实物理反馈呈现器物手感（如折纸/翻页弯曲、撕裂、抽拉阻尼、旋转/拨动卡顿感、翻面透视、暗房显影、按压回弹、随视角/拖拽移动的材质高光与阴影）。
 - 支持**完整五态**：初始态、拖拽/操作中、完成态、已读重开态、纯文本/减少动效降级态。
 - 交互同时支持 **鼠标/触控拖拽、点击快捷触发、键盘操作（\`Enter\`/\`Space\`/方向键/\`Escape\` 复原）**，并提供语义化 ARIA 标签。
 
 ### 2. 统一表面材质与纹理层（\`SurfaceSkin\`，供 LLM 生成时实时换皮）
 
-组件必须接受统一的 \`skin\` 对象，并同时支持**程序化材质切换**与**外部平面纹理覆盖**：
+组件必须接受统一的 \`skin\` 对象，并同时支持**预制材质切换**与**外部平面纹理覆盖**：
 
-- **内置程序化材质预设（\`skin.preset\`）**：必须实现上述全部 ${spec.skinPresets.length} 套材质预设（无需外部图片即可离线合成），支持中文名与英文键名匹配，未命中时优雅回退到最接近预设。
-  - 每套材质必须包含与其物理属性一致的**程序化表面微纹理与光影**（如纸纤维/折痕、皮革纹/缝线、金属拉丝/氧化高光、塑料斜向反光/划痕、木纹、扫描线/辉光等），不能只是换个纯色背景。
+- **内置材质预设（\`skin.preset\`）**：必须实现上述全部 ${spec.skinPresets.length} 套材质预设（离线可用，允许复用内置静态矢量图和纹理），支持中文名与英文键名匹配，未命中时优雅回退到最接近预设。
+  - 每套材质保留真实纹理与光影差异。固定纤维、拉丝、缝线等随素材交付，随视角变化的高光和投影由互动层控制。
 - **通用内置矢量徽章/印记库**（通过 \`skin.emblem\` 切换，默认自适应或设为 \`none\`）：
   \`compass\`（罗盘）、\`star\`（星芒）、\`anchor\`（海锚）、\`wing\`（羽翼）、\`crown\`（皇冠）、\`seal\`（圆章）、\`gear\`（齿轮/几何）、\`crest\`（纹章）、\`none\`（无）。
 - **可由 LLM 动态覆写的器物文字标签**（全部走 \`skin.labels\`，有通用中性默认值，绝不硬编码特定故事名词）：
   如 \`header\`（机构/发行方/抬头）、\`stamp\`（印章/状态字样）、\`seal\`（封条/警示文字）、\`subtitle\`（编号前缀/副标）等。
 - **标准平面纹理槽位（\`textures\`）**：
   - 允许传入任意干净的平面图片（\`HTMLImageElement\` / \`ImageBitmap\` / Data URL / Blob URL）覆盖槽位：${slotSummary}。
-  - **关键原则**：上传者只需提供普通平面图；**折痕、边缘倒角、划痕磨损、齿孔撕口、压印凹凸、环境高光反射、暗房显影或屏幕扫描线必须由物理层自动叠加在纹理之上**。槽位未提供图片或解码失败时，无缝回退到程序化材质。
+  - 以部件的原图坐标约定排字框、对齐方式、遮挡顺序与变形锚点。把 fields 和 skin.labels 排在无字底图与前景印记之间，文字跟随所属部件裁切、撕裂、弯折。换字只重排受影响区域。缺图时回退到内置静态样式。
 
 ### 3. 剧情字段与动态排版层（适配 LLM 任意输出）
 
@@ -332,7 +354,7 @@ export function buildWidgetDesignPrompt(rawSpec) {
 - **禁止硬编码字库或固定换行**：
   - 严禁手写矢量笔画表拼汉字（换字必缺字）。
   - 严禁依赖手工断行符或固定字数排版。
-  - 所有中英文与标点必须通过真实宽度测量（Canvas \`measureText\` 自动折行，或静止态叠加可选中的透明 DOM 文字层）实现**任意长度自动换行**；长正文自动分页或优雅展开/滚动，空可选字段自动隐藏对应元素。
+  - 所有中英文与标点必须通过真实宽度测量（Canvas \`measureText\` 自动折行，或静止态使用可选中的 DOM 文字层）实现**任意长度自动换行**；长正文自动分页或优雅展开/滚动，空可选字段自动隐藏对应元素。
 - **纯文本降级**：当传入 \`plain: true\` 时，不渲染 Canvas，直接按阅读顺序输出语义化、可复制的纯文本内容。
 
 ---
@@ -379,7 +401,7 @@ ${performanceRequirements}
 
 1. **模拟 LLM 标记输入框**：可直接编辑 \`${syntaxLine}\`（带可选 \`风格=\`/\`抬头=\` 等）实时驱动组件重绘，并提供 3 个不同题材/材质的一键切换示例。
 2. **快捷材质与徽章切换**：一键切换本组件的全部内置材质预设与矢量徽章。
-3. **表面纹理槽位上传**：为每个纹理槽位提供 \`<input type="file" accept="image/*">\` 上传按钮与“清除回退程序化材质”按钮，验证任意平面图叠加材质高光/磨损/形变后的贴合效果。
+3. **表面纹理槽位上传**：为每个纹理槽位提供 \`<input type="file" accept="image/*">\` 上传按钮与“清除并恢复内置素材”按钮，验证任意平面图叠加材质高光/磨损/形变后的贴合效果。
 4. **环境与降级开关**：切换 390px 手机窄屏 / 宽屏、明暗主题（书卷/夜读/连读）、减少动效（\`reducedMotion\`）、纯文本模式（\`plain\`），以及一键重置状态。
 
 ---
@@ -387,14 +409,14 @@ ${performanceRequirements}
 ## 四、输出要求
 
 - 直接输出完整可运行的单个 \`.html\` 代码（放在 \`\`\`html 代码块中，不省略实现、不用 \`// ...\` 占位）。
-- 代码注释使用简体中文，模块化分节（公共材质微纹理与预设 → 矢量徽章 → 离屏图板合成 → 物理交互引擎 → \`mountComponent\` 导出 → 独立预览沙盒）。
+- 代码注释使用简体中文，模块化分节（预制素材与皮肤 → 动态排版 → 按需合成 → 物理交互引擎 → \`mountComponent\` 导出 → 独立预览沙盒）。
 - 代码后简要列出：支持的字段语法、内置材质预设清单、暴露的纹理槽位、以及可触发的状态变更事件。`
 }
 
 export function buildWidgetIteratePrompt(rawSpec, currentHtml, instruction) {
   const spec = normalizeWidgetSpec(rawSpec)
   const skinSummary = spec.skinPresets.map(p => `${p.label}(${p.key})`).join('、')
-  const slotSummary = spec.textureSlots.map(s => `${s.key}(${s.label})`).join('、') || '无'
+  const slotSummary = spec.textureSlots.map(s => `${s.key}(${s.label}${s.description ? '，' + s.description : ''})`).join('、') || '无'
   return `你正在迭代优化「DSH Tavern · 纸上剧场」的自定义物理互动小组件 Demo HTML。
 
 ## 当前组件规范摘要
@@ -430,6 +452,7 @@ export function buildWidgetSpecAssistPrompt(idea) {
 材质预设请按道具物理形态从以下材质族选取或自行设计 4~5 套贴合的预设（格式为 {"key":"英文短横线键","label":"中文名"}）：
 ${familyList}
 
+只为需要替换的底图或活动部件分配 textureSlots，最多 6 个。每个 description 描述一张预制无字素材，包含构图、固定细节、留白和边缘要求。可改文字由 fields 和 labels 提供。
 可用徽章键：${Object.keys(WIDGET_EMBLEM_PRESETS).join(', ')}
 
 请只输出严格合法的 JSON 对象（不要附加解释文字），字段结构如下：
@@ -453,7 +476,7 @@ ${familyList}
     "subtitle": "NO."
   },
   "textureSlots": [
-    { "key": "body", "label": "主体表面纹理", "description": "简短说明" }
+    { "key": "body", "label": "主体无字底图", "description": "画幅比例、材质、固定装饰和排字留白位置，不含示例文字" }
   ],
   "sampleTheme": "默认示例题材",
   "note": "给剧情模型的一行使用说明"

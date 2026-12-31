@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readPluginArchive } from '../tavern-plugin/lib/domain/user-plugin-install.js'
 import { createPluginDataStore } from '../tavern-plugin/lib/domain/plugin-data-store.js'
+import { buildWidgetTexturePrompt } from '../tavern-plugin/lib/paper-theater/widget-prompt.js'
 import { buildAll, installLocal, packZip } from '../tavern-plugin/packages/dsh-tavern-paper-theater/build.mjs'
 import { callHost } from '../tavern-plugin/packages/dsh-tavern-paper-theater/src/client/transport.js'
 import { createTransport } from '../tavern-plugin/packages/dsh-tavern-paper-theater/src/server/transport.js'
@@ -50,8 +51,13 @@ test('从独立安装目录运行纸上剧场，保存、重载、导入导出�
   const { apply } = await import(pathToFileURL(join(plugin, 'lib/index.js')))
   const storage = createPluginDataStore({ dataRoot: dir })
   let section, widgetTool
+  const images = []
   const tavern = {
     ...host(),
+    generateImage(input) {
+      images.push(input)
+      return { data: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64') }
+    },
     getGameCardId: ({ gameId }) => gameId + '.json',
     readPluginData: () => storage.read(pkg.name),
     updatePluginData: fn => storage.update(pkg.name, fn),
@@ -75,6 +81,11 @@ test('从独立安装目录运行纸上剧场，保存、重载、导入导出�
   await widgetTool.execute({ action: 'save', widget })
   await rpc('widgetSave', { widget: { id: 'dial', name: '新仪表盘' } })
   assert.match(await widgetTool.execute({ action: 'get', id: 'dial' }), /新仪表盘/)
+  const brief = '圆形铜表盘，外缘细刻度，中央留白'
+  await rpc('widgetGenerateTexture', { prompt: brief, background: 'opaque' })
+  await widgetTool.execute({ action: 'generate_texture', id: 'dial', slotKey: 'face', texturePrompt: brief, background: 'transparent' })
+  assert.deepEqual(images.map(i => i.prompt), [buildWidgetTexturePrompt(brief), buildWidgetTexturePrompt(brief, 'transparent')])
+  assert.match(await widgetTool.execute({ action: 'get', id: 'dial' }), /"digest"/)
   const { base64, filename } = await callHost(tavern, 'paper-theater:pack-export', { sessionId: 'a', scope: 'selected' })
   const { preview } = await callHost(tavern, 'paper-theater:pack-inspect', { sessionId: 'a', base64, filename })
   const { groupId, view } = await rpc('applyImport', { card, importId: preview.importId })

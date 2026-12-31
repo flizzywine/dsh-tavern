@@ -30,7 +30,7 @@ import {
   unpackPaperTheaterArchive
 } from '../../../../lib/paper-theater/pack.js'
 import { createPaperWidgetStore } from '../../../../lib/paper-theater/widget-store.js'
-import { auditWidgetHtml, WIDGET_EMBLEM_PRESETS } from '../../../../lib/paper-theater/widget-prompt.js'
+import { auditWidgetHtml, buildWidgetTexturePrompt, WIDGET_EMBLEM_PRESETS } from '../../../../lib/paper-theater/widget-prompt.js'
 import harborManifest from '../../../../lib/paper-theater/reading.json'
 import basicManifest from '../../../../lib/paper-theater/basic.json'
 
@@ -129,12 +129,10 @@ export function createStandalonePaperTheater({
 
   async function generateWidgetTexture({ prompt, width = 768, height = 768, background = 'opaque', slotKey = 'body' } = {}) {
     check(typeof generateImage === 'function', '当前环境未配置生图渠道，请先安装并启用配图插件')
-    const cleanPrompt = String(prompt || '').trim()
-    check(cleanPrompt.length > 0 && cleanPrompt.length <= 32000, '请输入有效的纹理生图提示词')
     const w = Number.isInteger(Number(width)) ? Math.max(256, Math.min(2048, Number(width))) : 768
     const h = Number.isInteger(Number(height)) ? Math.max(256, Math.min(2048, Number(height))) : 768
     const bg = ['auto', 'opaque', 'transparent'].includes(background) ? background : 'opaque'
-    const result = await generateImage({ prompt: cleanPrompt, width: w, height: h, background: bg, promptPreset: 'no-style' })
+    const result = await generateImage({ prompt: buildWidgetTexturePrompt(prompt, bg), width: w, height: h, background: bg, promptPreset: 'no-style' })
     check(result, '生图接口未返回有效图片数据')
     let bytes
     if (result.data) bytes = Buffer.from(result.data)

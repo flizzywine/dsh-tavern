@@ -37,7 +37,7 @@ export function registerPaperWidgetTools({ chatForSession, paperTheater, str, to
         description: 'save 时的小组件对象：包含 name, trigger, aliases, note, morph, interaction, fieldNames, minFields, sample, skinPresets, defaultSkin, defaultEmblem, labels, textureSlots, sampleTheme, html'
       },
       slotKey: { type: 'string', description: 'generate_texture 目标纹理槽位键名（如 body / face / emblem）' },
-      texturePrompt: { type: 'string', description: 'generate_texture 生图提示词（请描述干净平面材质/底图，不含折痕/阴影/扫描线）' },
+      texturePrompt: { type: 'string', description: '描述单张无字底图或独立部件的材质、构图、固定装饰和排字留白，勿传剧情文字。透明部件用 background=transparent' },
       width: { type: 'integer', description: 'generate_texture 图片宽度（默认 768）' },
       height: { type: 'integer', description: 'generate_texture 图片高度（默认 768）' },
       background: { type: 'string', enum: ['auto', 'opaque', 'transparent'], description: 'generate_texture 背景模式（默认 opaque）' }

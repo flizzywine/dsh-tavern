@@ -177,7 +177,7 @@ export function apply(ctx) {
               description: 'save 时的小组件对象'
             },
             slotKey: { type: 'string', description: 'generate_texture 目标纹理槽位键名' },
-            texturePrompt: { type: 'string', description: 'generate_texture 生图提示词' },
+            texturePrompt: { type: 'string', description: '描述单张无字底图或独立部件的材质、构图、固定装饰和排字留白，勿传剧情文字。透明部件用 background=transparent' },
             width: { type: 'integer', description: '图片宽度（默认 768）' },
             height: { type: 'integer', description: '图片高度（默认 768）' },
             background: { type: 'string', enum: ['auto', 'opaque', 'transparent'], description: '背景模式（默认 opaque）' }

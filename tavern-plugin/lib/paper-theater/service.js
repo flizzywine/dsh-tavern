@@ -31,7 +31,7 @@ import {
   unpackPaperTheaterArchive
 } from './pack.js'
 import { createPaperWidgetStore } from './widget-store.js'
-import { auditWidgetHtml, WIDGET_EMBLEM_PRESETS } from './widget-prompt.js'
+import { auditWidgetHtml, buildWidgetTexturePrompt, WIDGET_EMBLEM_PRESETS } from './widget-prompt.js'
 
 export { readingGroup }
 
@@ -101,12 +101,10 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
   async function generateWidgetTexture({ prompt, width = 768, height = 768, background = 'opaque', slotKey = 'body' } = {}) {
     const gen = typeof getAssetGeneration === 'function' ? getAssetGeneration() : null
     check(gen && typeof gen.image === 'function', '当前环境未配置生图渠道，请先安装并启用配图插件')
-    const cleanPrompt = String(prompt || '').trim()
-    check(cleanPrompt.length > 0 && cleanPrompt.length <= 32000, '请输入有效的纹理生图提示词')
     const w = Number.isInteger(Number(width)) ? Math.max(256, Math.min(2048, Number(width))) : 768
     const h = Number.isInteger(Number(height)) ? Math.max(256, Math.min(2048, Number(height))) : 768
     const bg = ['auto', 'opaque', 'transparent'].includes(background) ? background : 'opaque'
-    const result = await gen.image({ prompt: cleanPrompt, width: w, height: h, background: bg, promptPreset: 'no-style' })
+    const result = await gen.image({ prompt: buildWidgetTexturePrompt(prompt, bg), width: w, height: h, background: bg, promptPreset: 'no-style' })
     const bytes = Buffer.from(result.data)
     const mime = String(result.mediaType || 'image/png')
     const base64 = bytes.toString('base64')
