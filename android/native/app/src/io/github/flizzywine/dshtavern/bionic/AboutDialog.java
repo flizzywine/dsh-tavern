@@ -218,6 +218,12 @@ final class AboutDialog {
                     "本项目整体按 GNU AGPL-3.0 许可发布，所含各独立子模块与第三方组件分别保留其原有开源许可证（MIT / BSD-3-Clause / Apache-2.0 / AGPL-3.0 等）。任何对本项目进行修改、二次打包分发或面向网络用户部署的衍生方，均须遵守 GNU AGPL-3.0（含第 4–6 条与第 13 条）及各上游协议的署名、许可证保留和完整对应源码公开义务。",
                     "6. Open-Source License & Redistribution Obligations (AGPL-3.0)",
                     "This project as a whole is licensed under GNU AGPL-3.0, while bundled modules and third-party components retain their respective original licenses (MIT, BSD-3-Clause, Apache-2.0, AGPL-3.0, etc.). Anyone modifying, redistributing, or deploying this software over a network must comply with GNU AGPL-3.0 (including Sections 4–6 and 13) and all upstream license terms, including attribution, license notice preservation, and providing Corresponding Source."
+            ),
+            new Clause(
+                    "7. 官方免费渠道、防倒卖与二次打包广告免责",
+                    "DSH Tavern 官方版本永久免费、完全开源，绝不包含开屏广告、插屏广告、引流弹窗或付费解锁功能，仅通过官方 GitHub 仓库（github.com/flizzywine/dsh-tavern）免费发布。开发者从未授权任何第三方商业倒卖、付费代装或二次打包植入广告；如用户因购买第三方倒卖包或使用被二次打包/加广告的非官方版本而产生费用纠纷、广告打扰、隐私泄露或任何直接与间接损失，均由第三方自行负责，原项目及开发者不承担任何责任。",
+                    "7. Official Free Distribution, Anti-Reselling & Repackaging Disclaimer",
+                    "Official DSH Tavern releases are permanently free, open source, and ad-free (no splash ads, pop-up ads, promotional redirects, or paid unlocks), distributed exclusively via the official GitHub repository (github.com/flizzywine/dsh-tavern). The developers never authorize commercial reselling, paid installation services, or ad-injected repackaging. Any fees, disputes, ads, privacy risks, or damages resulting from third-party reselling or unofficial repackaged builds are solely the responsibility of those third parties."
             )
     };
 

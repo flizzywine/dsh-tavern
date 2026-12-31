@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
     private static final int SAVE_RESCUE = 2;
     private static final String PREF_THEME = "launcherTheme";
     private static final String PREF_PERF_MONITOR = "performanceMonitor";
+    private static final String PREF_OFFICIAL_NOTICE_ACK_STAMP = "officialNoticeAckStamp";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
     private FloatingComposer composer;
@@ -182,6 +183,11 @@ public final class MainActivity extends Activity {
         showLauncher = !openFromSession && (!prefs().getBoolean("autoOpen", true) || getIntent().getBooleanExtra(EXTRA_SHOW_UPDATE, false));
         if (PerfBenchmark.isRequested()) showLauncher = false;
         send(PerfBenchmark.isRequested() ? TavernService.ACTION_RESTART : TavernService.ACTION_START);
+        // 立即在后台跑一次 Java 侧 APK 直读与组件校验，完成后第一时间弹出来源/免责声明并更新启动页警示卡。
+        new Thread(() -> {
+            ApkIntegrity.verifyLocal(getApplicationContext());
+            handler.post(this::render);
+        }, "apk-integrity-ui").start();
         // 错峰发起安装包检查，避免与首次解压和冷启动争抢 I/O。
         handler.postDelayed(deferredApkCheck, 2500L);
     }
@@ -192,6 +198,8 @@ public final class MainActivity extends Activity {
     private int BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE,
             INK, MUTED, ACCENT, ON_ACCENT, DANGER, OK, WARN, SWITCH_THUMB_OFF, SWITCH_TRACK_OFF;
     private NativeSessionDrawer root;
+    private LinearLayout integrityBanner;
+    private TextView integrityBannerTitle, integrityBannerDesc;
     private TextView statusTitle, statusDetail, footerText;
     private View statusDot;
     private Button batteryButton;
@@ -530,6 +538,24 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
         themeLp.leftMargin = dp(8);
         brand.addView(themeToggle, themeLp);
+
+        // 非官方签名 / 疑似二次打包常驻警示卡（检测到异常时显示）
+        integrityBanner = new LinearLayout(this);
+        integrityBanner.setOrientation(LinearLayout.VERTICAL);
+        integrityBanner.setBackground(shape(blend(CARD, DANGER, darkMode ? 0.18f : 0.08f), DANGER, 16));
+        integrityBanner.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.addView(integrityBanner, lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 16));
+        integrityBannerTitle = label(integrityBanner, 15, DANGER, true);
+        integrityBannerTitle.setText("⚠ 非官方签名或被修改的安装包");
+        integrityBannerDesc = label(integrityBanner, 12.5f, INK, false);
+        integrityBannerDesc.setPadding(0, dp(4), 0, 0);
+        LinearLayout integrityRow = row(integrityBanner, 10);
+        Button integrityDetailBtn = secondary(integrityRow, "查看免责与校验详情", true,
+                v -> showIntegrityDialog(ApkIntegrity.currentReport(), false));
+        Button integrityOfficialBtn = secondary(integrityRow, "下载官方正版", false,
+                v -> openExternalUrl(Uri.parse(ApkIntegrity.OFFICIAL_RELEASES_URL)));
+        for (Button b : new Button[]{integrityDetailBtn, integrityOfficialBtn}) b.setPadding(dp(12), 0, dp(12), 0);
+        show(integrityBanner, false);
 
         // 状态卡
         LinearLayout status = card(c, 22);
@@ -1109,11 +1135,14 @@ public final class MainActivity extends Activity {
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
         syncPerformanceSampling();
+        // 全版本来源声明与双端防二次打包弹窗：无论在启动页还是已自动进酒馆，都及时展示（尤其防 Node 侧事后识破去签 Hook）。
+        maybeShowIntegrityNotice();
         if (showWeb) {
             if (!wasWeb) sampleWebColor();
             return;
         }
         applyBarColor(BG);
+        renderIntegrityBanner();
         maybeShowApkNotice();
         maybeShowRepairReport();
         maybeShowRescueListResult();
@@ -1299,6 +1328,109 @@ public final class MainActivity extends Activity {
                 this, dialogBuilder(), palette,
                 rawAppVersionName(), TavernService.sourceInfo,
                 this::openExternalUrl, this::copyText);
+    }
+
+    // ---------------------------------------------------------------- 双端 APK 完整性校验与免责弹窗
+
+    private AlertDialog integrityDialog;
+    private String integrityShownKey = "";
+
+    private long currentInstallStamp() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.getLongVersionCode() * 1000003L + info.lastUpdateTime % 1000003L;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /**
+     * 决定是否自动弹出免费防倒卖/二次打包免责弹窗：
+     * - 官方签名通过：每个安装版本首次打开弹一次（按 installStamp 持久化）；
+     * - 非官方/被修改/多 DEX/注入组件/调试构建：每次冷启动必弹，且若 Node 侧事后发现新异常则立即升级重弹。
+     */
+    static boolean shouldAutoShowIntegrityDialog(ApkIntegrity.Report report, String shownKey,
+                                                 long ackedOfficialStamp, long currentInstallStamp,
+                                                 boolean benchmarkMode) {
+        if (benchmarkMode || report == null) return false;
+        if (!report.javaChecked && !report.nodeChecked) return false;
+        String key = report.alertKey();
+        if (key.equals(shownKey)) return false;
+        if (report.isUnofficial()) return true;
+        return currentInstallStamp == 0L || ackedOfficialStamp != currentInstallStamp;
+    }
+
+    private void renderIntegrityBanner() {
+        if (integrityBanner == null) return;
+        ApkIntegrity.Report report = ApkIntegrity.currentReport();
+        boolean unofficial = (report.javaChecked || report.nodeChecked) && report.isUnofficial();
+        show(integrityBanner, unofficial);
+        if (!unofficial) return;
+        StringBuilder desc = new StringBuilder("官方版永久免费无广告。如遇广告弹窗、收费诱导或安全异常，均系第三方二次打包所致，与原作者无关。");
+        if (!report.reasons.isEmpty()) {
+            desc.append("\n命中：").append(ApkIntegrity.describeReason(report.reasons.get(0), false));
+            if (report.reasons.size() > 1) {
+                desc.append("（共 ").append(report.reasons.size()).append(" 项）");
+            }
+        }
+        set(integrityBannerDesc, desc);
+    }
+
+    private void maybeShowIntegrityNotice() {
+        if (isFinishing() || isDestroyed()) return;
+        ApkIntegrity.Report report = ApkIntegrity.currentReport();
+        long stamp = currentInstallStamp();
+        long acked = prefs().getLong(PREF_OFFICIAL_NOTICE_ACK_STAMP, -1L);
+        if (!shouldAutoShowIntegrityDialog(report, integrityShownKey, acked, stamp, PerfBenchmark.isRequested())) {
+            return;
+        }
+        if (integrityDialog != null && integrityDialog.isShowing()) {
+            // 若旧弹窗是官方提示，而 Node 侧刚识破篡改升级为非官方，则关闭旧框立即升级弹出高危警告。
+            if (!report.isUnofficial()) return;
+            integrityDialog.dismiss();
+            integrityDialog = null;
+        }
+        integrityShownKey = report.alertKey();
+        showIntegrityDialog(report, true);
+    }
+
+    private void showIntegrityDialog(ApkIntegrity.Report report, boolean requireCountdown) {
+        if (isFinishing() || isDestroyed()) return;
+        if (integrityDialog != null && integrityDialog.isShowing()) {
+            integrityDialog.dismiss();
+        }
+        TamperWarningDialog.Palette palette = new TamperWarningDialog.Palette(
+                darkMode, BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE, INK, MUTED, ACCENT, DANGER, OK);
+        integrityDialog = TamperWarningDialog.show(
+                this, dialogBuilder(), palette, report, rawAppVersionName(), requireCountdown,
+                new TamperWarningDialog.Callbacks() {
+                    @Override
+                    public void openUrl(Uri uri) {
+                        openExternalUrl(uri);
+                    }
+
+                    @Override
+                    public void copyText(String label, String text, String toast) {
+                        MainActivity.this.copyText(label, text, toast);
+                    }
+
+                    @Override
+                    public void startRescueExport() {
+                        showLauncher = true;
+                        render();
+                        confirmRescueExport();
+                    }
+
+                    @Override
+                    public void onAcknowledged(ApkIntegrity.Report ackReport) {
+                        if (ackReport != null && !ackReport.isUnofficial()) {
+                            long stamp = currentInstallStamp();
+                            if (stamp != 0L) {
+                                prefs().edit().putLong(PREF_OFFICIAL_NOTICE_ACK_STAMP, stamp).apply();
+                            }
+                        }
+                    }
+                });
     }
 
     /** 本应用所有 libnode.so 进程的常驻内存之和（DSH 主进程 + 模板/脚本 worker）。 */
@@ -2673,6 +2805,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (integrityDialog != null && integrityDialog.isShowing()) integrityDialog.dismiss();
         if (rescueScanDialog != null && rescueScanDialog.isShowing()) rescueScanDialog.dismiss();
         if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) runtimeScanDialog.dismiss();
         if (runtimeDialog != null && runtimeDialog.isShowing()) runtimeDialog.dismiss();

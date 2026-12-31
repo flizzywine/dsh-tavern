@@ -105,6 +105,7 @@ for target in $(find "$H" -type d -path '*node_modules/@deepseek-ai/node-addon-s
 done
 mkdir -p "$STAGE/usr/lib/dsh-android"
 cp -f "$HERE/shims/android-preload.cjs" "$STAGE/usr/lib/dsh-android/preload.cjs"
+cp -f "$HERE/shims/apk-integrity.cjs" "$STAGE/usr/lib/dsh-android/apk-integrity.cjs"
 # 源码热更新工具：放在 usr（只随 APK 更新），不受热更新替换 src 的影响。
 cp -f "$HERE/shims/source-update.mjs" "$STAGE/usr/lib/dsh-android/source-update.mjs"
 cp -f "$HERE/../../tavern-plugin/packages/dsh-tavern/lib/storage-compatibility.mjs" "$STAGE/usr/lib/dsh-android/storage-compatibility.mjs"
