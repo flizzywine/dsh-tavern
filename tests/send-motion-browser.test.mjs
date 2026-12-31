@@ -1294,13 +1294,13 @@ for (const mode of ['原生', '旧版原生', 'WebView']) {
         for (const p of [0, .45, 1]) {
           travel.currentTime = p * travel.effect.getTiming().duration
           const bounds = layer.getBoundingClientRect()
-          frames.push({ top: bounds.top, width: bounds.width, height: bounds.height, hidden: getComputedStyle(row).opacity })
+          frames.push({ top: bounds.top, width: bounds.width, height: bounds.height, hidden: getComputedStyle(row).clipPath })
         }
         travel.finish()
         await travel.finished
       }
       const parts = row.getAnimations({ subtree: true })
-      const open = parts.find(a => a.effect.getKeyframes()[0].opacity != null)
+      const open = parts.find(a => a.effect.getKeyframes()[0].clipPath != null)
       const delay = open.effect.getTiming().delay
       const sample = ms => {
         for (const part of parts) {
@@ -1308,6 +1308,7 @@ for (const mode of ['原生', '旧版原生', 'WebView']) {
           part.currentTime = delay + ms
         }
         return { height: row.getBoundingClientRect().height, width: row.getBoundingClientRect().width, opacity: Number(getComputedStyle(row).opacity),
+          clipped: parseFloat(getComputedStyle(row).clipPath.slice(6)),
           textWidth: row.firstChild.getBoundingClientRect().width / row.firstChild.offsetWidth,
           text: row.firstChild.getBoundingClientRect().height / row.firstChild.offsetHeight }
       }
@@ -1315,7 +1316,7 @@ for (const mode of ['原生', '旧版原生', 'WebView']) {
       row.remove()
       const saved = add()
       await Promise.resolve()
-      const continued = saved.getAnimations().find(a => a.effect.getKeyframes()[0].opacity != null)
+      const continued = saved.getAnimations().find(a => a.effect.getKeyframes()[0].clipPath != null)
       const resumed = continued.currentTime
       for (const part of saved.getAnimations({ subtree: true })) part.finish()
       await continued.finished
@@ -1326,7 +1327,7 @@ for (const mode of ['原生', '旧版原生', 'WebView']) {
     for (const frame of result.frames) {
       assert.equal(frame.height, result.height)
       assert.equal(frame.width, result.width)
-      if (!native) assert.equal(frame.hidden, '0')
+      if (!native) assert.equal(frame.hidden, 'inset(100% 0px 0px)')
     }
     assert.ok(result.frames.at(-1).top >= 0 && result.frames.at(-1).top < result.top - 40)
     if (native) assert.deepEqual(result.sent.map(m => m.type), ['sendTarget', 'sendRelease'])
@@ -1340,7 +1341,8 @@ for (const mode of ['原生', '旧版原生', 'WebView']) {
     assert.ok(Math.abs(result.first.height - result.height) < 1)
     assert.ok(result.first.height < result.mid.height && result.mid.height < result.full)
     assert.ok(Math.abs(result.mid.text - 1) < .005, '文字不随气泡拉伸')
-    assert.ok(result.mid.opacity > 0 && result.mid.opacity < 1)
+    assert.equal(result.mid.opacity, 1)
+    assert.ok(result.mid.clipped > 0 && result.mid.clipped < 100)
     assert.equal(result.resumed, result.delay + 50)
     assert.equal(result.clip, 'none')
     assert.equal(result.restored, 'visible')
@@ -1391,4 +1393,177 @@ test('APK WebView 长文等待楼层时先移出输入框，目标晚到不中�
   assert.ok(result.removed)
   assert.equal(result.clip, 'none')
   assert.equal(result.visible, 'visible')
+})
+
+test('send motion uses clip-path instead of opacity across all phases and guards missing timing', () => {
+  assert.doesNotMatch(source, /\bcurrent\s*\.\s*opacity\b/)
+  assert.doesNotMatch(source, /snapshot\([^)]*\)\s*\.\s*opacity\b/)
+  assert.doesNotMatch(source, /\bopacity\s*:/)
+  assert.doesNotMatch(source, /\bs\s*\.\s*opacity\b/)
+  assert.doesNotMatch(source, /willChange\s*:\s*["'][^"']*opacity/)
+  assert.doesNotMatch(source, /rgba\(0,0,0,/)
+  assert.match(source, /clipPath:\s*current\.clipPath/)
+  assert.match(source, /clipPath:\s*clipOpen/)
+  assert.match(source, /clipPath:\s*clipClosed/)
+  assert.match(source, /job\.disposed\s*\|\|\s*job\.phase !== "launch"/)
+  assert.match(source, /getComputedTiming\?\.\(\)\?\.progress\s*\?\?\s*0/)
+
+  const match = source.match(/function animationProgress\(job\)\s*\{[^{}]*\}/)
+  assert.ok(match, 'Expected animationProgress helper')
+  const progress = Function(`"use strict"; return (${match[0]});`)()
+  for (const job of [
+    {},
+    { animation: null },
+    { animation: {} },
+    { animation: { effect: null } },
+    { animation: { effect: {} } },
+    { animation: { effect: { getComputedTiming: () => null } } },
+    { animation: { effect: { getComputedTiming: () => ({}) } } },
+    { animation: { effect: { getComputedTiming: () => ({ progress: null }) } } },
+  ]) {
+    assert.equal(progress(job), 0)
+  }
+  assert.equal(progress({ animation: { effect: { getComputedTiming: () => ({ progress: .65 }) } } }), .65)
+})
+
+test('send motion never animates opacity and enforces fade/waiting progress cutoffs', async t => {
+  for (const [phase, progress, shouldFly] of [
+    ['fade', .64, true],
+    ['fade', .65, true],
+    ['fade', .66, false],
+    ['fade', null, true],
+  ]) {
+    await t.test(`mobile ${phase} cutoff at progress=${progress}`, async st => {
+      const page = await open(st)
+      const outcome = await page.evaluate(async ({ progress }) => {
+        const errors = []
+        let sawClipPath = false
+        const origAnimate = Element.prototype.animate
+        Element.prototype.animate = function (frames, opts) {
+          const keys = Array.isArray(frames) ? frames : [frames]
+          for (const frame of keys) {
+            if ('opacity' in frame) errors.push('unexpected opacity keyframe')
+            if ('clipPath' in frame) {
+              sawClipPath = true
+              if (frame.clipPath == null) errors.push('undefined clipPath keyframe')
+            }
+          }
+          return origAnimate.call(this, frames, opts)
+        }
+
+        motion.arm('s', input, 'click')
+        motion.admit('s', '新消息', 'cutoff-mobile')
+
+        const layer = document.querySelector('.dsh-tavern-send-flight')
+        for (const anim of layer.getAnimations()) anim.finish()
+        await new Promise(r => setTimeout(r, 20))
+        const fadeAnim = layer.getAnimations().find(a =>
+          (a.effect?.getKeyframes?.() || []).some(k => typeof k.clipPath === 'string' && k.clipPath.includes('100%'))
+        )
+        if (!fadeAnim?.effect) throw new Error('missing fade clipPath animation')
+        fadeAnim.pause()
+        const timing = fadeAnim.effect.getTiming()
+        const origComputed = fadeAnim.effect.getComputedTiming.bind(fadeAnim.effect)
+        fadeAnim.currentTime = Number(timing.delay || 0) + Number(timing.duration) * (progress ?? 0)
+        Object.defineProperty(fadeAnim.effect, 'getComputedTiming', {
+          configurable: true,
+          value: () => progress === null ? null : { ...origComputed(), progress },
+        })
+
+        const phases = []
+        const obs = new MutationObserver(recs => {
+          for (const rec of recs) {
+            const p = rec.target.dataset?.dshSendPhase
+            if (p) phases.push(p)
+          }
+        })
+        obs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-dsh-send-phase'] })
+
+        const target = mount('cutoff-mobile', 's', '新消息')
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+        const inFlight = phases.includes('flight')
+        for (const el of document.querySelectorAll('.dsh-tavern-send-flight')) {
+          for (const a of el.getAnimations()) a.finish()
+        }
+        await new Promise(r => setTimeout(r, 40))
+        obs.disconnect()
+        const style = getComputedStyle(target)
+        return {
+          errors,
+          sawClipPath,
+          inFlight,
+          opacity: Number(style.opacity),
+          visibility: style.visibility,
+          clipPath: style.clipPath,
+        }
+      }, { progress })
+
+      assert.deepEqual(outcome.errors, [])
+      assert.equal(outcome.sawClipPath, true)
+      assert.equal(outcome.inFlight, shouldFly)
+      assert.equal(outcome.opacity, 1)
+      assert.equal(outcome.visibility, 'visible')
+      assert.match(outcome.clipPath, /^(?:none|inset\(0(?:px|%)?(?: 0(?:px|%)?){0,3}\))$/)
+    })
+  }
+
+  for (const [progress, shouldFly] of [[.49, true], [.50, true], [.51, false], [null, true]]) {
+    await t.test(`webview waiting cutoff at progress=${progress}`, async st => {
+      const page = await open(st)
+      const outcome = await page.evaluate(async ({ progress }) => {
+        window.DshTavernNative = {}
+        const errors = []
+        const origAnimate = Element.prototype.animate
+        Element.prototype.animate = function (frames, opts) {
+          const keys = Array.isArray(frames) ? frames : [frames]
+          for (const frame of keys) {
+            if ('opacity' in frame) errors.push('unexpected opacity keyframe')
+            if ('clipPath' in frame && frame.clipPath == null) errors.push('undefined clipPath keyframe')
+          }
+          return origAnimate.call(this, frames, opts)
+        }
+
+        motion.arm('s', input, 'click')
+        motion.admit('s', '新消息', 'cutoff-wv')
+        const layer = document.querySelector('.dsh-tavern-send-flight')
+        const waitAnim = layer.getAnimations().find(a =>
+          (a.effect?.getKeyframes?.() || []).some(k => typeof k.clipPath === 'string' && k.clipPath.includes('100%'))
+        )
+        if (!waitAnim?.effect) throw new Error('missing waiting clipPath animation')
+        waitAnim.pause()
+        const timing = waitAnim.effect.getTiming()
+        const origComputed = waitAnim.effect.getComputedTiming.bind(waitAnim.effect)
+        waitAnim.currentTime = Number(timing.delay || 0) + Number(timing.duration) * (progress ?? 0)
+        Object.defineProperty(waitAnim.effect, 'getComputedTiming', {
+          configurable: true,
+          value: () => progress === null ? null : { ...origComputed(), progress },
+        })
+
+        const phases = []
+        const obs = new MutationObserver(recs => {
+          for (const rec of recs) {
+            const p = rec.target.dataset?.dshSendPhase
+            if (p) phases.push(p)
+          }
+        })
+        obs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-dsh-send-phase'] })
+
+        const target = mount('cutoff-wv', 's', '新消息')
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const inFlight = phases.includes('flight')
+        for (const el of document.querySelectorAll('.dsh-tavern-send-flight')) {
+          for (const a of el.getAnimations()) a.finish()
+        }
+        await new Promise(r => setTimeout(r, 40))
+        obs.disconnect()
+        const style = getComputedStyle(target)
+        return { errors, inFlight, opacity: Number(style.opacity), visibility: style.visibility }
+      }, { progress })
+
+      assert.deepEqual(outcome.errors, [])
+      assert.equal(outcome.inFlight, shouldFly)
+      assert.equal(outcome.opacity, 1)
+      assert.equal(outcome.visibility, 'visible')
+    })
+  }
 })
