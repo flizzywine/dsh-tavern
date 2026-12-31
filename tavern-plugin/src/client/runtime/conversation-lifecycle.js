@@ -4,9 +4,15 @@ export function createPlayWorkspaceResolver(options) {
 	}
 	return async function () {
 		const currentWorkspaceId = String(options.currentWorkspaceId() || "");
-		const root = await options.resourceRoot(currentWorkspaceId);
-		if (root.workspaceId) return root.workspaceId;
-		const created = await options.createWorkspace({ path: root.path });
+		let root;
+		try {
+			root = await options.resourceRoot(currentWorkspaceId);
+		} catch (error) {
+			if (!currentWorkspaceId) throw error;
+			root = await options.resourceRoot("");
+		}
+		if (root && root.workspaceId) return root.workspaceId;
+		const created = root && root.path ? await options.createWorkspace({ path: root.path }) : null;
 		if (!created || !created.workspaceId) throw new Error((globalThis.__dshTavernT?.("conversationLifecycle.33e3b022") ?? "无法创建 DSH Tavern Workspace"));
 		return created.workspaceId;
 	};
@@ -135,7 +141,10 @@ export function createConversationHostAdapter(ctx) {
 		workspaceId: function (snapshot, sessionId) {
 			const items = snapshot.items || [];
 			const owner = sessionId && items.find(function (item) { return (item.sessionIds || []).includes(sessionId); });
-			return (owner || items[0] || {}).workspaceId || "";
+			// Without an owning workspace the caller has no specific workspace in mind; let the
+			// play workspace resolver ask for Tavern's resources root instead of trusting list
+			// order, whose first item can be a workspace copied from another platform.
+			return (owner && owner.workspaceId) || "";
 		},
 		// uiWorkspace.connectWorkspace may reuse a blank Session that already has a
 		// Tavern opening and a locked preset. New conversations must have their own Session.

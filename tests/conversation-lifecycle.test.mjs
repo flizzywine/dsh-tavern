@@ -84,6 +84,73 @@ test('数据迁移并留下目录联接后，新游戏使用实际目录的工�
   assert.equal(workspaces.get(oldWorkspace.id), oldWorkspace)
 })
 
+test('旧系统路径的工作区记录不阻断开新局，回退使用酒馆资源工作区', async () => {
+  const dataRoot = 'C:\\Users\\demo\\.dsh-tavern\\profile-data\\tavern\\data'
+  const staleWorkspace = {
+    id: 'android-workspace',
+    path: '/data/data/io.github.flizzywine.dshtavern.bionic/files/t/home/.dsh-tavern/profile-data/tavern/data/resources'
+  }
+  const workspaces = new Map([[staleWorkspace.id, staleWorkspace]])
+  const registry = {
+    get: id => workspaces.get(id),
+    async resolveByPath(directory) {
+      if (directory === staleWorkspace.path) {
+        throw new TypeError(`Workspace path is not fully qualified: '${directory}'`)
+      }
+      return { id: 'existing-workspace', path: directory }
+    }
+  }
+  const resourcesRpc = createResourceHandlers({ ctx: { get: () => registry }, dataRoot })
+  assert.deepEqual(await resourcesRpc.getResourceWorkspace({ workspaceId: staleWorkspace.id }), { path: dataRoot + '/resources' })
+  assert.deepEqual(await resourcesRpc.getResourceWorkspace({ workspaceId: 'missing-workspace' }), { path: dataRoot + '/resources' })
+  assert.deepEqual(await resourcesRpc.getResourceWorkspace(), { path: dataRoot + '/resources' })
+
+  const resolveWorkspace = createPlayWorkspaceResolver({
+    currentWorkspaceId: () => staleWorkspace.id,
+    resourceRoot: workspaceId => resourcesRpc.getResourceWorkspace({ workspaceId }),
+    async createWorkspace({ path: directory }) {
+      const workspace = { id: 'resources-workspace', path: directory }
+      workspaces.set(workspace.id, workspace)
+      return { workspaceId: workspace.id }
+    }
+  })
+  const { calls, module } = harness({ resolveWorkspace })
+  const started = await module.start({ kind: 'play', targetMode: 'story', card: { path: 'card' } })
+  assert.equal(started.sessionId, 'session-1')
+  assert.ok(calls.includes('connect:resources-workspace'))
+  assert.equal(workspaces.get('resources-workspace').path, dataRoot + '/resources')
+})
+
+test('工作区查询抛错时解析器回退到默认资源目录', async () => {
+  const seen = []
+  const resolveWorkspace = createPlayWorkspaceResolver({
+    currentWorkspaceId: () => 'stale-workspace',
+    async resourceRoot(workspaceId) {
+      seen.push(workspaceId)
+      if (workspaceId) throw new Error('Workspace path is not fully qualified')
+      return { path: '/tavern/data/resources' }
+    },
+    async createWorkspace({ path: directory }) {
+      seen.push('create:' + directory)
+      return { workspaceId: 'resources-workspace' }
+    }
+  })
+  assert.equal(await resolveWorkspace(), 'resources-workspace')
+  assert.deepEqual(seen, ['stale-workspace', '', 'create:/tavern/data/resources'])
+})
+
+test('当前会话没有所属工作区时不把列表第一项当默认工作区', () => {
+  const host = createConversationHostAdapter({})
+  const snapshot = {
+    items: [
+      { workspaceId: 'android-workspace', path: '/data/data/old/resources', sessionIds: [] },
+      { workspaceId: 'windows-workspace', path: 'C:\\Users\\demo\\.dsh-tavern\\profile-data\\tavern\\data\\resources', sessionIds: ['session-windows'] }
+    ]
+  }
+  assert.equal(host.workspaceId(snapshot, 'session-unknown'), '')
+  assert.equal(host.workspaceId(snapshot, 'session-windows'), 'windows-workspace')
+})
+
 test('开场事件已写入后的刷新重试直接恢复 Chat，不重复选择已锁定 preset', async () => {
   const { storage } = attemptStorage()
   const events = []
