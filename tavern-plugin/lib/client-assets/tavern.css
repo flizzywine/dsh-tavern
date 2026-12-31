@@ -493,6 +493,8 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
   opacity: 0;
 }
 .dsh-tavern-story-older { display: flex; justify-content: center; }
+/* 故事模式在 conversation.chat.flow 内自行渲染 .dsh-tavern-story-older；隐藏槽位外宿主原生的 [data-chat-history]，避免出现两个「加载更早」。 */
+[data-chat-flow]:has(.dsh-tavern-story-transcript-row) > [data-chat-history] { display: none !important; }
 .dsh-tavern-story-loading, .dsh-tavern-story-empty { padding: 20px 0; color: var(--dsw-alias-label-secondary); text-align: center; }
 .dsh-tavern-story-loading {
   display: flex; flex-direction: column; align-items: center; justify-content: center;

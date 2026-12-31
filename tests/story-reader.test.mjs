@@ -62,7 +62,8 @@ async function setup(t) {
     source('../../lib/domain/plugin-text-segments.js').split('export {')[0],
     slice('features/plugin-extensions.js', 'function TavernPluginMediaItem', 'function TavernPluginActionButtons'),
     `const bindTavernFontZoom=()=>()=>{},installTavernTextColors=()=>({dispose(){}}),findTavernQuoteRanges=()=>[];
-    const tavernUiExtensions={markers:()=>window.markers || []},useTavernUiExtensions=()=>{};
+    const tavernUiExtensions=window.tavernUiExtensions={markers:()=>window.markers || [],service:{openPanel:(panelId,gameId)=>window.onOpenPanel?.(panelId,gameId)}};
+    const useTavernUiExtensions=()=>{};
     const tavernPluginAllowed=()=>true,tavernPluginBoundary=()=>React.Fragment;
     const useTavernPluginMedia=(_,turn)=>({items:turn===1 ? window.images || [] : []});
     const tavernPluginMediaUrl=(_,item)=>item.attachment;
@@ -185,7 +186,7 @@ test('只有本机主文档端口确认后才提供阅读入口，断开时撤�
   assert.equal(bridge.available(), true)
   assert.equal(bridge.theater(), false)
   port.onmessage({ data: '{"type":"attached","paperTheater":1}' })
-  assert.equal(bridge.theater(), true)
+  assert.equal(bridge.theater(), false)
   bridge.listen(data => messages.push(data.type))
   port.onmessage({ data: '{"type":"off"}' })
   assert.equal(bridge.available(), false)
@@ -193,36 +194,17 @@ test('只有本机主文档端口确认后才提供阅读入口，断开时撤�
   assert.deepEqual(messages, ['ready', 'close'])
 })
 
-test('阅读器未打开时 paperTheaterSave 仍可保存并回传结果，阅读器传递人物卡摘要', browser, async t => {
+test('原生阅读器收到 paperTheaterOpen 时关闭阅读器并打开纸上剧场内置插件面板', browser, async t => {
   const page = await setup(t)
-  await page.evaluate(() => send('close'))
-  const saved = await page.evaluate(async () => {
-    const refreshed = []
-    window.paperWeb = {
-      save: async (sessionId, payload) => ({ revision: 2, view: { card: payload.card, revision: 2, enabled: payload.enabled } }),
-      refresh: card => refreshed.push(card),
-      read: async () => ({ card: 'cards/雾港.json', revision: 1, enabled: true, groups: [] }),
-      summary: () => '3 个组件'
-    }
-    window.liveTavernView = { getSnapshot: () => ({ view: { card: { name: '雾港', path: 'cards/雾港.json' } } }) }
-    send('attached', { paperTheater: 1 })
-    send('paperTheaterSave', { sessionId: 'demo', requestId: 9, payload: { card: 'cards/雾港.json', enabled: true, revision: 1 } })
+  const opened = await page.evaluate(async () => {
+    const calls = []
+    window.onOpenPanel = (panelId, gameId) => { calls.push({ panelId, gameId }); return Promise.resolve(true) }
+    send('paperTheaterOpen')
     await new Promise(r => setTimeout(r, 30))
-    tavernNativeReader.manage('demo')
-    await new Promise(r => setTimeout(r, 30))
-    return {
-      refreshed,
-      savedPacket: packets.findLast(p => p.type === 'paperTheaterSaved'),
-      openPacket: packets.findLast(p => p.type === 'paperTheater')
-    }
+    return calls
   })
-  assert.deepEqual(saved.refreshed, ['cards/雾港.json'])
-  assert.equal(saved.savedPacket.requestId, 9)
-  assert.equal(saved.savedPacket.ok, true)
-  assert.equal(saved.savedPacket.catalog.revision, 2)
-  assert.equal(saved.openPacket.cardPath, 'cards/雾港.json')
-  assert.equal(saved.openPacket.cardName, '雾港')
-  assert.equal(saved.openPacket.catalog.card, 'cards/雾港.json')
+  await page.locator('.dsh-reader').waitFor({ state: 'detached' })
+  assert.deepEqual(opened, [{ panelId: 'tavern-plugin:dsh-tavern-paper-theater:paper-theater', gameId: 'demo' }])
 })
 
 test('正文只发给原生分页器，保存旧格式位置，忽略上一楼迟到的排版', browser, async t => {

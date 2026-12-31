@@ -72,7 +72,10 @@ final class PaperCatalog {
 
     private static final Map<String, String[]> TEMPLATES = new HashMap<>();
     private static final Set<String> ART_LIST = new HashSet<>(Arrays.asList("scene", "polaroid", "postcard"));
-    private static final Set<String> FIXED_IMAGE = new HashSet<>(Arrays.asList("letter", "chapter", "aside", "ticket", "telegram", "map", "diary"));
+    private static final Set<String> FIXED_IMAGE = new HashSet<>(Arrays.asList(
+            "letter", "chapter", "aside", "ticket", "telegram", "map", "diary",
+            "archive", "newspaper", "scroll", "watch", "tarot", "receipt", "phone", "vitals"
+    ));
     private static final Set<String> EFFECTS = new HashSet<>(Arrays.asList("scene", "polaroid", "chapter"));
     private static final Set<String> INTERACTIVE = new HashSet<>(Arrays.asList("letter", "postcard", "ticket", "telegram", "map", "diary", "archive", "newspaper", "scroll", "watch", "tarot", "receipt", "phone", "vitals", "polaroid", "widget"));
 
@@ -447,10 +450,60 @@ final class PaperCatalog {
     }
 
     JSONObject toPreviewCatalog() {
+        return toPreviewCatalog(Collections.emptyList());
+    }
+
+    JSONObject toPreviewCatalog(List<String> priorityKeys) {
+        List<JSONObject> items = allItems();
+        Map<String, JSONObject> byKey = new LinkedHashMap<>();
+        for (JSONObject item : items) byKey.put(item.optString("key"), item);
+        List<JSONObject> ordered = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        if (priorityKeys != null) {
+            for (String key : priorityKeys) {
+                JSONObject hit = byKey.get(key);
+                if (hit != null && seen.add(key)) ordered.add(hit);
+            }
+        }
+        for (JSONObject item : items) {
+            String key = item.optString("key");
+            if (active(item) && seen.add(key)) ordered.add(item);
+        }
+        for (JSONObject item : items) {
+            String key = item.optString("key");
+            if (seen.add(key)) ordered.add(item);
+        }
+        JSONArray previewSelected = new JSONArray();
+        Set<String> usedWords = new HashSet<>();
+        for (JSONObject item : ordered) {
+            String tpl = item.optString("template");
+            String key = item.optString("key");
+            if ("dropcap".equals(tpl)) {
+                if (selected.contains(key) && !off.contains(item.optString("group"))) previewSelected.put(key);
+                continue;
+            }
+            List<String> words = new ArrayList<>();
+            String trig = item.optString("trigger");
+            if (!trig.isEmpty()) words.add(trig);
+            JSONArray aliases = item.optJSONArray("aliases");
+            if (aliases != null) {
+                for (int i = 0; i < aliases.length(); i++) {
+                    String a = aliases.optString(i);
+                    if (!a.isEmpty()) words.add(a);
+                }
+            }
+            boolean conflict = false;
+            for (String w : words) {
+                if (usedWords.contains(w)) { conflict = true; break; }
+            }
+            if (conflict) continue;
+            usedWords.addAll(words);
+            previewSelected.put(key);
+        }
         JSONObject out = new JSONObject();
         put(out, "enabled", true);
-        put(out, "selected", new JSONArray(selected));
-        put(out, "off", new JSONArray(off));
+        put(out, "selected", previewSelected);
+        put(out, "off", new JSONArray());
         put(out, "overrides", copy(overrides));
         put(out, "groups", new JSONArray(groups));
         return out;

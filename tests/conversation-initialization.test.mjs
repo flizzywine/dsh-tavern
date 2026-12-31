@@ -108,3 +108,101 @@ test('the host creation callback runs only for a newly published play chat', asy
   assert.deepEqual(created[1], { sessionId: 'second', chatId: second.id })
   assert.equal(created.length, 2)
 })
+
+test('恢复时已有后续消息的会话不补写 turn1 合成开场白', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 2 } },
+    { seq: 1, type: 'step/start', data: { turn: 2, step: 1 } },
+    { seq: 2, type: 'user/message', data: { id: 'later-user', role: 'user', content: [{ type: 'text', text: '已有玩家输入' }], source: { kind: 'user' } } },
+    { seq: 3, type: 'assistant/message', data: { turn: 2, step: 1, message: { id: 'later-reply', role: 'assistant', content: [{ type: 'text', text: '已有回复' }], source: { kind: 'model', provider: 'x', model: 'y' } } } },
+    { seq: 4, type: 'step/end', data: { turn: 2, step: 1 } },
+    { seq: 5, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } }
+  ]
+  const before = structuredClone(session.events)
+  const reopened = await h.make().ensureOpening(chat.sessionId)
+  assert.equal(reopened.id, chat.id)
+  assert.deepEqual(session.events.map(event => [event.type, event.data?.turn]), before.map(event => [event.type, event.data?.turn]))
+  assert.equal(session.events.some(event => event.type === 'assistant/message' && event.data?.turn === 1), false)
+})
+
+test('恢复时已关闭 turn1 的空轨道不再补写开场白', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }
+  ]
+  await h.make().ensureOpening(chat.sessionId)
+  assert.deepEqual(session.events.map(event => event.type), ['turn/start', 'turn/end'])
+})
+
+test('恢复时仅有未结束的 turn1 框架仍补写开场白', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } }
+  ]
+  await h.make().ensureOpening(chat.sessionId)
+  const events = session.events.filter(event => event.type !== 'session/end-seed')
+  assert.deepEqual(events.map(event => event.type), [
+    'turn/start', 'step/start', 'assistant/message', 'step/end', 'turn/end'
+  ])
+  const opening = events.find(event => event.type === 'assistant/message')
+  assert.equal(opening.data.turn, 1)
+  assert.equal(opening.data.message.source.model, 'character-card')
+  assert.equal(opening.data.message.content[0].text, '玩家，你好。')
+})
+
+test('恢复时只有内部前缀不算已有对话，补写开场后再次打开不重复', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
+    { seq: 2, type: 'user/message', data: {
+      id: 'tavern-session-prefix:' + chat.sessionId, role: 'user', content: [],
+      source: { kind: 'plugin:dsh-tavern', form: 'snapshot', sections: [{ name: 'tavern:session-context', text: '固定背景' }] }
+    } }
+  ]
+  const reopened = await h.make().ensureOpening(chat.sessionId)
+  assert.equal(reopened.id, chat.id)
+  assert.equal(messages(session).length, 1)
+  await h.make().ensureOpening(chat.sessionId)
+  assert.equal(messages(session).length, 1)
+})
+
+test('恢复时 turn1 的 step1 已关闭不再补写开场白', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
+    { seq: 2, type: 'step/end', data: { turn: 1, step: 1 } }
+  ]
+  const before = structuredClone(session.events)
+  await h.make().ensureOpening(chat.sessionId)
+  assert.deepEqual(session.events, before)
+})
+
+test('恢复时 turn1 保留 step2 时不在 step1 上补写开场白', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
+    { seq: 2, type: 'step/end', data: { turn: 1, step: 1 } },
+    { seq: 3, type: 'step/start', data: { turn: 1, step: 2 } }
+  ]
+  const before = structuredClone(session.events)
+  await h.make().ensureOpening(chat.sessionId)
+  assert.deepEqual(session.events, before)
+})

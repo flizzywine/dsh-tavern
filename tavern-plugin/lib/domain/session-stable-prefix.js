@@ -166,7 +166,8 @@ function fixedContextMessage(session, text) {
 }
 
 /** Persist fixed system text in native snapshot metadata; empty content cannot become summary material. */
-export async function ensureSessionStablePrefix(session, text, storage, revision = 0) {
+export async function ensureSessionStablePrefix(session, text, storage, revision = 0, canWrite) {
+  if (canWrite && !canWrite()) return null
   ensureSessionSystemHead(session)
   const existing = readSessionStablePrefix(session)
   const trimmed = str(text).trim()
@@ -196,6 +197,7 @@ export async function ensureSessionStablePrefix(session, text, storage, revision
   if (pending.has(session)) return pending.get(session)
   const operation = (async function () {
     const saved = storage ? await storage.read(session.id) : null
+    if (canWrite && !canWrite()) return null
     const context = (revision > 0 ? str(text).trim() : '') || legacyEventText(session) || str(saved && saved.text).trim() || str(text).trim()
     if (context === '') return null
     const message = fixedContextMessage(session, context)

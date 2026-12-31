@@ -42,7 +42,9 @@ const BUILTIN_PLUGIN_ICON_PATHS = Object.freeze({
     // 剧情配图：AI 星芒画框
     "dsh-tavern-image": "M12.5 4.5H5.5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6.5M3.5 16.8l4.5-4.5a1.2 1.2 0 0 1 1.7 0l3.1 3.1 2-2a1.2 1.2 0 0 1 1.7 0l3 3M18.2 3l.82 2.18L21.2 6l-2.18.82L18.2 9l-.82-2.18L15.2 6l2.18-.82z",
     // 记忆簿：带书签的装订记事簿
-    "dsh-tavern-memory-book": "M6 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5zM8.5 3.5v17M12.5 3.5v6.5l2-1.4 2 1.4V3.5"
+    "dsh-tavern-memory-book": "M6 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H6a1.5 1.5 0 0 1-1.5-1.5V5A1.5 1.5 0 0 1 6 3.5zM8.5 3.5v17M12.5 3.5v6.5l2-1.4 2 1.4V3.5",
+    // 纸上剧场：信封与折纸
+    "dsh-tavern-paper-theater": "M3 5h18v14H3z M3 6l9 7 9-7 M3 18l6-6m6 0 6 6"
 });
 // 特定子面板的细化图标（如剧情配图在侧栏注册的「角色历史」肖像叠影画框）。
 const BUILTIN_PLUGIN_PANEL_ICON_PATHS = Object.freeze({

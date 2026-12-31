@@ -12,7 +12,6 @@ const SKILL_TOOLS = Object.freeze({
   'adapt-dsht': ['tavern_audit_card', 'tavern_apply_mvu', 'tavern_pack_dshcard'],
   'create-dsh-card': ['tavern_pack_dshcard'],
   'debug-card': ['tavern_read_play_chat', 'tavern_read_runtime_health'],
-  'paper-widget': ['tavern_paper_widget'],
 })
 const BUILT_IN = new Map()
 for (const [skill, tools] of Object.entries(SKILL_TOOLS)) for (const tool of tools) BUILT_IN.set(tool, [...(BUILT_IN.get(tool) || []), skill])

@@ -998,6 +998,7 @@
             const startAttemptsRef = React.useRef(null);
             if (!startAttemptsRef.current) startAttemptsRef.current = createConversationAttemptStore(window.localStorage);
 			const sessionListRecoveryRef = React.useRef(null);
+			const savedOpenRef = React.useRef(null);
 			playWorkspaceIdRef.current = workspaceId;
 			if (playWorkspaceResolverRef.current === null) {
 				playWorkspaceResolverRef.current = createPlayWorkspaceResolver({
@@ -1390,11 +1391,28 @@
 					throw err;
 				}
 			}
-			async function openSavedConversation(item, signal) {
+			async function openSavedConversation(item) {
+				sidebarStartupHandled = true;
+				savedOpenRef.current?.abort();
+				const controller = new AbortController();
+				savedOpenRef.current = controller;
+				const { signal } = controller;
+				const play = isPlayMode(item.mode);
+				const messageCount = item.preview?.messageCount ?? 0;
+				const checkBeforeOpen = play && item.requestMode !== "sillytavern"
+					&& messageCount <= 1 && summaries[item.sessionId]?.blank !== true;
+				let openingError;
+				if (checkBeforeOpen) {
+					// Selecting a cold Session closes its interrupted turn. Give Tavern a
+					// chance to finish the reserved opening while it is still writable.
+					try { await call("ensureOpening", { sessionId: item.sessionId }, { signal }); }
+					catch (error) { openingError = error; }
+				}
 				await openSessionWhenReady(item.sessionId, signal);
 				signal?.throwIfAborted();
-				if (summaries[item.sessionId]?.blank || (isPlayMode(item.mode) && (item.preview?.messageCount ?? 0) === 0)) {
-					await call("ensureOpening", { sessionId: item.sessionId });
+				if (openingError) throw openingError;
+				if (summaries[item.sessionId]?.blank || play) {
+					await call("ensureOpening", { sessionId: item.sessionId }, { signal });
 					signal?.throwIfAborted();
 					liveTavernView.invalidate(item.sessionId);
 				}
@@ -1998,8 +2016,8 @@
 					return item.requestMode !== "sillytavern";
 				}).reduce(function (best, item) { return !best || tavernHistoryActivity(item, summaries) > tavernHistoryActivity(best, summaries) ? item : best; }, null);
 				if (first) {
-					try { await openSessionWhenReady(first.sessionId); }
-					catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1f9aabb", { p0: String(err && err.message || err) }) : ("打开 Session 失败：" + String(err && err.message || err)))); }
+					try { await openSavedConversation(first); }
+					catch (err) { if (err?.name !== "AbortError") setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1f9aabb", { p0: String(err && err.message || err) }) : ("打开 Session 失败：" + String(err && err.message || err)))); }
 				}
 				else if (nextMode.startsWith("task:")) {
 					const targetEntry = pluginModeTabs.find(function (entry) { return "task:" + entry.task === nextMode; }) || null;
@@ -2023,7 +2041,7 @@
 				}, null);
 				if (!fallback) return;
 				const cancel = afterInitialSessionOpen(props.sessions, current, () => {
-					openSessionWhenReady(fallback.sessionId).catch(function (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cc7f4261", { p0: String(err && err.message || err) }) : ("打开上一局失败：" + String(err && err.message || err)))); });
+					openSavedConversation(fallback).catch(function (err) { if (err?.name !== "AbortError") setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cc7f4261", { p0: String(err && err.message || err) }) : ("打开上一局失败：" + String(err && err.message || err)))); });
 				});
 				if (cancel) prefetchStoryOnSwitch(fallback.sessionId);
 				return cancel;
@@ -2040,8 +2058,8 @@
 						return isPlayMode(item.mode) && item.requestMode !== "sillytavern";
 					});
 					if (!target) { showPanel?.("picker"); props.sessions.clear(); openPicker(); return; }
-					if (target.sessionId !== current) await openSessionWhenReady(target.sessionId);
-				} catch (err) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.70abc4f1", { p0: String(err && err.message || err) }) : ("切换对话列表失败：" + String(err && err.message || err)))); }
+					if (target.sessionId !== current) await openSavedConversation(target);
+				} catch (err) { if (err?.name !== "AbortError") setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.70abc4f1", { p0: String(err && err.message || err) }) : ("切换对话列表失败：" + String(err && err.message || err)))); }
 				finally { setBusy(false); }
 			}
             async function rescueConversation(item) {
@@ -2282,7 +2300,7 @@
 			async function openHistoryItem(item) {
 				setMenuSession(null);
 				try { await openSidebarConversation(item); }
-				catch (err) { setError(String(err && err.message || err)); }
+				catch (err) { if (err?.name !== "AbortError") setError(String(err && err.message || err)); }
 			}
 			// 先展示索引里已有的预览，旧数据在后台补齐后就地替换。
 			function historyPreview(item, summary) {
