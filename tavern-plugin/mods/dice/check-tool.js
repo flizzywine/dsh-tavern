@@ -179,7 +179,7 @@ export function runRulesCall(rules, records, args, seed, { variables, turn } = {
   }
   switch (request.op) {
     case 'status':
-      return { status: 'sheet', rules: rules.name, ...(rules.guide ? { guide: rules.guide } : {}), actions: describeActions(rules, state), values: describeRulesState(rules, state),
+      return { status: 'sheet', rules: rules.name, ...(rules.guide ? { guide: rules.guide } : {}), actions: describeActions(rules, state, { byWho: true }), values: describeRulesState(rules, state),
         ...(awaiting ? { awaiting: { id: awaiting.id, label: awaiting.label, choices: awaiting.choices } } : {}) }
     case 'act': {
       if (awaiting) throw new Error(awaiting.label + ' ' + awaiting.id + ' still waits for ' + (awaiting.who ? 'your choice for ' + awaiting.who : 'the player\'s choice') + ': op=choose first (an empty choice keeps the defaults)')

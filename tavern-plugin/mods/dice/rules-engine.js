@@ -799,9 +799,9 @@ function readMember(rules, member, problems = null, base = '') {
 // sees the game: the shared values with that member's own over them, who (its name), members (every member's name) and
 // party (every member's own values by name: party[key]['commend'] is that member's, to weigh one member against the others).
 const MEMBERS = '$members'
-function viewOf(rules, state, who = rules.party?.player) {
+function viewOf(rules, state, who = rules.party?.player, members) {
   if (!rules.party) return state
-  const view = { ...state, ...(state[MEMBERS][who] ?? readMember(rules, undefined)), who, player: rules.party.player, members: Object.keys(state[MEMBERS]), party: state[MEMBERS] }
+  const view = { ...state, ...(state[MEMBERS][who] ?? readMember(rules, undefined)), who, player: rules.party.player, members: members ?? Object.keys(state[MEMBERS]), party: state[MEMBERS] }
   return view
 }
 // The object a new member is inserted as: the party's initial fields with every variable of its own at its initial value.
@@ -1495,22 +1495,43 @@ export function chooseRulesAction(rules, state, record, choice = {}) {
 }
 
 /** The actions available now, for the model: id, label, who starts it, when to use it and its parameters. */
-export function describeActions(rules, state) {
+export function describeActions(rules, state, { byWho = false } = {}) {
   const view = viewOf(rules, state), scope = scopeOf(rules, null, view, {})
   if (!rules.party) return available(rules, view).map(action => describeAction(rules, action, view, scope, {}))
   // An action of one member is listed with the members it is open to now (a teammate's interview is open while the player's is done).
-  const openTo = action => view.members.filter(name => !action.when || evaluate(action.when, scopeOf(rules, null, viewOf(rules, state, name), {})))
+  const members = view.members.map(name => {
+    const member = viewOf(rules, state, name, view.members)
+    return { view: member, scope: scopeOf(rules, null, member, {}) }
+  })
   return Object.values(rules.actions).flatMap(action => {
     if (!action.member) return available(rules, view).includes(action) ? [describeAction(rules, action, view, scope, {})] : []
     if (action.enlist) return !action.when || evaluate(action.when, scope) ? [describeAction(rules, action, view, scope, { who: { label: '新' + rules.party.label + '的名字', text: 40 } })] : []
-    const names = openTo(action)
+    const open = members.filter(member => !action.when || evaluate(action.when, member.scope))
+    if (!open.length) return []
     const who = view.members.length > 1 ? '（必须写：玩家自己的写 ' + rules.party.player + '，同事的写同事的名字）' : '（不写就是玩家自己的 ' + rules.party.player + '）'
-    return names.length ? [describeAction(rules, action, view, scope, { who: { label: '哪位' + rules.party.label + who, oneOf: names } })] : []
+    const extra = { who: { label: '哪位' + rules.party.label + who, oneOf: open.map(member => member.view.who) } }
+    return [describeAction(rules, action, view, scope, extra, byWho ? open : null)]
   })
 }
-function describeAction(rules, action, view, scope, extra) {
+function describeAction(rules, action, view, scope, extra, members) {
+  const describe = item => members ? describeMemberParam(rules, item, members) : describeItem(rules, item, view, scope)
   return compact({ action: action.id, label: action.label, by: action.by, summary: action.summary,
-    params: { ...extra, ...Object.fromEntries(action.params.map(param => [param.id, describeItem(rules, param, view, scope)])) } })
+    params: { ...extra, ...Object.fromEntries(action.params.map(param => [param.id, describe(param)])) } })
+}
+// Describe the options act will check for each eligible member. Keep one shared list whenever possible.
+function describeMemberParam(rules, item, members) {
+  const first = describeItem(rules, item, members[0].view, members[0].scope)
+  if (members.length === 1 || !['keyOf', 'among', 'int'].includes(item.kind)) return first
+  if (item.kind === 'keyOf' && rules.state[item.of].per !== 'member') return first
+  const variants = members.map(({ view, scope }, i) => {
+    const { oneOf, min, max } = i ? describeItem(rules, item, view, scope) : first
+    return [view.who, compact({ oneOf, min, max })]
+  })
+  const signature = value => JSON.stringify(item.kind === 'keyOf' ? value.oneOf.toSorted() : value)
+  const shared = signature(variants[0][1])
+  if (variants.every(([, value]) => signature(value) === shared)) return first
+  const { label, int, onlyWhen } = first
+  return compact({ label, int, onlyWhen, byWho: Object.fromEntries(variants) })
 }
 function describeItem(rules, item, state, scope) {
   const when = item.when ? { onlyWhen: true } : {}
