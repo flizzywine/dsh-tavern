@@ -275,14 +275,14 @@ const phoneModCall = (function () {
         v.recent.push(voiced); if (v.recent.length > 8) v.recent.shift();
         if (!v.speech) {
             v.preroll.push(frame); if (v.preroll.length > 15) v.preroll.shift();
-            if (!state.muted && v.recent.filter(Boolean).length >= 5) { v.speech = true; v.frames = v.preroll.splice(0); v.silence = 0; v.asked = null; speechStarted(c); }
+            if (!state.muted && v.recent.filter(Boolean).length >= 5) { v.speech = true; v.failed = false; v.frames = v.preroll.splice(0); v.silence = 0; v.asked = null; speechStarted(c); }
             return;
         }
         v.frames.push(frame);
         if (voiced) { v.silence = 0; v.asked = null; v.pauses++; if (c.turn?.held) retract(c); if (c.challenge && ++c.challenge.voiced >= SUSTAIN_FRAMES) interrupt(c, 'sustained'); } else v.silence++;
         if (v.silence < PROBE_FRAMES[0] && v.frames.length - (c.partial?.sent ?? v.frames.length) >= PARTIAL_FRAMES) partialAppend(c);
         if (v.frames.length >= 1000) { finish(c, null, 3); return; }
-        if (PROBE_FRAMES.includes(v.silence)) pause(c);
+        if (!v.failed && PROBE_FRAMES.includes(v.silence)) pause(c);
         else if (v.silence >= OPEN_FRAMES && (!v.asked || v.asked.done)) finish(c, v.asked?.heard ?? null);
     }
     // The words spoken before a short pause, so far: the utterance up to the last voiced frame and 100 ms after it.
@@ -296,6 +296,8 @@ const phoneModCall = (function () {
         note('pause', {mark:asked.mark});
         void hear(c, frames).then(heard => {
             if (asked.pause !== v.pauses || !v.speech || call !== c) return; // the player went on talking
+            // A failed pause request must not be replayed at the next mark or again by finish().
+            if (!heard) { v.failed = true; }
             asked.heard = heard; asked.done = true;
             note('ending', {ending:heard?.ending, text:heard?.text, mark:asked.mark, probability:heard?.endpoint?.probability, hearMs:heard ? heard.at - asked.stoppedAt - asked.mark : null});
             if (heard && c.challenge && substantive(c, heard.text)) interrupt(c, 'words');
@@ -309,6 +311,10 @@ const phoneModCall = (function () {
         // The live line stays on screen until her turn shows the player's words (or the utterance comes to nothing).
         const live = c.partial;
         partialClose(c, false);
+        if (v.failed) {
+            if (c.turn?.held) retract(c);
+            settle(c); sync(c, {partial:'', ...(!c.turn || c.turn.over ? {status:'listening'} : {})}); return;
+        }
         void utterance(c, frames, stoppedAt, heard, live, endpoint);
     }
     // The player went on talking over a held reply: it goes, and their line with it (the host forgets both).
@@ -329,10 +335,18 @@ const phoneModCall = (function () {
         for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
         return btoa(binary);
     }
+    function recognitionFailed(c, error) {
+        if (call !== c) return;
+        if (error?.code === 'ASR_SETTINGS_CONFLICT') {
+            call = null; hangUp(c);
+            if (c.id) void report(c, 'phoneCallEnd', c.turn ? {turnId:c.turn.id, heard:heard(c, c.turn)} : {});
+            set({status:'error', connected:false, partial:'', error:(globalThis.__dshTavernT?.("phoneCall.recognitionChanged") ?? "语音识别已更改，请重新拨号")});
+        } else sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")});
+    }
     // The language is the recognition service's setting (speech-recognition/settings.json), never the page's.
     async function hear(c, frames) {
-        try { return {...await rpc('phoneCallHear', {audio:pcmBase64(frames)}, c.sessionId), at:performance.now()}; }
-        catch (error) { if (call === c) sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")}); return null; }
+        try { return {...await rpc('phoneCallHear', {recognition:c.recognition, recognitionRevision:c.recognitionRevision, audio:pcmBase64(frames)}, c.sessionId), at:performance.now()}; }
+        catch (error) { recognitionFailed(c, error); return null; }
     }
 
     // ---- the live line: one recognition session per utterance (BACKEND-CONTRACT: start / append / poll / cancel) ----
@@ -340,7 +354,9 @@ const phoneModCall = (function () {
     function partialOpen(c) {
         partialClose(c, false);
         const p = c.partial = {id:null, sequence:0, sent:0, revision:-1, closed:false, timer:null};
-        p.chain = rpc('startSpeechRecognition', {serviceId:c.recognition}, c.sessionId).then(snapshot => { p.id = snapshot.id; }, error => partialFail(c, p, error));
+        const args = {serviceId:c.recognition};
+        if (c.recognitionRevision !== undefined) args.recognitionRevision = c.recognitionRevision;
+        p.chain = rpc('startSpeechRecognition', args, c.sessionId).then(snapshot => { p.id = snapshot.id; }, error => partialFail(c, p, error));
     }
     function partialAppend(c) {
         const p = c.partial, frames = c.vad.frames.slice(p.sent);
@@ -349,7 +365,7 @@ const phoneModCall = (function () {
             if (p.closed || !p.id) return;
             return rpc('appendSpeechRecognition', {id:p.id, sequence:++p.sequence, audio:pcmBase64(frames)}, c.sessionId).then(snapshot => {
                 partialShow(c, p, snapshot);
-                p.timer ||= setInterval(() => void partialPoll(c, p), PARTIAL_POLL_MS);
+                if (!p.closed) p.timer ||= setInterval(() => void partialPoll(c, p), PARTIAL_POLL_MS);
             }, error => partialFail(c, p, error));
         });
     }
@@ -370,7 +386,7 @@ const phoneModCall = (function () {
     function partialFail(c, p, error) {
         if (p.closed || call !== c) return;
         partialClose(c, true);
-        sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")});
+        recognitionFailed(c, error);
     }
     // Release the session; `clear` also takes the live line off the screen.
     function partialClose(c, clear) {
@@ -1095,6 +1111,7 @@ const phoneModCall = (function () {
             const opened = await rpc('phoneCallStart', {contactId, ...(at ? {at} : {})}, sessionId);
             if (call !== c) return;
             c.id = opened.callId; c.language = opened.language; c.recognition = opened.recognition;
+            c.recognitionRevision = opened.recognitionRevision;
             // The host ends a call its page stopped answering for (a reload): this heartbeat says the line is still open.
             c.alive = setInterval(() => void rpc('phoneCallAlive', {callId:c.id}, c.sessionId).catch(() => {}), CALL_ALIVE_MS);
             if (opened.contact?.name) set({name:opened.contact.name});

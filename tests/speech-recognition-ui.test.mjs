@@ -1,5 +1,5 @@
 // 语音后端 › 语音识别 (src/client/speech-recognition-ui.js), drawn with the dsh-tavern-tts page's parts: services by
-// address with their reported models, 定稿用 from the others, saved fields saved as they are left, add and delete.
+// address with their reported models, one selected model, saved fields saved as they are left, add and delete.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
@@ -46,7 +46,7 @@ function backend() {
   return {rpc, calls, services: () => services}
 }
 
-test('语音识别: a service by its address, its reported models, 定稿用 from the others, add / save / delete', async () => {
+test('语音识别: a service by its address, its reported models, one selected model, add / save / delete', async () => {
   const dom = new JSDOM('<div id="root"></div>'), previous = {window: globalThis.window, document: globalThis.document, IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT}
   Object.assign(globalThis, {window: dom.window, document: dom.window.document, IS_REACT_ACT_ENVIRONMENT: true})
   const server = backend(), scope = {React, rpc: server.rpc, InlineField}
@@ -72,14 +72,15 @@ test('语音识别: a service by its address, its reported models, 定稿用 fro
     await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === '添加').click()); await settle()
     assert.deepEqual(server.services().map(row => [row.id, row.model, row.url]), [['sensevoice', 'sensevoice', 'http://127.0.0.1:9887/v1'], ['firered', 'firered', 'http://127.0.0.1:9888/v1']])
     assert.match(q('[role=status]').textContent, /已添加「FireRed」/)
-    // A saved service saves each field as it is left: SenseVoice's 定稿用 is FireRed.
+    // Editing a service cannot opt into a second provider.
     await act(async () => [...document.querySelectorAll('button[aria-expanded]')].find(b => b.textContent === 'SenseVoice').click()); await settle()
-    assert.deepEqual([...q('[aria-label="定稿用"]').options].map(o => o.textContent), ['不用', 'FireRed'])
+    assert.equal(q('[aria-label="定稿用"]'), null)
     assert.deepEqual([...q('[aria-label="模型"]').options].map(o => o.value), ['sensevoice', 'paraformer'])
-    await pick('定稿用', 'firered')
-    assert.equal(server.services()[0].final, 'firered')
+    await pick('模型', 'paraformer')
+    assert.equal(server.services()[0].model, 'paraformer')
+    assert.equal(server.services()[0].final, undefined)
     assert.equal(server.calls.filter(c => c.method === 'saveSpeechRecognitionService').at(-1).args.key, undefined, 'the key is left alone')
-    // Deleting FireRed takes its 定稿用 use with it.
+    // Removing an unselected service leaves the primary intact.
     await act(async () => q('[aria-label="FireRed 更多操作 删除…"]').click())
     await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === '确认删除').click()); await settle()
     assert.deepEqual(server.services().map(row => [row.id, row.final]), [['sensevoice', undefined]])

@@ -26,7 +26,6 @@ function RecognitionSection({Section, Field, Line, Confirm, Button, Menu, AddRow
     function fields(row, change, keyed) {
         const info = models[row.id], listed = info?.available ? info.models.map(model => model.id) : [];
         const modelOptions = [...new Set([...listed, row.model].filter(Boolean))].map(id => ({value: id, label: id}));
-        const finals = [{value: '', label: (globalThis.__dshTavernT?.("speechRecognitionUi.78ac1ae0") ?? "不用")}, ...data.services.filter(other => other.id !== row.id).map(other => ({value: other.id, label: other.label}))];
         return [
             h(Field, {key: 'label', label: (globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称")}, h(InlineField, {label: (globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"), hideLabel: true, value: row.label, maxLength: 30, onCommit: label => label.trim() && change({label: label.trim()})})),
             !kinds[row.kind].url && h(Field, {key: 'url', label: (globalThis.__dshTavernT?.("speechRecognitionUi.29f5babe") ?? "接口地址")}, h(InlineField, {label: (globalThis.__dshTavernT?.("speechRecognitionUi.29f5babe") ?? "接口地址"), hideLabel: true, value: row.url || '', placeholder: 'http://127.0.0.1:9887/v1', trim: true, onCommit: url => change({url})})),
@@ -34,8 +33,6 @@ function RecognitionSection({Section, Field, Line, Confirm, Button, Menu, AddRow
                 placeholder: row.key?.configured ? (globalThis.__dshTavernT?.("speechRecognitionUi.8a239abd") ?? "•••••••••• 已保存") : kinds[row.kind].keyRequired ? '' : (globalThis.__dshTavernT?.("speechRecognitionUi.924b8c1d") ?? "选填"), onCommit: key => change({}, key || null)})),
             h(Field, {key: 'model', label: (globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")}, modelOptions.length > 1 || listed.length ? h(InlineField, {kind: 'menu', label: (globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), hideLabel: true, value: row.model, options: modelOptions, onCommit: model => change({model})})
                 : h(InlineField, {label: (globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"), hideLabel: true, value: row.model || '', trim: true, onCommit: model => change({model})})),
-            h(Field, {key: 'final', label: (globalThis.__dshTavernT?.("speechRecognitionUi.5a126566") ?? "定稿用"), help: (globalThis.__dshTavernT?.("speechRecognitionUi.b7059c50") ?? "你说完一句时，用这个服务再认一遍这一句（更准的模型）；说话时的实时字幕仍用本服务。")},
-                h(InlineField, {kind: 'menu', label: (globalThis.__dshTavernT?.("speechRecognitionUi.5a126566") ?? "定稿用"), hideLabel: true, value: row.final || '', options: finals, onCommit: final => change({final: final || undefined})})),
             h(Field, {key: 'language', label: (globalThis.__dshTavernT?.("speechRecognitionUi.8385b75b") ?? "识别语言")}, h(InlineField, {kind: 'menu', label: (globalThis.__dshTavernT?.("speechRecognitionUi.8385b75b") ?? "识别语言"), hideLabel: true, value: row.language, options: RECOGNITION_LANGUAGES.map(([value, label]) => ({value, label})), onCommit: language => change({language})})),
         ];
     }
@@ -43,7 +40,7 @@ function RecognitionSection({Section, Field, Line, Confirm, Button, Menu, AddRow
     // 名称 follows the chosen 协议类型 until the owner types one of their own; a typed address and key stay.
     const startAdd = kind => { setOpen(''); const base = kinds[kind]; setDraft(d => ({kind, label: d?.label && d.label !== d.autoLabel ? d.label : base.label, autoLabel: base.label, url: d?.url || '', model: base.model, language: d?.language || 'zh', key: d?.key || ''})); };
     const freeId = base => { let id = base, n = 2; while (data.services.some(row => row.id === id) || data.external.some(row => row.id === id)) id = base + '-' + n++; return id; };
-    const draftRow = draft && {id: freeId(recognitionSlug(draft.label || draft.kind)), label: draft.label, kind: draft.kind, ...(kinds[draft.kind].url ? {} : {url: draft.url}), model: draft.model, language: draft.language, ...(draft.final ? {final: draft.final} : {})};
+    const draftRow = draft && {id: freeId(recognitionSlug(draft.label || draft.kind)), label: draft.label, kind: draft.kind, ...(kinds[draft.kind].url ? {} : {url: draft.url}), model: draft.model, language: draft.language};
     const editDraft = (patch, key) => {
         const next = {...draft, ...patch, ...(key !== undefined ? {key: key || ''} : {})};
         setDraft(next);
@@ -58,7 +55,7 @@ function RecognitionSection({Section, Field, Line, Confirm, Button, Menu, AddRow
     });
     const remove = row => run(async () => { setData(await rpc('deleteSpeechRecognitionService', {id: row.id, expectedRevision: data.revision})); setConfirm(''); setOpen(''); setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.e6cdeb59", { p0: row.label }) : ('已删除「' + row.label + '」'))); });
     const count = data.services.length + data.external.length;
-    return h(Section, {title: (globalThis.__dshTavernT?.("speechRecognitionUi.df3dd6ab") ?? "语音识别"), meta: count, help: (globalThis.__dshTavernT?.("speechRecognitionUi.d72873d7") ?? "把说话听成文字的服务，这台电脑设一次。手机通话用排在最前的那个。")},
+    return h(Section, {title: (globalThis.__dshTavernT?.("speechRecognitionUi.df3dd6ab") ?? "语音识别"), meta: count, help: (globalThis.__dshTavernT?.("speechRecognitionUi.d72873d7") ?? "在「默认模型」中选择语音识别模型。录音只发送给选中的服务。")},
         h('ul', {className: 'dtts-list'},
             data.services.map(row => h('li', {key: row.id, 'data-open': open === row.id || undefined},
                 h(Line, {title: row.label, open: open === row.id, onOpen: () => toggle(row), warn: StateWord(stateOf(row))},

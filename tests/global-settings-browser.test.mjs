@@ -1,3 +1,4 @@
+import { effectiveCardStage } from '../tavern-plugin/lib/domain/card-stage-settings.js'
 import {readFile} from 'node:fs/promises'
 import {openInterfaceSkins} from './fixtures/interface-skin-browser.mjs'
 import test from 'node:test'
@@ -247,7 +248,7 @@ test('舞台引擎页没有卡片的基础设置和素材生图', async t => {
     if (method === 'prepareStageWorkbench') return { installed: true, status: 'ready' }
     if (method === 'getTavernSettings') return { settings: {}, modelCatalog: [], modModelSlots: [] }
   } })
-  await page.getByRole('region', { name: '舞台引擎' }).getByRole('heading', { name: '模型' }).waitFor()
+  await page.getByRole('region', { name: '舞台引擎' }).getByRole('heading', { name: '运行库' }).waitFor()
   assert.equal(await page.getByRole('heading', { name: /^(基础设置|素材生图)/ }).count(), 0)
   assert.equal(await page.getByRole('switch', { name: '对话气泡' }).count(), 0)
   assert.equal(calls.some(call => call.method === 'getAssetEngineSettings'), false)
@@ -383,8 +384,9 @@ test('默认模型区显示决策模型和设置位置说明', async t => {
 })
 
 
-// Stage and mod model slots live in the 舞台引擎 tab. 设置 › DSH Tavern shows the core's own.
-test('舞台引擎与模组的模型只在舞台引擎页展示，保存沿用原有模型槽', async t => {
+test('仅当前卡舞台生效且有可用槽时显示舞台模型；切卡、模组变化和重开沿用同一份默认值', async t => {
+  let globalStage = true, enabled = true, phone = true
+  const cards = { inherit: {}, off: {stage:false,dialogue:true}, on: {stage:true,dialogue:false} }
   let settings = {defaultPlaySettings:{playerName:'你',backgroundTasks:{}},modModels:{'dsh.stage':{director:{provider:'p',model:'saved'}}}}
   const slots = [{modId:'dsh.stage',modName:'舞台',id:'director',label:'导演模型',fallback:'foreground',owner:'dsh-tavern-stage'},
     {modId:'dsh.phone',modName:'手机',id:'call',label:'通话模型',fallback:'foreground',owner:'dsh-tavern-stage-mods'}]
@@ -392,25 +394,105 @@ test('舞台引擎与模组的模型只在舞台引擎页展示，保存沿用�
     if (method === 'getBackgroundModelReasoning') return {reasoning:{efforts:[]}}
     if (method === 'prepareStageWorkbench') return {installed:true,status:'ready'}
     if (method === 'getTavernSettings') return {settings, modelCatalog:[{provider:'p',models:[{id:'saved'},{id:'next'}]}], modModelSlots:slots}
+    // The global registry still lists installed slots. Only the session registry knows this card's consumers.
+    if (method === 'getConversationBackgroundConfig') return {modModelSlots:enabled ? slots.slice(0,phone ? 2 : 1) : [],
+      modModels:{'dsh.stage':{director:{provider:'p',model:'next'}}}}
+    if (method === 'getSession') {
+      const sessionId = args.sessionId
+      const stage = effectiveCardStage({stage:cards[sessionId]}, {stageToggles:{stage:globalStage,dialogue:true}})
+      return {view:{sessionId,mode:'story',card:{path:sessionId},stage}}
+    }
     if (method === 'updateTavernSettings') {
-      const value=args.patch.modModelSelection
-      settings={modModels:{'dsh.stage':{director:value.selection}}}
+      settings=applyTavernSettingsPatch(settings,args.patch)
       return {settings}
     }
   }
-  const general = await openTavernSettings(t,{respond})
-  await general.page.locator('button[aria-label^="默认前台模型："]').waitFor()
-  assert.equal(await general.page.locator('button[aria-label^="导演模型："], button[aria-label^="通话模型："]').count(),0)
-  const stage = await openTavernSettings(t,{respond,section:'dsh-tavern: stage config tab',stageClient:true})
-  await stage.page.locator('button[aria-label^="导演模型："]').waitFor()
-  await stage.page.getByRole('region',{name:'舞台引擎'}).locator('button[aria-label="通话模型：跟随前台"]').waitFor()
-  assert.equal(await stage.page.getByRole('button',{name:'停用',exact:true}).count(),0)
-  assert.equal(await stage.page.getByRole('heading',{name:'舞台插件',exact:true}).count(),0)
-  const picker=stage.page.locator('button[aria-label^="导演模型："]')
+  const {page,calls} = await openTavernSettings(t,{respond})
+  const group = page.locator('section[aria-label="舞台模型"]')
+  const select = id => page.evaluate(id => window.__selectSession(id),id)
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('dsh-tavern-mods-changed')))
+  await page.locator('button[aria-label^="默认前台模型："]:enabled').waitFor()
+  assert.equal(await group.count(),0)
+  await select('inherit')
+  const picker = group.getByRole('button',{name:'导演模型：saved',exact:true})
+  await picker.waitFor()
+  assert.deepEqual(await page.locator('section[aria-label="默认模型"],section[aria-label="舞台模型"],section[aria-label="模型方案"]').evaluateAll(nodes=>nodes.map(n=>n.ariaLabel)),['默认模型','舞台模型','模型方案'])
+  const call = group.getByRole('button',{name:'通话模型：跟随前台',exact:true})
+  await call.waitFor()
+  assert.equal(await group.getByText('手机',{exact:true}).count(),0)
+  const rows = group.locator('.dsh-tavern-settings-row')
+  assert.deepEqual(await rows.locator('.dsh-tavern-settings-title').evaluateAll(nodes => nodes.map(node => node.firstChild.textContent)),
+    ['导演模型','通话模型'])
+  assert.equal(await page.getByText('通话方式',{exact:true}).count(),0)
+  assert.equal(await group.getByText(/语音识别模型/).count(),0)
+  assert.equal(calls.some(c=>c.method==='setConversationBackgroundConfig'),false)
+  await select('off')
+  await group.waitFor({state:'detached'})
+  globalStage = false
+  await select('on')
+  await picker.waitFor()
+  phone = false
+  await refresh()
+  await call.waitFor({state:'detached'})
+  assert.equal(await rows.count(),1)
   await picker.click()
-  await stage.page.getByRole('menuitemradio',{name:/next/}).click()
-  assert.equal(stage.calls.filter(c=>c.method==='updateTavernSettings').at(-1).args.patch.modModelSelection.modId,'dsh.stage')
+  await page.getByRole('menuitemradio',{name:/next/}).click()
+  await group.getByRole('button',{name:'导演模型：next',exact:true}).waitFor()
+  assert.equal(calls.filter(c=>c.method==='updateTavernSettings').at(-1).args.patch.modModelSelection.modId,'dsh.stage')
   assert.equal(settings.modModels['dsh.stage'].director.model,'next')
+  assert.equal(calls.some(c=>c.method==='setConversationBackgroundConfig'),false)
+  enabled = false
+  await refresh()
+  await group.waitFor({state:'detached'})
+  enabled = true
+  const reopened = await openTavernSettings(t,{respond,currentSession:'on'})
+  await reopened.page.getByRole('button',{name:'导演模型：next',exact:true}).waitFor()
+  await reopened.page.evaluate(() => window.__selectSession(''))
+  await reopened.page.locator('section[aria-label="舞台模型"]').waitFor({state:'detached'})
+})
+
+test('未选卡也在默认模型显示语音识别模型，实时主项和整句定稿不混用', async t => {
+  const {page} = await openTavernSettings(t,{respond(method){
+    if(method==='getSpeechRecognitionConfig')return {revision:1,kinds:[],services:[
+      {id:'first',label:'首选听写',model:'sensevoice',final:'second'},{id:'second',label:'整句听写',model:'whisper-large-v3'}],external:[{id:'other',label:'备用听写'}]}
+  }})
+  const row = page.locator('section[aria-label="默认模型"] .dsh-tavern-settings-row').filter({hasText:'语音识别模型'})
+  await row.getByRole('button',{name:'语音识别模型：sensevoice',exact:true}).waitFor()
+  assert.doesNotMatch(await row.innerText(),/定稿|整句听写|whisper-large-v3|备用听写/)
+  assert.equal(await page.getByText(/^(通话方式|舞台模型)$/).count(),0)
+})
+
+test('识别模型和服务名都相同时，菜单能按服务 ID 区分', async t => {
+  const {page}=await openTavernSettings(t,{respond(method){
+    if(method==='getSpeechRecognitionConfig')return {revision:1,kinds:[],external:[],
+      services:['north','south'].map(id=>({id,label:'听写',model:'whisper-small'}))}
+  }})
+  await page.getByRole('button',{name:/^语音识别模型：.*whisper-small.*听写.*north/}).click()
+  for(const id of ['north','south']) {
+    await page.getByRole('menuitemradio',{name:new RegExp('whisper-small.*听写.*'+id)}).waitFor()
+  }
+})
+
+test('舞台关闭时仍显示插件提供的首个识别服务，通话方式不在模型设置', async t => {
+  const {page}=await openTavernSettings(t,{currentSession:'game',respond(method){
+    if(method==='getSession')return {view:{sessionId:'game',mode:'story',card:{path:'demo'},stage:{stage:false,dialogue:true}}}
+    if(method==='getSpeechRecognitionConfig')return {revision:1,kinds:[],services:[],external:[{id:'local',label:'本机听写'}]}
+  }})
+  const defaults = page.locator('section[aria-label="默认模型"]')
+  await defaults.getByText(/本机听写/).first().waitFor()
+  assert.equal(await page.getByText(/^(通话方式|舞台模型)$/).count(),0)
+})
+
+test('舞台引擎保留运行库和模组，不重复展示已注册的模型', async t => {
+  const {page} = await openTavernSettings(t,{section:'dsh-tavern: stage config tab',stageClient:true,respond(method){
+    if(method==='prepareStageWorkbench')return {installed:true,status:'ready'}
+    if(method==='getTavernSettings')return {settings:{},modModelSlots:[{owner:'dsh-tavern-stage',modId:'dsh.stage',id:'director',label:'导演模型',fallback:'foreground'}]}
+  }})
+  const engine = page.getByRole('region',{name:'舞台引擎'})
+  for(const name of ['运行库','模组']) await engine.getByRole('heading',{name}).waitFor()
+  assert.equal(await engine.getByRole('heading',{name:/^(舞台)?模型/}).count(),0)
+  assert.equal(await engine.getByRole('button',{name:/^(导演模型|通话模型|停用)/}).count(),0)
+  assert.equal(await engine.getByRole('heading',{name:'舞台插件',exact:true}).count(),0)
 })
 
 test('从侧栏按需打开舞台引擎，页面没有全局启动开关', async t => {
@@ -422,7 +504,7 @@ test('从侧栏按需打开舞台引擎，页面没有全局启动开关', async
   await group.getByRole('button', {name:'舞台素材', exact:true}).waitFor()
   assert.equal(calls.some(row => row.method === 'prepareStageWorkbench'), false)
   await group.getByRole('button', {name:'舞台引擎', exact:true}).click()
-  await page.getByRole('heading', {name:/^模型/}).waitFor()
+  await page.getByRole('heading', {name:/^运行库/}).waitFor()
   await page.getByRole('heading', {name:/^模组/}).waitFor()
   assert.equal(await page.getByRole('switch', {name:'启动时加载舞台'}).count(), 0)
   assert.equal(await page.getByRole('button', {name:'本次加载舞台'}).count(), 0)

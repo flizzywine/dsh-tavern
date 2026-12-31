@@ -886,6 +886,8 @@ window.__ModuleLoader__.load({
 			// Wait that window out instead of reporting it; a lasting failure still surfaces.
 			const RESTART_STATUSES = [401, 404, 502, 503, 504];
 			async function fetchThroughRestart(url, request) {
+				// A lost response does not prove that a recording was never forwarded.
+				if (method === 'phoneCallHear' || method === 'appendSpeechRecognition') return fetch(url, request);
 				const deadline = Date.now() + 8000;
 				for (let delay = 250; ; delay = Math.min(delay * 2, 2000)) {
 					const response = await fetch(url, request);

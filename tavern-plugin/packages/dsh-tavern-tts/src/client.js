@@ -537,7 +537,9 @@ exports.apply = function(ctx) {
       if (!kind) return h('div',{className:'dtts-form',role:'group','aria-label':title},kindRow(null),
         h('div',{className:'dtts-actions'},h('span',{className:'dtts-actions-start'}),h(Button,{onClick:close},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))))
       // a field with `shownWith` (params.js) is asked only while the connection has those values.
-      const shown = f => !f.shownWith || Object.entries(f.shownWith).every(([key,value]) => editor.config[key] === value)
+      // The default model picker edits this service's call mode. Keep it in config when saving other fields.
+      const shown = f => !(kind.kind === 'fish-audio' && f.key === 'calls') &&
+        (!f.shownWith || Object.entries(f.shownWith).every(([key,value]) => editor.config[key] === value))
       return h('div',{className:'dtts-form',role:'group','aria-label':title},
         kindRow(kind),
         h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称")},textField({label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称"),value:editor.label,onCommit:label => commit({label})})),
@@ -688,7 +690,7 @@ exports.apply = function(ctx) {
     return h('div',{className:'dtts',ref:root},
       // opened from 舞台设置 › 配音, the page shows the shared sub-page header —
       // a quiet ‹ (its name and tooltip are the return label) right before the title, no separate link line.
-      h('header',{className:'dtts-head'},h('div',{className:'dtts-title'},returnIntent && sidebar && h('button',{type:'button',className:'dtts-back','aria-label':returnIntent.label,title:returnIntent.label,onClick:returnToSettings},h(Icon,{name:'back',size:18})),h('h2',null,(globalThis.__dshTavernT?.("ttsClient.049c7172") ?? "语音后端")),h(Help,{label:(globalThis.__dshTavernT?.("ttsClient.1e8c825c") ?? "语音后端 说明"),text:(globalThis.__dshTavernT?.("ttsClient.9ef1f711") ?? "这台电脑能用的语音合成与语音识别服务，每个单独设置。谁用什么声音在「舞台设置 › 配音」里选，手机通话用哪个识别在手机模组的设置里选。")})),
+      h('header',{className:'dtts-head'},h('div',{className:'dtts-title'},returnIntent && sidebar && h('button',{type:'button',className:'dtts-back','aria-label':returnIntent.label,title:returnIntent.label,onClick:returnToSettings},h(Icon,{name:'back',size:18})),h('h2',null,(globalThis.__dshTavernT?.("ttsClient.049c7172") ?? "语音后端")),h(Help,{label:(globalThis.__dshTavernT?.("ttsClient.1e8c825c") ?? "语音后端 说明"),text:(globalThis.__dshTavernT?.("ttsClient.9ef1f711") ?? "这台电脑能用的语音合成与语音识别服务。识别模型在「设置 › DSH Tavern › 默认模型」里选，角色声音在「舞台设置 › 配音」里选。")})),
         // the master switch sits on the title row (no 基础 / 高级 switch any more).
         h('label',{className:'dtts-head-switch',title:(globalThis.__dshTavernT?.("ttsClient.1a8f8bd0") ?? "启用配音")},h('input',{type:'checkbox',role:'switch',className:'dtts-switch','aria-label':(globalThis.__dshTavernT?.("ttsClient.1a8f8bd0") ?? "启用配音"),checked:current === true,disabled:current === null,onChange:async e => {
           try { await call('setEnabled',{enabled:e.target.checked}); setMessage('') } catch (error) {setMessage(failText(error))}
