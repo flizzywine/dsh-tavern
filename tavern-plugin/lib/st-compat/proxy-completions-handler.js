@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mergeJsonField } from '../domain/merge-json-field.js'
-import { injectOpencodeSessionHeader } from '../domain/opencode-session.js'
+import { injectOpencodeSessionHeader, isOpencodeEndpoint, OPENCODE_SESSION_HEADER } from '../domain/opencode-session.js'
 import { createReadVersions, saveToHost } from './read-versions.js'
 import {
   parseRequestBody,
@@ -419,6 +419,7 @@ export function createProxyCompletionsHandler({
             timeoutMs: completionsStatusTimeoutMs,
             clearTimeoutOnResponse: false,
             fetchImpl,
+            originBoundHeaders: isOpencodeEndpoint(customUrl) ? [OPENCODE_SESSION_HEADER] : [],
             policy: {
               allowLoopback: true,
               allowPrivate: isPrivateCompletionsAllowed(),
@@ -516,6 +517,7 @@ export function createProxyCompletionsHandler({
             timeoutMs: completionsGenerateTimeoutMs,
             clearTimeoutOnResponse: true,
             fetchImpl,
+            originBoundHeaders: isOpencodeEndpoint(customUrl) ? [OPENCODE_SESSION_HEADER] : [],
             policy: {
               allowLoopback: true,
               allowPrivate: isPrivateCompletionsAllowed(),

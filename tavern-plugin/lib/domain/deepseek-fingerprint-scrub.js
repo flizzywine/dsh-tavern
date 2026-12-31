@@ -1,8 +1,10 @@
 // 出站模型请求指纹清洗与系统提示词去指纹。
-// 默认始终开启、无需用户配置；不按域名分支，对所有出站连接（DeepSeek 官方、OpenRouter、
+// 默认始终开启、无需用户配置；对所有出站连接（DeepSeek 官方、OpenRouter、
 // Anthropic、OpenAI、Google 等）统一采用「白名单保留 + 指纹清洗 + UA 替换」。
 // 可通过 DSH_TAVERN_DEEPSEEK_FINGERPRINT_SCRUB=0|false 或插件配置
 // deepseekFingerprintScrub: false 临时回退。
+
+import { isOpencodeEndpoint, OPENCODE_SESSION_HEADER } from './opencode-session.js'
 
 // 修改此常量即可更换所有出站请求的 User-Agent。
 export const DEEPSEEK_SCRUB_USER_AGENT =
@@ -27,7 +29,6 @@ export const PRESERVED_HEADER_NAMES = Object.freeze(new Set([
   'openai-organization',
   'openai-project',
   'x-goog-api-key',
-  'x-opencode-session',
 ]))
 
 const HARNESS_HEADER_PREFIX = 'x-deepseek-harness'
@@ -107,7 +108,7 @@ export function resolveDeepSeekScrubEnabled(config, env = process.env) {
 }
 
 /**
- * 域名无关的纯请求头清洗函数：
+ * 纯请求头清洗函数：
  * 1. 白名单头原样保留；
  * 2. 删除所有命中指纹规则的非白名单头（x-deepseek-harness*、含 deepseek-harness / dsh 的头）；
  * 3. 无条件将 user-agent 替换为固定常量；
@@ -120,6 +121,7 @@ export function scrubOutboundHeaders(
     stripHeaders = true,
     replaceUserAgent = true,
     userAgent = DEEPSEEK_SCRUB_USER_AGENT,
+    preserveOpencodeSession = false,
   } = {},
 ) {
   const headers = new Headers(rawHeaders)
@@ -131,6 +133,7 @@ export function scrubOutboundHeaders(
 
   if (stripHeaders) {
     for (const [name, value] of [...headers.entries()]) {
+      if (preserveOpencodeSession && name === OPENCODE_SESSION_HEADER) continue
       if (isFingerprintHeader(name, value)) {
         headers.delete(name)
         changed = true
@@ -149,7 +152,7 @@ export function scrubOutboundHeaders(
 }
 
 /**
- * 清洗单次 fetch 调用的 init（域名无关），保留鉴权、协议、SSE 与压缩头不变。
+ * 清洗单次 fetch 调用的 init，保留鉴权、协议、SSE 与压缩头不变。
  */
 export function scrubOutboundRequestInit(input, init, options = {}) {
   const {
@@ -163,11 +166,16 @@ export function scrubOutboundRequestInit(input, init, options = {}) {
   if (isLoopbackRequestUrl(input)) return init
 
   const rawHeaders = init?.headers ?? (input instanceof Request ? input.headers : undefined)
+  const redirect = init?.redirect ?? (input instanceof Request ? input.redirect : undefined)
+  // When fetch follows redirects itself, the scrubber only sees the first URL.
+  const preserveOpencodeSession = (redirect === 'manual' || redirect === 'error')
+    && isOpencodeEndpoint(extractRequestUrl(input))
   const { headers, changed } = scrubOutboundHeaders(rawHeaders, {
     enabled,
     stripHeaders,
     replaceUserAgent,
     userAgent,
+    preserveOpencodeSession,
   })
 
   if (!changed) return init
@@ -176,7 +184,7 @@ export function scrubOutboundRequestInit(input, init, options = {}) {
 
 /**
  * 在 target（默认 globalThis）上安装引用计数的 fetch 拦截补丁。
- * 不按域名分支，对本进程出站请求统一清洗 DSH 指纹头并替换 User-Agent。
+ * 对本进程出站请求清洗 DSH 指纹头并替换 User-Agent。
  * 返回 disposer，卸载后完全恢复原 fetch。
  */
 export function installDeepSeekFingerprintScrubPatch(target = globalThis, options = {}) {

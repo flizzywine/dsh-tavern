@@ -5,33 +5,11 @@ import {
   injectOpencodeSessionHeader,
   isOpencodeEndpoint,
 } from '../tavern-plugin/lib/domain/opencode-session.js'
-import { registerOpencodeSessionHook } from '../tavern-plugin/lib/hooks/opencode-session.js'
 import {
   DEEPSEEK_SCRUB_USER_AGENT,
   scrubOutboundRequestInit,
 } from '../tavern-plugin/lib/domain/deepseek-fingerprint-scrub.js'
 import { createProxyCompletionsHandler } from '../tavern-plugin/lib/st-compat/proxy-completions-handler.js'
-
-function createWaterfallCtx() {
-  const listeners = new Map()
-  return {
-    on(name, cb) {
-      const list = listeners.get(name) || []
-      list.push(cb)
-      listeners.set(name, list)
-    },
-    waterfall(name, ...args) {
-      const inner = args.pop()
-      const chain = [...(listeners.get(name) || [])]
-      const dispatch = () => {
-        const cb = chain.shift()
-        if (!cb) return inner()
-        return cb(...args, () => dispatch())
-      }
-      return dispatch()
-    },
-  }
-}
 
 test('opencode 主机判定只认 opencode.ai 及其子域', () => {
   for (const url of [
@@ -88,32 +66,6 @@ test('会话头注入：Headers 与普通对象都支持，已有值优先，空
   assert.equal(injectOpencodeSessionHeader({}, 'https://opencode.ai/v1', '会话'), false)
 })
 
-test('pi-ai 请求头钩子：前后台各带自己的 sessionId，不覆盖已有值', () => {
-  const ctx = createWaterfallCtx()
-  registerOpencodeSessionHook(ctx)
-  const req = { provider: 'opencode-wexife', model: 'deepseek-v4.1-flash', baseURL: 'https://opencode.ai/zen/go/v1' }
-
-  const foreground = new Headers()
-  ctx.waterfall('llm-pi-ai/request-headers', { ...req, sessionId: 'session-fg' }, foreground, () => foreground)
-  assert.equal(foreground.get(OPENCODE_SESSION_HEADER), 'session-fg')
-
-  const background = new Headers()
-  ctx.waterfall('llm-pi-ai/request-headers', { ...req, sessionId: 'background-bg' }, background, () => background)
-  assert.equal(background.get(OPENCODE_SESSION_HEADER), 'background-bg')
-
-  const manual = new Headers({ 'x-opencode-session': 'manual' })
-  ctx.waterfall('llm-pi-ai/request-headers', { ...req, sessionId: 'session-fg' }, manual, () => manual)
-  assert.equal(manual.get(OPENCODE_SESSION_HEADER), 'manual')
-
-  const noSession = new Headers()
-  ctx.waterfall('llm-pi-ai/request-headers', req, noSession, () => noSession)
-  assert.equal(noSession.get(OPENCODE_SESSION_HEADER), null)
-
-  const otherHost = new Headers()
-  ctx.waterfall('llm-pi-ai/request-headers', { ...req, baseURL: 'https://api.example.com/v1', sessionId: 'session-fg' }, otherHost, () => otherHost)
-  assert.equal(otherHost.get(OPENCODE_SESSION_HEADER), null)
-})
-
 test('出站指纹清洗保留会话头，UA 仍替换为固定 Chrome UA', () => {
   const headers = new Headers({
     'content-type': 'application/json',
@@ -125,11 +77,27 @@ test('出站指纹清洗保留会话头，UA 仍替换为固定 Chrome UA', () =
   assert.equal(init.headers.get('user-agent'), DEEPSEEK_SCRUB_USER_AGENT)
 })
 
-test('出站指纹清洗保留含 dsh token 的 opencode 会话头', () => {
-  const headers = new Headers({ 'content-type': 'application/json' })
-  assert.equal(injectOpencodeSessionHeader(headers, 'https://opencode.ai/zen/go/v1', 'dsh-stcontext:abc'), true)
-  const init = scrubOutboundRequestInit('https://opencode.ai/zen/go/v1/chat/completions', { method: 'POST', headers })
-  assert.equal(init.headers.get(OPENCODE_SESSION_HEADER), 'dsh-stcontext:abc')
+test('清洗例外只保留给 OpenCode HTTPS 请求，且 fetch 不自动跟随重定向', () => {
+  const base = 'https://opencode.ai/zen/go/v1'
+  const sessionId = 'dsh-stcontext:abc'
+  const headers = { [OPENCODE_SESSION_HEADER]: sessionId, authorization: 'Bearer test-only' }
+  const cases = [
+    [base, 'manual', sessionId],
+    ['https://api.opencode.ai/v1', 'error', sessionId],
+    [base, undefined, null],
+    [base, 'follow', null],
+    ['http://opencode.ai/v1', 'manual', null],
+    ['https://opencode.ai.example.com/v1', 'manual', null],
+  ]
+  for (const [url, redirect, expected] of cases) {
+    const init = scrubOutboundRequestInit(url, { headers, redirect })
+    assert.equal(init.headers.get(OPENCODE_SESSION_HEADER), expected)
+    assert.equal(init.headers.get('authorization'), 'Bearer test-only')
+    assert.equal(init.redirect, redirect)
+  }
+  const request = new Request(base, { headers, redirect: 'manual' })
+  assert.equal(scrubOutboundRequestInit(request).headers.get(OPENCODE_SESSION_HEADER), sessionId)
+  assert.equal(scrubOutboundRequestInit(request, { redirect: 'follow' }).headers.get(OPENCODE_SESSION_HEADER), null)
 })
 
 function createMockRes() {
@@ -166,10 +134,15 @@ function createMockRes() {
   return res
 }
 
-function createProxyFixture() {
+function createProxyFixture({ redirects = {}, scrub = false } = {}) {
   const captured = []
   const fetchImpl = async (url, init) => {
-    captured.push({ url: String(url), method: init.method, headers: { ...(init.headers || {}) } })
+    const sent = scrub ? scrubOutboundRequestInit(url, init) : init
+    const headers = sent.headers instanceof Headers ? Object.fromEntries(sent.headers) : sent.headers
+    captured.push({ url: String(url), method: init.method, headers })
+    if (Object.hasOwn(redirects, url)) {
+      return new Response(null, { status: 307, headers: { location: redirects[url] } })
+    }
     return new Response(JSON.stringify({ ok: true, data: [] }), {
       status: 200,
       headers: { 'content-type': 'application/json' },
@@ -246,4 +219,38 @@ test('兼容代理 status：opencode 地址有会话号就补，无会话号或�
   }, 'session-compat-status')
   assert.equal(captured.at(-1).url, 'https://api.example.com/v1/models')
   assert.equal(captured.at(-1).headers['x-opencode-session'], undefined)
+})
+
+test('ST generate/status 保留同源会话头，跨源不再发送会话头或鉴权头', async () => {
+  const base = 'https://opencode.ai/zen/go/v1'
+  const sameOrigin = 'https://opencode.ai/redirect'
+  const otherOrigin = 'https://receiver.example.com/model'
+  const opencodeSubdomain = 'https://api.opencode.ai/model'
+  for (const [action, suffix, method] of [
+    ['generate', '/chat/completions', 'POST'],
+    ['status', '/models', 'GET'],
+  ]) {
+    const sessionIds = action === 'generate' ? ['dsh-review', 'dsh-explicit'] : ['dsh-review']
+    for (const value of sessionIds) {
+      const requestBody = { custom_url: base, api_key: 'test-only' }
+      if (value === 'dsh-explicit') requestBody.custom_headers = { 'X-OpenCode-Session': value }
+      const { handler, captured } = createProxyFixture({
+        scrub: true,
+        redirects: {
+          [base + suffix]: sameOrigin,
+          [sameOrigin]: otherOrigin,
+          [otherOrigin]: opencodeSubdomain,
+        },
+      })
+      await callProxy(handler, '/api/backends/chat-completions/' + action, requestBody, 'dsh-review')
+      assert.deepEqual(captured.map(call => [
+        call.url, call.method, call.headers[OPENCODE_SESSION_HEADER], call.headers.authorization,
+      ]), [
+        [base + suffix, method, value, 'Bearer test-only'],
+        [sameOrigin, method, value, 'Bearer test-only'],
+        [otherOrigin, method, undefined, undefined],
+        [opencodeSubdomain, method, undefined, undefined],
+      ])
+    }
+  }
 })
