@@ -243,6 +243,13 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     width: 11px;
     height: 11px;
   }
+  body.dsh-tavern-shell-active [data-composer-card] {
+    border-radius: 24px;
+    transition: box-shadow 160ms ease-out;
+  }
+  body.dsh-tavern-shell-active [data-composer-card]:focus-within {
+    box-shadow: 0 0 0 1px var(--dsh-ui-border-strong), var(--dsh-ui-shadow-sm);
+  }
   body.dsh-tavern-shell-active [data-composer-card] > [class*="_row"] { flex-wrap: wrap; row-gap: 4px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] > [class*="_trailing"] { margin-inline-start: auto; max-width: 100%; }
 }
