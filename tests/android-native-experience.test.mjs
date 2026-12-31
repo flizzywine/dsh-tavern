@@ -956,6 +956,34 @@ html,body{margin:0;height:100%}
   await codeFixture.locator('._copyButton_x').click()
   assert.equal(await page.evaluate(() => window.__apkCopyClicks), 1, '工具栏复制按钮仍可点击')
   await codeFixture.evaluate(node => node.remove())
+
+  assert.deepEqual(await page.evaluate(() => {
+    const box = document.createElement('div')
+    box.innerHTML = [
+      '<div id="story-flow" data-chat-flow="">',
+      '<div data-chat-history="idle" style="display:flex"><button type="button">加载更早</button></div>',
+      '<div data-slot="conversation.chat.flow">',
+      '<div class="dsh-tavern-story-transcript-row dsh-tavern-story-older"><button type="button" class="dsh-tavern-btn">加载更早</button></div>',
+      '<div class="dsh-tavern-story-transcript-row dsh-tavern-story-floor">正文</div>',
+      '</div></div>',
+      '<div id="native-flow" data-chat-flow="">',
+      '<div data-chat-history="idle" style="display:flex"><button type="button">加载更早</button></div>',
+      '<div data-slot="conversation.chat.flow"><span hidden data-story-fallback-session="s1"></span><div>原生消息</div></div>',
+      '</div>',
+    ].join('')
+    document.body.appendChild(box)
+    const result = {
+      storyHostOlder: getComputedStyle(box.querySelector('#story-flow > [data-chat-history]')).display,
+      storyTavernOlder: getComputedStyle(box.querySelector('#story-flow .dsh-tavern-story-older')).display,
+      nativeHostOlder: getComputedStyle(box.querySelector('#native-flow > [data-chat-history]')).display,
+    }
+    box.remove()
+    return result
+  }), {
+    storyHostOlder: 'none',
+    storyTavernOlder: 'flex',
+    nativeHostOlder: 'flex',
+  }, '故事模式隐藏宿主原生「加载更早」仅保留酒馆按钮；原生/卡片回退模式保持宿主按钮可见')
 })
 
 test('APK 会话列表按住时保留当前行，松手或取消后应用最新快照', () => {

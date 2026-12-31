@@ -1,6 +1,7 @@
 		// Presets, prompt sets and card personas share this tab.
 		function TavernPresetHubTab(props) {
 			const h = React.createElement;
+			const navigation = useDshListReturn();
 			const askConfirm = useTavernConfirm(props.scope && props.scope.sessionId);
 			const sessionId = props.scope && props.scope.sessionId || "";
 			const validSections = { preset: true, systemPrompts: true, cardPersonas: true };
@@ -69,8 +70,8 @@
 						h("span", null, partNames[part]), h("small", null, available[part] ? currentName(part) : (globalThis.__dshTavernT?.("presetHub.2336c979") ?? "未选择，无法导出")));
 				}),
 				h("div", { className: "dsh-tavern-preset-hub-export-actions" },
-					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { setExporting(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-					h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy || !chosen.length, onClick: function () { void exportBundle(); } }, (globalThis.__dshTavernT?.("presetHub.6fd38a85") ?? "导出所选")))) : null;
+					h(DshButton, { panel: true, disabled: busy, onClick: function () { setExporting(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+					h(DshButton, { panel: true, variant: "primary", disabled: busy || !chosen.length, onClick: function () { void exportBundle(); } }, (globalThis.__dshTavernT?.("presetHub.6fd38a85") ?? "导出所选")))) : null;
 			async function importBundle(file) {
 				if (!file) return;
 				let payload, parts = [];
@@ -95,11 +96,17 @@
 				}, ["presets", "system-prompts"]);
 			}
 			if (section) {
-				const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention })
-					: section === "systemPrompts" ? h(SystemPromptSidebarTab, null)
-					: h(CardPersonaTab, null);
+				const label = globalThis.__dshTavernT?.("presetHub.f745239c") ?? "← 返回预设";
+				const back = (busy, isDirty) => ({
+					label, disabled: busy, onClick: async () => {
+						if (isDirty?.() && !await askConfirm(globalThis.__dshTavernT?.("common.a858e8aa") ?? "放弃未保存的修改？")) return;
+						setSection("");
+					}
+				});
+				const detail = section === "preset" ? h(presetLibraryFeature.Tab, { scope: props.scope, visible: props.visible, appendMention: props.appendMention, back })
+					: section === "systemPrompts" ? h(SystemPromptSidebarTab, { back })
+					: h(CardPersonaTab, { back });
 				return h("div", { className: "dsh-tavern-preset-hub-detail" },
-					h("div", { className: "dsh-tavern-preset-hub-back" }, h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setSection(""); } }, (globalThis.__dshTavernT?.("presetHub.f745239c") ?? "← 返回预设"))),
 					h(React.Fragment, { key: generation }, detail));
 			}
 			const icons = {
@@ -109,19 +116,18 @@
 			};
 			function row(part, title, hint, select) {
 				return h("section", { className: "dsh-tavern-preset-hub-row", "aria-label": title },
-					h("button", { type: "button", className: "dsh-tavern-preset-hub-head", disabled: busy, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.83f9b8ca", { p0: title }) : ("查看" + title)), onClick: function () { setSection(part); } },
+					h("button", { type: "button", className: "dsh-tavern-preset-hub-head", "data-dsh-list-key": navigation.keyFor(part), disabled: busy, title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetHub.83f9b8ca", { p0: title }) : ("查看" + title)), onClick: function () { navigation.remember(part); setSection(part); } },
 						h("span", { className: "dsh-tavern-preset-hub-icon", "aria-hidden": true }, h("svg", { viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round" }, h("path", { d: icons[part] }))),
 						h("span", { className: "dsh-tavern-preset-hub-titles" }, h("b", null, title), h("small", null, hint)),
-						h("span", { className: "dsh-tavern-preset-hub-open" }, (globalThis.__dshTavernT?.("presetHub.296c2ec0") ?? "详情 ›"))),
+						dshCardIcon("chevRight", 16)),
 					select ? h("div", { className: "dsh-tavern-preset-hub-body" }, select) : null);
 			}
 			const s = summary;
-			return h("div", { className: "dsh-tavern-presets dsh-tavern-preset-hub" },
-				h("div", { className: "dsh-tavern-status-head" },
-					h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设")),
+			return h("div", { className: "dsh-tavern-presets dsh-tavern-preset-hub", ref: navigation.ref },
+				h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设") },
 					h("div", { className: "dsh-tavern-system-prompt-top-actions" },
-						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),
-						h("button", { className: "dsh-tavern-btn primary", disabled: busy || exporting !== null, onClick: beginExport }, (globalThis.__dshTavernT?.("common.aa093cf6") ?? "导出…")),
+						h(DshButton, { panel: true, disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),
+						h(DshButton, { panel: true, variant: "primary", disabled: busy || exporting !== null, onClick: beginExport }, (globalThis.__dshTavernT?.("common.aa093cf6") ?? "导出…")),
 						h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; void importBundle(file); event.target.value = ""; } }))),
 				exportPanel,
 				error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,

@@ -165,6 +165,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
     }
 
     function TavernSettingsSection({ renderSlot, sessions }) {
+        const scrollRef = typeof useDshPanelScroll === "function" ? useDshPanelScroll(null, null, true) : undefined;
         const askConfirm = useTavernConfirm();
         const [state, setState] = React.useState({ loading: true, busy: false, notice: "", settings: null, antigravityDiagnostics: null, modelCatalog: [], modModelSlots: [], error: "" });
         // the open 模型方案 page: { id, fresh } (fresh: just made, its name opens for typing); `profileNotice` the result line.
@@ -274,16 +275,6 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         }
         const openProfile = id => { setProfileNotice(null); setProfilePage({ id, fresh: false }); };
         const h = React.createElement;
-        // a group is its heading (+ 「?」, a save state on the right) over one card
-        // of rows; the heading's explanation never prints as a grey paragraph.
-        // `head` is the 「?」 text, or { help, status } with a short state at the heading's right end.
-        function group(title, head, ...children) {
-            const desc = typeof head === "string" ? head : head && head.help, status = head && typeof head === "object" ? head.status : null;
-            return h("section", { className: "dsh-tavern-gs-group", "aria-label": title },
-                h("header", { className: "dsh-tavern-gs-head" }, h("h2", null, title), help(title, desc), status || null),
-                ...children);
-        }
-        const card = (...rows) => h("div", { className: "dsh-tavern-gs-card" }, ...rows);
         // a switch row of the page (Switch, explanation in the 「?」); `on` is the shipped default.
         const disabled = state.loading || state.busy;
         const agyDiagnostics = state.antigravityDiagnostics;
@@ -320,7 +311,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 h("div", { key: "add", className: "dsh-tavern-profile-add-row" },
                     h("button", { type: "button", className: "fork-inline-add-field dsh-tavern-profile-add", "aria-label": "添加" + PROFILE_NOUN, title: "添加" + PROFILE_NOUN, disabled, onClick: addProfile },
                         h(InlineGlyph, { name: "plus" })))));
-        return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-settings", "aria-busy": state.loading || undefined },
+        return h("div", { className: "dsh-tavern-settings-section dsh-tavern-global-settings", ref: scrollRef, "aria-busy": state.loading || undefined },
             group((globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型"), { help: (globalThis.__dshTavernT?.("globalSettings.e18871bb") ?? "用于新游戏和新的卡片工作台对话，已有对话保持当前配置。建议使用 High 推理强度；Max 容易过度思考、增加等待。"),
                 status: state.noticeGroup === "候选项" ? null : settingsStatus },
             h("div", { className: "dsh-tavern-gs-card" },
@@ -460,21 +451,24 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         );
     }
 
-    function SettingsGroup({title, children}) {
+    // Global settings and the plugin manager share headings and row surfaces.
+    function group(title, head, ...children) {
         const h = React.createElement;
-        return h("section", {className:"dsh-tavern-gs-group", "aria-label":title},
-            h("header", {className:"dsh-tavern-gs-head"}, h("h2", null, title)),
-            h("div", {className:"dsh-tavern-gs-card"}, children));
+        const desc = typeof head === "string" ? head : head?.help;
+        return h("section", { className: "dsh-tavern-gs-group", "aria-label": title },
+            h("header", { className: "dsh-tavern-gs-head" }, h("h2", null, title), help(title, desc), head?.status || null),
+            ...children);
     }
+    const card = (...rows) => React.createElement("div", { className: "dsh-tavern-gs-card" }, ...rows);
     function TavernPluginsSettingsSection() {
         const h = React.createElement;
         return h("div", {className:"dsh-tavern-settings-section dsh-tavern-global-settings"},
-            h(SettingsGroup, {title:(globalThis.__dshTavernT?.("common.18b29b1e") ?? "酒馆插件")},
+            group((globalThis.__dshTavernT?.("common.18b29b1e") ?? "酒馆插件"), null, card(
                 h("p", null, (globalThis.__dshTavernT?.("globalSettings.de02dd09") ?? "插件获取：前往 "),
                     h("a", { href: "https://discord.gg/dshtavern", target: "_blank", rel: "noopener noreferrer" }, (globalThis.__dshTavernT?.("globalSettings.79b2bae1") ?? "Discord 交流群")),
                     (globalThis.__dshTavernT?.("globalSettings.b0b228a8") ?? "的插件分享，查找社区作者发布的插件及使用说明。")),
                 h("p", null, (globalThis.__dshTavernT?.("globalSettings.5817c4bd") ?? "给酒馆加功能：粘贴插件作者的 GitHub 地址，或上传 ZIP 安装包。不支持 SillyTavern 插件。")),
-                h(TavernUserPluginsSettings)));
+                h(TavernUserPluginsSettings))));
     }
     // Opening this workbench loads its settings even without an open game. The 舞台引擎 tab speaks the stage panel's
     // language (StageSection captions, one row per setting); the stage client draws the page (global-settings.js there).

@@ -93,7 +93,7 @@ public final class NativeDrawerHandoffTest extends Instrumentation {
             Thread.sleep(300);
 
             NativeSessionDrawer root = (NativeSessionDrawer) refs[0];
-            final List<Integer> checkRevealIds = new ArrayList<>();
+            checkRightDrawer(root, (WebView) refs[1], sent);
 
             // 1. ready alone + revealHold must NOT collapse; fallback re-queries checkReveal.
             runOnMainSync(() -> root.select(new NativeSessionDrawer.Row("B", "新会话")));
@@ -194,6 +194,50 @@ public final class NativeDrawerHandoffTest extends Instrumentation {
             result.putString("failure", android.util.Log.getStackTraceString(t));
         }
         finish(Activity.RESULT_OK, result);
+    }
+
+    private void checkRightDrawer(NativeSessionDrawer root, WebView web, List<String> sent) throws Exception {
+        NativeRightDrawer right = (NativeRightDrawer) get(root, "right");
+        runOnMainSync(() -> right.begin(41, false, false, false));
+        long until = android.os.SystemClock.uptimeMillis() + 2000;
+        while (android.os.SystemClock.uptimeMillis() < until) {
+            synchronized (sent) {
+                if (countType(sent, "rightStage", 41) == 1) break;
+            }
+            Thread.sleep(20);
+        }
+        synchronized (sent) {
+            check(countType(sent, "rightStage", 41) == 1, "PixelCopy 后才预览真实右栏");
+        }
+        runOnMainSync(() -> {
+            right.ready(41, false);
+            right.move(-web.getWidth() / 2f);
+        });
+        waitForIdleSync();
+        check(Math.abs(web.getTranslationX() - web.getWidth() / 2f) < 1, "右栏跟手移动原 WebView");
+        runOnMainSync(() -> right.release(-700, false, false));
+        Thread.sleep(400);
+        synchronized (sent) {
+            check(countType(sent, "rightFinish", 41) == 1, "只提交一次展开");
+        }
+        runOnMainSync(() -> right.ready(40, true));
+        waitForIdleSync();
+        check(right.active(), "过期确认不得释放遮罩");
+        runOnMainSync(() -> right.ready(41, true));
+        waitForIdleSync();
+        check(!right.active() && web.getTranslationX() == 0, "原网页接替动画");
+        runOnMainSync(() -> {
+            right.begin(42, true, true, false);
+            right.move(web.getWidth() * .8f);
+            right.release(1000, true, false);
+        });
+        Thread.sleep(100);
+        synchronized (sent) {
+            check(countType(sent, "rightStage", 42) == 0, "减少动态跳过截图");
+            JSONObject end = new JSONObject(sent.get(sent.size() - 1));
+            check(end.getInt("request") == 42 && end.getBoolean("value"), "多指取消保留原展开状态");
+        }
+        runOnMainSync(right::abort);
     }
 
     private static int countType(List<String> list, String type, int request) throws Exception {

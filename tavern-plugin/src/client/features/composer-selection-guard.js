@@ -75,7 +75,6 @@ function sanitizeTavernComposerSelection(editorEl, options) {
     const sel = win && typeof win.getSelection === "function" ? win.getSelection() : null;
     if (!sel) return false;
 
-    const empty = isTavernComposerEditableEmpty(editorEl);
     const info = inspectTavernComposerSelection(editorEl, sel);
     const focused = doc.activeElement === editorEl || (doc.activeElement && editorEl.contains(doc.activeElement));
 
@@ -88,7 +87,7 @@ function sanitizeTavernComposerSelection(editorEl, options) {
         return false;
     }
 
-    const staleWhenEmpty = empty && (info.count === 0 || !info.isCollapsed || info.hasOutsideNode);
+    const staleWhenEmpty = (info.count === 0 || !info.isCollapsed || info.hasOutsideNode) && isTavernComposerEditableEmpty(editorEl);
     const staleRange = info.hasDetachedNode || (opts.allowOutside && info.hasOutsideNode);
     if (!staleWhenEmpty && !staleRange) return false;
 
@@ -99,7 +98,13 @@ function observeTavernComposerEditable(editorEl) {
     if (!editorEl || !tavernObservedComposers || typeof MutationObserver !== "function") return;
     if (tavernObservedComposers.has(editorEl)) return;
     tavernObservedComposers.add(editorEl);
-    const observer = new MutationObserver(function () {
+    const observer = new MutationObserver(function (records) {
+        // Lexical normally edits one text node. A visible character there proves
+        // the draft is nonempty without joining every paragraph on each key.
+        for (const record of records) {
+            if (record.type === "characterData" && editorEl.contains(record.target)
+                && /[^\u200b\ufeff]/.test(record.target.data)) return;
+        }
         if (!isTavernComposerEditableEmpty(editorEl)) return;
         sanitizeTavernComposerSelection(editorEl, { fromEditorEvent: false, allowOutside: true });
     });

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
 import { createElement } from 'react'
+import { clientControls } from './fixtures/native-controls.mjs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { computeRequestCacheDiff, extractPrefixSlots } from '../tavern-plugin/lib/domain/request-cache-diff.js'
 import { omitUnusedToolHistory } from '../tavern-plugin/lib/domain/tool-history-presentation.js'
@@ -827,6 +828,7 @@ test('FullRequestContextView 在非安全 HTTP 上下文点击「复制 JSON」�
   try {
     const panelCtx = vm.createContext({
       React: React.default || React,
+      SearchBox: clientControls(React.default || React).SearchBox,
       window: win,
       document: win.document,
       navigator: win.navigator,

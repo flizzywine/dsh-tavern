@@ -177,7 +177,12 @@ export async function createInitializationNative(bootPath, { preset, contextWind
   }
   ctx.llm.registerAdapter([selection.provider], new FixtureModel())
   async function createAgent(seed) {
-    const handle = await ctx.agents.create({ sessionId, seed, agentOptions: selection })
+    // On 0.4, agents.create only accepts an empty session. Seed the fixture's
+    // saved events through the same data API as a real history import.
+    const sessionData = ctx.get('sessionData')
+    const handle = seed && typeof sessionData?.create === 'function' && typeof ctx.agents.createFromData === 'function'
+      ? await ctx.agents.createFromData(await sessionData.create(sessionId, undefined, { seed }), { agentOptions: selection })
+      : await ctx.agents.create({ sessionId, seed, agentOptions: selection })
     handles.add(handle)
     target = { agent: handle.agent, session: handle.agent.session }
     return handle
@@ -226,6 +231,24 @@ export async function createInitializationNative(bootPath, { preset, contextWind
         ? Session.create(sessionId)
         : Session.fromRestore(sessionId, saved.events, saved.header, saved.inheritedEventCount ?? 0) }
       storage = createSessionStablePrefixStorage(join(root, 'prefix'))
+    },
+    async restoreDetachedWithoutNativeEvents() {
+      // Simulate a cloud restore that kept the Tavern chat header marker but
+      // lost the DSH session event log.
+      await rm(eventsPath, { force: true })
+      storage = createSessionStablePrefixStorage(join(root, 'prefix'))
+      target = { session: Session.create(sessionId) }
+    },
+    async restoreDetachedWithoutOpeningEvents() {
+      // Simulate a start interrupted after the stable prefix flush but before
+      // the greeting was written; the prefix itself remains in the native log.
+      const saved = await readFile(eventsPath, 'utf8').then(JSON.parse)
+      saved.events = saved.events.filter(event =>
+        event.type !== 'assistant/message'
+        && !(event.type === 'step/end' && Number(event.data?.turn) === 1)
+        && !(event.type === 'turn/end' && Number(event.data?.turn) === 1))
+      await writeFile(eventsPath, JSON.stringify(saved))
+      await this.restoreDetached()
     },
     async checkpoint() { await flush(target.session) },
     async verifyImportContextCompaction() {

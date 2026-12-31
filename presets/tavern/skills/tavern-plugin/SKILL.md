@@ -23,4 +23,6 @@ description: "编写或修改 DSH Tavern 插件：媒体、正文标记、按钮
 
 接管官方 MVU 结算前，阅读 `references/plugin-api-game.md` 的 v4 provider 合同：仅卡内插件可注册，检查 `apiVersion >= 4` 和 `capabilities.mvuSettlementProvider === 1`；返回操作交由官方事务提交，不用变量快照写入冒充结算。
 
+让前台工具的成功结果随正文版本交给官方 MVU 时，结合 `references/plugin-api-cards.md` 的 `settlementResult` 与 `references/programmatic-mvu-worldbook.md` 的 `toolSettlementResults`。按 `capabilities.toolSettlementResults` 做旧宿主兼容。
+
 只需在官方结算里用程序管理部分变量、按状态开关世界书，或给作者留下 `[mvu_code]` 说明时，读取 [程序型 MVU 与世界书闸门](references/programmatic-mvu-worldbook.md)。

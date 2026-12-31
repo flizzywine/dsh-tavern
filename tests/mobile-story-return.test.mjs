@@ -57,10 +57,11 @@ test('开始页按面板宽度排列入口，搜索支持简称、空结果和�
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage()
+  const controls = readFileSync(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8')
   const icons = readFileSync(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
   await page.setContent('<!doctype html><body class="dsh-tavern-shell-active" style="margin:0"><main data-sidebar-right-panel></main>')
   await page.addStyleTag({ content: css + '\n' + themeCss })
-  await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + primitives + '\n' + icons + '\n' + sidebarStartSrc })
+  await page.addScriptTag({ content: await browserReactScript() + '\nconst React = modules.react;\n' + primitives + '\n' + icons + '\n' + controls + '\n' + sidebarStartSrc })
   await page.evaluate(() => {
     const options = [
       ['status', '酒馆状态'], ['conversation-settings', '本局设置'], ['worldbooks', '世界书库'],
@@ -377,6 +378,31 @@ test('移动端左侧栏抽屉判定、关闭动画协同与弹窗排除', () =>
   assert.equal(tavernHasModalAboveLeftDrawer(doc), true, '设置弹窗覆盖在侧栏之上时应被识别')
 })
 
+test('Pocket 的遮罩只负责变暗，返回时不应同时触发外部点击和宿主开关', async () => {
+  const { tavernCollapseMobileLeftDrawer } = loadPhonePanelHelpers()
+  let collapsed = false
+  let clicks = 0
+  const frame = { hasAttribute: name => name === 'data-sidebar-collapsed' && collapsed }
+  // 宿主在事件处理结束后更新 DOM，同一轮里切换两次会让抽屉保持打开。
+  const toggle = () => queueMicrotask(() => { collapsed = !collapsed })
+  const backdrop = {
+    style: { pointerEvents: '' },
+    click() { clicks += 1; toggle() },
+  }
+  const doc = {
+    querySelector(selector) {
+      if (selector === '[data-mobile-nav="frame"]') return frame
+      if (selector === '[data-mobile-nav="backdrop"]') return backdrop
+      return null
+    },
+  }
+  const view = { getComputedStyle: el => ({ pointerEvents: el === backdrop ? 'none' : 'auto' }) }
+  assert.equal(tavernCollapseMobileLeftDrawer(doc, view, toggle), true)
+  await Promise.resolve()
+  assert.equal(collapsed, true)
+  assert.equal(clicks, 0)
+})
+
 test('左右侧栏返回键守卫共享 LIFO 返回栈且不互相串扰，APK 兜底钩子可无历史关闭左侧栏', () => {
   const { createTavernPhonePanelBackGuard } = loadPhonePanelHelpers()
   const target = createMockEventTarget()
@@ -462,6 +488,13 @@ test('左右侧栏返回键守卫共享 LIFO 返回栈且不互相串扰，APK �
   assert.equal(backCalls, 3, '兜底路径历史已为空，不应额外调用 history.back()')
   assert.equal(view.__dshTavernHandleBack(), false, '侧栏均已关闭时应返回 false 交还给退出提示')
 
+  // canGoBack() can also be false while the page still owns its entry.
+  view.history.length = 2
+  view.history.state = { dshTavernRightPanel: true }
+  rightOpen = true; rightGuard.sync()
+  assert.equal(view.__dshTavernHandleBack(), true)
+  assert.equal(backCalls, 4, '原生手势被 WebView 跳过时回收右栏自己的记录')
+  assert.equal(rightGuard.isArmed(), false)
   leftGuard.dispose()
   rightGuard.dispose()
   assert.equal(view.__dshTavernHandleBack, undefined, '全部守卫卸载后应清理兜底钩子')

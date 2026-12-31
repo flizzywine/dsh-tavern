@@ -4,7 +4,17 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
-import { createConversationAttemptStore, createConversationHostAdapter, createConversationLifecycleModule, createPlayWorkspaceResolver, formatSessionCreateError } from '../tavern-plugin/src/client/runtime/conversation-lifecycle.js'
+import { createConversationAttemptStore, createConversationHostAdapter, createConversationLifecycleModule, createConversationPrewarmModule, createPlayWorkspaceResolver, formatSessionCreateError } from '../tavern-plugin/src/client/runtime/conversation-lifecycle.js'
+
+test('workspace protection keeps the rejected path and explains how to recover', () => {
+  const cause = { rpcError: { code: 'workspace/installation-directory', details: { path: 'C:/DSH/cards' } } }
+  const error = formatSessionCreateError(cause)
+  assert.match(error.message, /安装目录外/)
+  assert.ok(error.message.endsWith(cause.rpcError.details.path))
+  assert.equal(error.cause, cause)
+  const other = new Error('workspace unavailable')
+  assert.equal(formatSessionCreateError(other), other)
+})
 
 function attemptStorage() {
   const values = new Map()
@@ -72,6 +82,190 @@ test('数据迁移并留下目录联接后，新游戏使用实际目录的工�
   assert.equal((await module.start(request)).sessionId, 'session-1')
   assert.equal(await resolveWorkspace(), 'new-workspace')
   assert.equal(workspaces.get(oldWorkspace.id), oldWorkspace)
+})
+
+test('旧系统路径的工作区记录不阻断开新局，回退使用酒馆资源工作区', async () => {
+  const dataRoot = 'C:\\Users\\demo\\.dsh-tavern\\profile-data\\tavern\\data'
+  const staleWorkspace = {
+    id: 'android-workspace',
+    path: '/data/data/io.github.flizzywine.dshtavern.bionic/files/t/home/.dsh-tavern/profile-data/tavern/data/resources'
+  }
+  const workspaces = new Map([[staleWorkspace.id, staleWorkspace]])
+  const registry = {
+    get: id => workspaces.get(id),
+    async resolveByPath(directory) {
+      if (directory === staleWorkspace.path) {
+        throw new TypeError(`Workspace path is not fully qualified: '${directory}'`)
+      }
+      return { id: 'existing-workspace', path: directory }
+    }
+  }
+  const resourcesRpc = createResourceHandlers({ ctx: { get: () => registry }, dataRoot })
+  assert.deepEqual(await resourcesRpc.getResourceWorkspace({ workspaceId: staleWorkspace.id }), { path: dataRoot + '/resources' })
+  assert.deepEqual(await resourcesRpc.getResourceWorkspace({ workspaceId: 'missing-workspace' }), { path: dataRoot + '/resources' })
+  assert.deepEqual(await resourcesRpc.getResourceWorkspace(), { path: dataRoot + '/resources' })
+
+  const resolveWorkspace = createPlayWorkspaceResolver({
+    currentWorkspaceId: () => staleWorkspace.id,
+    resourceRoot: workspaceId => resourcesRpc.getResourceWorkspace({ workspaceId }),
+    async createWorkspace({ path: directory }) {
+      const workspace = { id: 'resources-workspace', path: directory }
+      workspaces.set(workspace.id, workspace)
+      return { workspaceId: workspace.id }
+    }
+  })
+  const { calls, module } = harness({ resolveWorkspace })
+  const started = await module.start({ kind: 'play', targetMode: 'story', card: { path: 'card' } })
+  assert.equal(started.sessionId, 'session-1')
+  assert.ok(calls.includes('connect:resources-workspace'))
+  assert.equal(workspaces.get('resources-workspace').path, dataRoot + '/resources')
+})
+
+test('工作区查询失败时解析器保留原始错误，不再用空 id 重试', async () => {
+  const seen = []
+  const resolveWorkspace = createPlayWorkspaceResolver({
+    currentWorkspaceId: () => 'stale-workspace',
+    async resourceRoot(workspaceId) {
+      seen.push(workspaceId)
+      throw Object.assign(new Error('forbidden'), { status: 403 })
+    },
+    async createWorkspace({ path: directory }) {
+      seen.push('create:' + directory)
+      return { workspaceId: 'resources-workspace' }
+    }
+  })
+  await assert.rejects(() => resolveWorkspace(), /forbidden/)
+  assert.deepEqual(seen, ['stale-workspace'])
+})
+
+test('工作区路径已删除时回退默认资源目录', async () => {
+  const dataRoot = 'C:\\Users\\demo\\.dsh-tavern\\profile-data\\tavern\\data'
+  const workspace = { id: 'deleted-workspace', path: 'C:\\Users\\demo\\deleted\\resources' }
+  const registry = {
+    get: id => id === workspace.id ? workspace : undefined,
+    async findByMainDirectory() { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) }
+  }
+  const resourcesRpc = createResourceHandlers({ ctx: { get: () => registry }, dataRoot })
+  assert.deepEqual(await resourcesRpc.getResourceWorkspace({ workspaceId: workspace.id }), { path: dataRoot + '/resources' })
+  const resolvedRegistry = {
+    get: id => id === workspace.id ? workspace : undefined,
+    async resolveByPath() { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) }
+  }
+  const resolvedRpc = createResourceHandlers({ ctx: { get: () => resolvedRegistry }, dataRoot })
+  assert.deepEqual(await resolvedRpc.getResourceWorkspace({ workspaceId: workspace.id }), { path: dataRoot + '/resources' })
+})
+
+test('工作区权限错误不回退默认资源目录', async () => {
+  const dataRoot = 'C:\\Users\\demo\\.dsh-tavern\\profile-data\\tavern\\data'
+  const workspace = { id: 'protected-workspace', path: 'C:\\Users\\demo\\protected\\resources' }
+  const registry = {
+    get: id => id === workspace.id ? workspace : undefined,
+    async findByMainDirectory() { throw Object.assign(new Error('permission denied'), { code: 'EACCES' }) }
+  }
+  const resourcesRpc = createResourceHandlers({ ctx: { get: () => registry }, dataRoot })
+  await assert.rejects(() => resourcesRpc.getResourceWorkspace({ workspaceId: workspace.id }), error => error.code === 'EACCES')
+  const resolvedRegistry = {
+    get: id => id === workspace.id ? workspace : undefined,
+    async resolveByPath() { throw Object.assign(new Error('permission denied'), { code: 'EACCES' }) }
+  }
+  const resolvedRpc = createResourceHandlers({ ctx: { get: () => resolvedRegistry }, dataRoot })
+  await assert.rejects(() => resolvedRpc.getResourceWorkspace({ workspaceId: workspace.id }), error => error.code === 'EACCES')
+})
+
+test('开局预览预热不登记默认工作区，取消后也不创建', async () => {
+  const created = []
+  const resolveWorkspace = createPlayWorkspaceResolver({
+    currentWorkspaceId: () => '',
+    async resourceRoot() { return { path: '/tavern/data/resources' } },
+    async createWorkspace({ path: directory }) {
+      created.push(directory)
+      return { workspaceId: 'resources-workspace' }
+    }
+  })
+  const prewarm = createConversationPrewarmModule({
+    resolveWorkspace: request => resolveWorkspace(request, { allowCreate: false })
+  })
+  const pending = prewarm.begin({ key: 'card' })
+  prewarm.cancel()
+  await pending
+  assert.deepEqual(created, [])
+  assert.equal(await prewarm.claim('card'), '')
+  assert.equal(await resolveWorkspace(), 'resources-workspace')
+  assert.deepEqual(created, ['/tavern/data/resources'])
+})
+
+test('预热按开始时的 workspaceId 解析，不跟随之后切换的当前工作区', async () => {
+  const seen = []
+  let currentWorkspaceId = 'workspace-a'
+  const resolveWorkspace = createPlayWorkspaceResolver({
+    currentWorkspaceId: () => currentWorkspaceId,
+    async resourceRoot(id) { seen.push(id); return { workspaceId: id } },
+    async createWorkspace() { throw new Error('must not create during prewarm') }
+  })
+  const prewarm = createConversationPrewarmModule({
+    resolveWorkspace: request => resolveWorkspace(request, { allowCreate: false, workspaceId: request.workspaceId })
+  })
+  const pending = prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  currentWorkspaceId = 'workspace-b'
+  assert.equal(await pending, 'workspace-a')
+  assert.deepEqual(seen, ['workspace-a'])
+  assert.equal(await prewarm.claim('card', { sessionId: 'session-a', workspaceId: 'workspace-a' }), 'workspace-a')
+})
+
+test('预热归属变化时丢弃旧结果，避免沿用旧工作区', async () => {
+  const prewarm = createConversationPrewarmModule({
+    async resolveWorkspace() { return 'workspace-a' }
+  })
+  await prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  await assert.rejects(
+    () => prewarm.claim('card', { sessionId: 'session-b', workspaceId: 'workspace-b' }),
+    error => error.code === 'TAVERN_PREWARM_OWNER_CHANGED'
+  )
+  assert.equal(await prewarm.claim('card', { sessionId: 'session-a', workspaceId: 'workspace-a' }), '')
+})
+
+test('预热 403 后清空会话时丢弃旧结果，不落到默认目录', async () => {
+  const prewarm = createConversationPrewarmModule({
+    async resolveWorkspace() { throw Object.assign(new Error('forbidden'), { code: 403 }) }
+  })
+  const pending = prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  pending.catch(() => {})
+  await assert.rejects(
+    () => prewarm.claim('card', { sessionId: '', workspaceId: '' }),
+    error => error.code === 'TAVERN_PREWARM_OWNER_CHANGED'
+  )
+})
+
+for (const failed of [false, true]) test(`预热等待期间归属变化后丢弃${failed ? '错误' : '旧工作区'}`, async () => {
+  let currentOwner = { sessionId: 'session-a', workspaceId: 'workspace-a' }
+  let finishWorkspace
+  const prewarm = createConversationPrewarmModule({
+    currentOwner: () => currentOwner,
+    resolveWorkspace: () => new Promise((resolve, reject) => {
+      finishWorkspace = failed ? () => reject(new Error('forbidden')) : () => resolve('workspace-a')
+    })
+  })
+  const pending = prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  await Promise.resolve()
+  const claiming = prewarm.claim('card', { sessionId: 'session-a', workspaceId: 'workspace-a' })
+  await Promise.resolve()
+  currentOwner = { sessionId: 'session-b', workspaceId: 'workspace-b' }
+  finishWorkspace()
+  await assert.rejects(() => claiming, error => error.code === 'TAVERN_PREWARM_OWNER_CHANGED')
+  if (failed) await assert.rejects(pending, /forbidden/)
+  else await pending
+})
+
+test('当前会话没有所属工作区时不把列表第一项当默认工作区', () => {
+  const host = createConversationHostAdapter({})
+  const snapshot = {
+    items: [
+      { workspaceId: 'android-workspace', path: '/data/data/old/resources', sessionIds: [] },
+      { workspaceId: 'windows-workspace', path: 'C:\\Users\\demo\\.dsh-tavern\\profile-data\\tavern\\data\\resources', sessionIds: ['session-windows'] }
+    ]
+  }
+  assert.equal(host.workspaceId(snapshot, 'session-unknown'), '')
+  assert.equal(host.workspaceId(snapshot, 'session-windows'), 'windows-workspace')
 })
 
 test('开场事件已写入后的刷新重试直接恢复 Chat，不重复选择已锁定 preset', async () => {

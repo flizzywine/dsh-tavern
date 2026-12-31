@@ -268,10 +268,9 @@ export function createImageLightboxZoomTask(): ReconcilerTask {
   }
 
   const onPointerDown = (event: PointerEvent): void => {
-    if (event.pointerType === 'mouse') return
+    if (event.pointerType === 'mouse' || dismissTimer !== 0) return
     stopInertia()
     clearTransition()
-    clearDismissTimer()
     if (root !== null && dismissDrag === null) root.style.opacity = ''
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     if (pointers.size >= 2) {

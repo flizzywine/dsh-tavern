@@ -80,6 +80,7 @@ for (const { eager, navigate } of [{ eager: false }, { eager: true }, { eager: f
   window.Element.prototype.moveBefore = function (node) { this.appendChild(node) }
   window.eval(`${await browserReactScript()}
     const React=modules.react,h=React.createElement,events=[],reported=[];
+    ${declaration('useSlidingIndicator')}
     ${declaration('createTavernPanelRegistry')}
     const tavernPanelRegistry=createTavernPanelRegistry();
     const pin=tavernPanelRegistry.pin;

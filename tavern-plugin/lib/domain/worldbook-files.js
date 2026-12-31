@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createWorldbookFileStore, worldbookFileDigest, worldbookFileLabel } from './worldbook-file-store.js'
-import { worldbookEntryTitle } from './worldbook-entry-title.js'
-import { classifyWorldbookEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
+import { worldbookEntryName, worldbookEntryTitle } from './worldbook-entry-title.js'
+import { classifyWorldbookEntry, isWorldbookConditionalProse, staticWorldbookContent } from './worldbook-entry-classification.js'
 import { currentVirtualState, eligibleVirtualSourceEntries, staticWorldbookVersion, virtualEntryVersion, virtualWorldbookText, worldbookRegexOptions } from './worldbook-virtual-state.js'
 import { applyWorldbookRegex } from './tavern-regex-display.js'
 
@@ -84,6 +84,19 @@ function titleMatchRank(title, keys, keyword) {
   return Infinity
 }
 
+function hasUnavailableConditionalEntry(visible, keyword, signal) {
+  const query = normalizeKeyword(keyword)
+  return visible.some(entry => {
+    signal?.throwIfAborted()
+    // Match source labels only. The fallback heading can be inside protected prose.
+    const title = normalizeKeyword(worldbookEntryName(entry))
+    if (title.startsWith('隐藏_') || normalizeKeyword(entry.comment || '').startsWith('隐藏_')) return false
+    const exactTitle = title === query
+    const exactKey = Array.isArray(entry.primaryKeys) && entry.primaryKeys.some(key => normalizeKeyword(key) === query)
+    return (exactTitle || exactKey) && isWorldbookConditionalProse(entry)
+  })
+}
+
 // Keep authoring checks and play on the same read path, without requiring a
 // file generation (or a live session) for every citation in a manuscript.
 export function createWorldbookLookup(rows, entries) {
@@ -154,7 +167,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       groups.push({ key, root, rows: group.map(row => ({ ...row, path: path.join(root, row.filename) })) })
     }
     return { key: worldbookFileDigest(JSON.stringify(groups.map(group => group.key))), root: groups[0].root,
-      directories: groups.map(group => group.root), rows: groups.flatMap(group => group.rows), entries }
+      directories: groups.map(group => group.root), rows: groups.flatMap(group => group.rows), entries, visible }
   }
   async function resource(requested, lookup) {
     const view = await current(lookup)
@@ -187,12 +200,15 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
         nextOffset: offset + limit < view.rows.length ? offset + limit : null,
         files: view.rows.slice(offset, offset + limit).map(({ path, title, category }) => ({ path, title, category })) }
     },
-    async readByKeyword({ keyword, offset = 0 }, lookup) {
+    async readByKeyword({ keyword, offset = 0, dynamicHint = false }, lookup) {
       if (typeof keyword !== 'string' || !keyword.trim() || keyword.length > LOREBOOK_MAX_KEYWORD) throw Error(`keyword 需要 1–${LOREBOOK_MAX_KEYWORD} 字符的标题或搜索词`)
       if (!Number.isSafeInteger(offset) || offset < 0) throw Error('offset 必须为非负整数')
       const view = await viewFor({}, lookup)
       const matches = createWorldbookLookup(view.rows, view.entries)(keyword, lookup?.signal)
-      if (!matches.length) return { status: 'not_found' }
+      if (!matches.length) {
+        const unavailable = dynamicHint && hasUnavailableConditionalEntry(view.visible, keyword, lookup?.signal)
+        return { status: unavailable ? 'dynamic_unavailable' : 'not_found' }
+      }
       if (matches.length > 1) return { status: 'multiple', total: matches.length,
         candidates: matches.slice(0, LOREBOOK_MAX_CANDIDATES).map(row => ({ id: lookupId(row), title: row.title, category: row.category })) }
       const [row] = matches

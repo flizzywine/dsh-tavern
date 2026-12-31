@@ -159,6 +159,112 @@ async function chooseManagerAction(page, row, action) {
   await page.getByRole('menu', { name: /^对话操作：/ }).getByRole('menuitem', { name: action, exact: true }).click()
 }
 
+test('桌面新开游玩优先聚焦搜索，Esc 先退出输入或菜单，再关闭选卡并还原焦点', async t => {
+  const { page, errors } = await mountSidebar(t, {
+    archived: [], current: 'active',
+    initialHistory: [{ sessionId: 'active', chatId: 'chat-active', mode: 'story', cardName: '测试卡', title: '存档' }],
+  })
+  const open = page.locator('.dsh-tavern-side-new')
+  const dialog = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+  const search = dialog.getByRole('searchbox')
+  await open.click()
+  await search.waitFor()
+  assert.ok(await search.evaluate(input => document.activeElement === input))
+  await search.fill('莉莉')
+  await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true })
+  assert.equal(await search.inputValue(), '莉莉')
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  const menu = dialog.getByRole('button', { name: '导入存档', exact: true })
+  await menu.click()
+  await page.keyboard.press('Escape')
+  assert.equal(await menu.getAttribute('aria-expanded'), 'false')
+  assert.ok(await menu.evaluate(el => document.activeElement === el))
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.ok(await open.evaluate(el => document.activeElement === el))
+  assert.deepEqual(errors, [])
+})
+
+test('桌面历史就地搜标题、卡名和回复，分组、滚动和焦点独立于搜索结果', async t => {
+  const story = (id, cardName, title, text = '') => ({
+    sessionId: id, chatId: 'chat-' + id, mode: 'story', cardName, cardPath: cardName + '.png', title,
+    preview: { replyText: text, turnCount: 1, messageCount: 2 },
+  })
+  const initialHistory = [
+    story('main', '甲卡', '河边', '夜里有月光'),
+    story('other', '乙卡', '旅途', '树荫下'),
+    story('archive', '乙卡', '旧档', '旧时的月光'),
+    ...Array.from({ length: 70 }, (_, i) => story('more' + i, 'Group ' + i, 'Entry ' + i)),
+  ]
+  const { page, errors } = await mountSidebar(t, { initialHistory, archived: ['archive'] })
+  for (const file of ['tavern', 'theme', 'panels']) {
+    await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + file + '.css', import.meta.url), 'utf8') })
+  }
+  await page.addStyleTag({ content: 'main { width: 240px; height:480px; }' })
+  await page.evaluate(() => document.body.classList.add('dsh-tavern-shell-active'))
+  const list = page.locator('.dsh-tavern-side-list')
+  const heads = list.locator('.dsh-tavern-history-group-toggle')
+  const head = name => heads.filter({ hasText: name })
+  const rows = list.locator('.dsh-tavern-side-row')
+  const button = page.getByRole('button', { name: '搜索对话', exact: true })
+  const search = page.getByRole('searchbox', { name: '搜索对话' })
+  const state = () => list.evaluate(el => [el.scrollTop, localStorage.getItem('dsh-tavern-history-groups')])
+  await head('甲卡').click()
+  assert.equal(await head('甲卡').getAttribute('aria-expanded'), 'true')
+  await list.evaluate(el => { el.scrollTop = 300 })
+  const saved = await state()
+  assert.ok(saved[0] > 0)
+  await button.click()
+  assert.equal(await search.evaluate(el => el === document.activeElement), true)
+  await search.dispatchEvent('compositionstart')
+  await search.fill('拼音')
+  assert.ok(await heads.count() > 70)
+  await search.fill('月光')
+  await search.dispatchEvent('compositionend')
+  await head('已归档').waitFor()
+  assert.deepEqual(await rows.evaluateAll(els => els.map(e => e.dataset.nativeSession)), ['main', 'archive'])
+  assert.equal((await state())[0], 0)
+  await head('甲卡').click()
+  assert.equal(await head('甲卡').getAttribute('aria-expanded'), 'false')
+  assert.equal((await state())[1], saved[1])
+  await search.fill('乙卡')
+  assert.deepEqual(await rows.evaluateAll(els => els.map(e => e.dataset.nativeSession)), ['other', 'archive'])
+  await search.fill('eNtRy')
+  assert.equal(await rows.count(), 24)
+  await rows.last().scrollIntoViewIfNeeded()
+  await rows.nth(24).waitFor()
+  assert.ok(await rows.count() < 70)
+  await search.fill('不存在')
+  const empty = list.getByRole('status')
+  await empty.waitFor()
+  await search.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true })
+  assert.equal(await search.inputValue(), '不存在')
+  await empty.getByRole('button').click()
+  assert.equal(await search.inputValue(), '')
+  assert.deepEqual(await state(), saved)
+  await search.fill('旅途')
+  assert.equal(await rows.count(), 1)
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  await search.press('Escape')
+  await search.waitFor({ state: 'detached' })
+  assert.equal(await button.evaluate(el => el === document.activeElement), true)
+  assert.equal(await head('甲卡').getAttribute('aria-expanded'), 'true')
+  assert.equal(await head('已归档').getAttribute('aria-expanded'), 'false')
+  assert.deepEqual(await state(), saved)
+  await button.click()
+  await search.fill('不存在')
+  await page.setViewportSize({ width: 1023, height: 900 })
+  await search.waitFor({ state: 'detached' })
+  assert.equal(await button.count(), 0)
+  assert.equal(await rows.count(), 1)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await button.waitFor()
+  assert.equal(await search.count(), 0)
+  assert.deepEqual(errors, [])
+})
+
 test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', async t => {
   const { page, errors, deleteCalls, releaseDeletion } = await mountSidebar(t, {
     archived: ['archived'],
@@ -186,7 +292,8 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
 
   const manage = page.locator('.dsh-tavern-history-heading').getByRole('button', { name: '管理', exact: true })
   const manager = page.getByRole('dialog', { name: '会话管理' })
-  assert.deepEqual(await page.locator('.dsh-tavern-history-heading').getByRole('button').allTextContents(), ['管理'])
+  const headingActions = page.locator('.dsh-tavern-history-heading').getByRole('button')
+  assert.deepEqual(await headingActions.evaluateAll(nodes => nodes.map(el => el.getAttribute('aria-label') || el.textContent)), ['搜索对话', '管理'])
   await manage.click()
   await manager.waitFor()
   const activeCard = manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: '普通存档' })

@@ -38,9 +38,16 @@ export function migrateChatBubbleTitles(chat) {
     ...(entries ? {foregroundCapabilities:{...snapshot, entries}} : {})}
 }
 
-export function worldbookEntryTitle(entry) {
-  const clean = value => String(value || '').replace(/^\s*(?:\d+[a-z]?[_-])?(?:\[(?:mvu_[\w-]+|worldbook)\]\s*)+/i, '')
+function cleanTitle(value) {
+  return String(value || '').replace(/^\s*(?:\d+[a-z]?[_-])?(?:\[(?:mvu_[\w-]+|worldbook)\]\s*)+/i, '')
     .replace(/^\s*\d+[a-z]?_/, '').replace(/\s+/g, ' ').trim()
+}
+
+export function worldbookEntryName(entry) {
+  return cleanTitle(entry.title || entry.comment)
+}
+
+export function worldbookEntryTitle(entry) {
   const heading = String(entry.content || '').match(/^#{1,3}\s+([^\n]+)$/m)?.[1]
-  return clean(entry.title || entry.comment) || clean(heading) || `条目 ${entry.sourceUid ?? entry.ref}`
+  return worldbookEntryName(entry) || cleanTitle(heading) || `条目 ${entry.sourceUid ?? entry.ref}`
 }

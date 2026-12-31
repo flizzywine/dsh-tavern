@@ -3,7 +3,7 @@ import { hasForegroundHiddenRules, isPathHiddenFromForeground } from './mvu-fore
 import { canonicalTavernSkillName, tavernSkillBody } from './tavern-skills.js'
 import { normalizeDisabledForegroundTools, USE_SKILL_TOOL } from './foreground-tools.js'
 import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
-import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
+import { isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { writingMaterialText } from './writing-material-text.js'
 
 const BROWSE_LIMIT = 6
@@ -211,7 +211,7 @@ export function createWritingPreparationSources({ tavernSkills, playSkillsFor, c
         worldbook ??= readHistory().then(worldbookForChat)
         const rendered = new Map((context?.worldbookEntries || []).map(row => [row.ref, row.text]))
         const rows = ((await worldbook)?.view?.entries || []).flatMap(entry => {
-          if (entry.enabled === false || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry)) return []
+          if (entry.enabled === false || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isCustomWorldbookEntry(entry)) return []
           const classification = classifyWorldbookEntry(entry)
           const inPrefix = classification.kind === 'static-constant' && context?.worldbookPrefix?.includes(entry.content)
           const title = entry.title || entry.comment

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readFileSync } from 'node:fs'
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { runAndroidInstrumentation } from './fixtures/run-android-instrumentation.mjs'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 import { withVoiceCues } from './helpers/voice-cues-source.mjs'
 import { stageHelpersPageSource } from './helpers/stage-helpers-source.mjs'
@@ -60,7 +62,8 @@ async function setup(t) {
     source('../../lib/domain/plugin-text-segments.js').split('export {')[0],
     slice('features/plugin-extensions.js', 'function TavernPluginMediaItem', 'function TavernPluginActionButtons'),
     `const bindTavernFontZoom=()=>()=>{},installTavernTextColors=()=>({dispose(){}}),findTavernQuoteRanges=()=>[];
-    const tavernUiExtensions={markers:()=>window.markers || []},useTavernUiExtensions=()=>{};
+    const tavernUiExtensions=window.tavernUiExtensions={markers:()=>window.markers || [],service:{openPanel:(panelId,gameId)=>window.onOpenPanel?.(panelId,gameId)}};
+    const useTavernUiExtensions=()=>{};
     const tavernPluginAllowed=()=>true,tavernPluginBoundary=()=>React.Fragment;
     const useTavernPluginMedia=(_,turn)=>({items:turn===1 ? window.images || [] : []});
     const tavernPluginMediaUrl=(_,item)=>item.attachment;
@@ -83,6 +86,7 @@ async function setup(t) {
     };
     function Reader(p) {
       const [readingKey,setReadingKey]=React.useState(null);
+      window.readingKey=readingKey;
       return React.createElement(TavernStoryReader,{...p,readingKey,setReadingKey});
     }
     window.render=patch=>mount.render(React.createElement(Reader,Object.assign(props, patch)));
@@ -91,6 +95,20 @@ async function setup(t) {
       render({running:true,rows:props.rows.concat({role:"user",key:"u",text:input.value},{role:"assistant",floorNo:3,key:"c",text:"新回复",streaming:true})});
     };
     window.finish=()=>render({running:false,rows:props.rows.slice(0,-1).concat({role:"assistant",key:"c",floorNo:3,text:"新回复已完成",absoluteIndex:4})});
+    const packets = window.packets = [];
+    let connect;
+    const view={DshTavernNative:true,addEventListener(_,fn){connect=fn}};
+    view.top=view;
+    tavernNativeReader.install(view);
+    const channel={postMessage(raw){packets.push(JSON.parse(raw))},close(){}};
+    window.send=(type,patch={})=>channel.onmessage({isTrusted:true,data:JSON.stringify({type,request:window.floor?.request,...patch})});
+    window.attach=()=>{connect({isTrusted:true,source:null,data:"dsh-native-reader-v1",ports:[channel]});send("attached")};
+    Object.defineProperty(window, "floor", {get:()=>packets.findLast(p=>p.type==="floor")});
+    window.layout=(patch={})=>send("page",{
+        size:19,style:"slide",mark:{paragraph:0,start:true},width:342,
+        slots:floor.blocks.filter(b=>b.id).map((b,i)=>({id:b.id,x:24,y:60+105*i,height:100})),...patch
+    });
+    attach();
     render();`
   ].join('\n') })
   await page.locator('.dsh-reader').waitFor()
@@ -100,10 +118,10 @@ async function setup(t) {
 const browser = { skip: !process.env.TAVERN_BROWSER_TESTS, timeout: 45000 }
 test('移动顶栏在快捷入口折叠、移除更多后仍能从全屏右侧进入阅读', browser, async t => {
   const page = await setup(t)
-  await page.getByLabel('退出阅读模式').tap()
+  await page.evaluate(() => send('close'))
   await page.addStyleTag({ content: source('../../lib/client-assets/theme.css') })
   await page.addScriptTag({ content: [
-    source('features/conversation-header.js'), source('tab-icons.js'),
+    source('ui/header-menu-portal.js'), source('features/conversation-header.js'), source('tab-icons.js'),
     slice('modules/sidebar-start.js', 'const TAVERN_START_ICON_PATHS', 'function tavernStartGroups'),
     slice('modules/sidebar-start.js', 'const TAVERN_HEADER_MOBILE_LIMIT', 'function tavernMobileHeader'),
     slice('phone-play.js', 'const PHONE_ICONS', 'function phoneModFullscreenOn'),
@@ -119,7 +137,7 @@ test('移动顶栏在快捷入口折叠、移除更多后仍能从全屏右侧�
     const catalog = ["worldbooks", "presets", "resources", "skills"].map(id => ({id:"dsh-tavern:"+id,label:id}));
     const useTavernHeaderCatalog = () => catalog, useTavernHeaderItems = () => ({items:catalog.map(c=>c.id)});
     const {HeaderItems} = createTavernHeaderFeature({});
-    const {reader:canRead} = useHeaderSession("demo", sessions);
+    const {pinned:canRead} = useHeaderSession("demo", sessions);
     modules["react-dom/client"].createRoot(document.querySelector(".host_headerUtilities")).render(
       h(HeaderItems, {sessionId:"demo", sessions, pinnedActions:canRead && h(TavernReadingActions,{sessionId:"demo"})}));
     window.addEventListener("dsh-open-story-reader", event => { if(event.detail === props.sessionId) render(); });`
@@ -127,6 +145,10 @@ test('移动顶栏在快捷入口折叠、移除更多后仍能从全屏右侧�
   const button = page.getByRole('button', { name: '阅读模式' })
   const fullscreen = page.getByRole('button', { name: '全屏' })
   const world = page.getByRole('button', { name: 'worldbooks' })
+  await page.evaluate(() => send('off'))
+  await button.waitFor({ state: 'detached' })
+  assert.ok(await fullscreen.isVisible())
+  await page.evaluate(() => attach())
   assert.notEqual(await button.locator('path').getAttribute('d'), await world.locator('path').getAttribute('d'))
   for (const width of [390, 320, 390]) {
     await page.setViewportSize({ width, height: 820 })
@@ -136,64 +158,131 @@ test('移动顶栏在快捷入口折叠、移除更多后仍能从全屏右侧�
     assert.ok(left.x >= 0 && left.x + left.width <= right.x && right.x + right.width <= width)
     assert.ok(right.x - (left.x + left.width) <= 3)
     await button.tap()
-    await page.getByLabel('退出阅读模式').waitFor()
+    await page.locator('.dsh-reader').waitFor()
     assert.equal(await page.locator('header:has(.dsh-tavern-play-reader)').isVisible(), false)
-    await page.getByLabel('退出阅读模式').tap()
+    await page.evaluate(() => send('close'))
   }
 })
 
-test('书页支持点按、横滑、跨楼、重排和续读，原貌沿用原来的卡片', browser, async t => {
+test('只有本机主文档端口确认后才提供阅读入口，断开时撤销', () => {
+  const bridge = new Function(reader + '\nreturn tavernNativeReader')()
+  const calls = []
+  const view = { DshTavernNative: true, addEventListener(_, fn) { calls.push(fn) } }
+  view.top = view
+  bridge.install({ ...view, DshTavernNative: false })
+  bridge.install({ ...view })
+  assert.equal(calls.length, 0)
+  bridge.install(view)
+  const messages = []
+  const port = { postMessage(str) { messages.push(JSON.parse(str).type) }, close() {} }
+  const event = { data: 'dsh-native-reader-v1', isTrusted: true, source: null, ports: [port] }
+  calls[0]({ ...event, isTrusted: false })
+  calls[0]({ ...event, source: view })
+  assert.deepEqual(messages, [])
+  calls[0](event)
+  assert.equal(bridge.available(), false)
+  assert.deepEqual(messages, ['ready'])
+  port.onmessage({ data: '{"type":"attached"}' })
+  assert.equal(bridge.available(), true)
+  assert.equal(bridge.theater(), false)
+  port.onmessage({ data: '{"type":"attached","paperTheater":1}' })
+  assert.equal(bridge.theater(), false)
+  bridge.listen(data => messages.push(data.type))
+  port.onmessage({ data: '{"type":"off"}' })
+  assert.equal(bridge.available(), false)
+  assert.equal(bridge.theater(), false)
+  assert.deepEqual(messages, ['ready', 'close'])
+})
+
+test('原生阅读器收到 paperTheaterOpen 时关闭阅读器并打开纸上剧场内置插件面板', browser, async t => {
   const page = await setup(t)
-  const pageNo = () => page.getByLabel('本楼页码').innerText()
-  const article = page.locator('.dsh-reader-sheet:not(.is-leaving) article')
-  assert.match(await article.innerText(), /我推开书店的门。.*阿林：早安！/s)
-  assert.doesNotMatch(await article.innerText(), /@bubble/)
-  assert.equal(await article.getByRole('button', { name: '互动' }).count(), 1)
-  const total = Number((await pageNo()).split('/')[1])
-  assert.ok(total > 3)
-  await page.touchscreen.tap(330, 300)
-  assert.equal(await pageNo(), '2 / ' + total)
-  const client = await page.context().newCDPSession(page)
-  for (const [type, x] of [['touchStart', 100], ['touchMove', 260], ['touchEnd', null]]) {
-    await client.send('Input.dispatchTouchEvent', { type, touchPoints: x ? [{ x, y: 320 }] : [] })
-  }
-  await page.waitForFunction(() => document.querySelector('.dsh-reader-foot').innerText.includes('1 /'))
-  await page.touchscreen.tap(190, 310)
-  for (const name of ['覆盖', '淡入', '平移', '无动画']) {
-    const option = page.getByRole('button', { name, exact: true })
-    await option.click()
-    assert.equal(await option.getAttribute('aria-pressed'), 'true')
-  }
-  await page.getByText('下一楼').click()
-  assert.equal(await article.innerText(), '第二楼')
-  await page.touchscreen.tap(40, 300)
-  assert.equal(await pageNo(), total + ' / ' + total)
-  await page.setViewportSize({ width: 320, height: 660 })
-  await page.waitForFunction(n => +document.querySelector('.dsh-reader-foot [aria-label="本楼页码"]').innerText.split('/')[0] > n, total)
-  const resized = await pageNo()
-  await page.getByLabel('退出阅读模式').click()
-  await page.evaluate(() => window.render())
-  assert.equal(await pageNo(), resized)
-  const card = await page.locator('#card').elementHandle()
-  await page.getByText('原貌', { exact: true }).click()
-  await card.click()
+  const opened = await page.evaluate(async () => {
+    const calls = []
+    window.onOpenPanel = (panelId, gameId) => { calls.push({ panelId, gameId }); return Promise.resolve(true) }
+    send('paperTheaterOpen')
+    await new Promise(r => setTimeout(r, 30))
+    return calls
+  })
+  await page.locator('.dsh-reader').waitFor({ state: 'detached' })
+  assert.deepEqual(opened, [{ panelId: 'tavern-plugin:dsh-tavern-paper-theater:paper-theater', gameId: 'demo' }])
+})
+
+test('正文只发给原生分页器，保存旧格式位置，忽略上一楼迟到的排版', browser, async t => {
+  const page = await setup(t)
+  const first = await page.evaluate(() => floor)
+  assert.match(first.blocks.map(b => b.text).join(''), /我推开书店的门。阿林：早安！/)
+  assert.equal(await page.locator('.dsh-reader').getByText('阿林：早安！').count(), 0)
+  await page.evaluate(() => {
+    layout({size:22,style:'cover',face:'sans',spacing:0,mark:{paragraph:2,offset:60}})
+    send('close')
+  })
+  await page.locator('.dsh-reader').waitFor({ state:'detached' })
+  await page.evaluate(() => render())
+  await page.waitForFunction(() => floor.prefs.size === 22)
+  assert.equal(await page.evaluate(() => floor.mark.offset), 60)
+  assert.deepEqual(await page.evaluate(() => [floor.prefs.face, floor.prefs.spacing]), ['sans', 0])
+  await page.evaluate(() => send('next'))
+  await page.waitForFunction(() => floor.key === 'b')
+  await page.evaluate(request => layout({request,size:15}), first.request)
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh.reader.style')).size), 22)
+  await page.evaluate(() => send('original'))
+  await page.locator('.dsh-reader-original').waitFor()
+  assert.ok(await page.locator('#card').isEnabled())
   await page.getByText('读正文').click()
-  assert.equal(await pageNo(), resized)
+  await page.locator('.dsh-reader').waitFor()
+  await page.evaluate(() => send('previous'))
+  await page.waitForFunction(() => floor.key === 'a' && floor.mark.end)
 })
 
-test('阅读器使用同一输入框，发送后跟进流式回复并保存完成后的楼层', browser, async t => {
+test('书卷目录按需读取真实楼号和玩家输入，按稳定的楼层键跳转', browser, async t => {
   const page = await setup(t)
-  await page.getByText('回复', { exact: true }).click()
-  await page.waitForFunction(() => document.activeElement.matches('textarea'))
-  await page.keyboard.type('open')
-  await page.getByText('收起', { exact: true }).click()
-  await page.getByText('回复', { exact: true }).click()
-  assert.equal(await page.locator('textarea').inputValue(), 'open')
-  await page.locator('#send').click()
-  await page.getByText('新回复', { exact: true }).waitFor()
-  await page.evaluate(() => window.finish())
-  await page.getByText('新回复已完成').waitFor()
-  assert.equal(await page.locator('textarea').isVisible(), false)
+  assert.equal(await page.evaluate(() => floor.floorNo), 1)
+  const rows = await page.evaluate(() => {
+    send('directory')
+    return packets.at(-1).entries
+  })
+  assert.deepEqual(rows.map(r => [r.key, r.floorNo, r.preview, r.current]), [
+    ['a', 1, '我推开书店的门。', true], ['b', 2, '', false]
+  ])
+  await page.evaluate(() => send('jump', {target:'b'}))
+  await page.waitForFunction(() => floor.key === 'b')
+  await page.evaluate(() => send('jump', {target:'a', key:'a', visit:0, request:-1}))
+  assert.equal(await page.evaluate(() => floor.key), 'b')
+  await page.evaluate(() => send('jump', {target:'a'}))
+  await page.waitForFunction(() => floor.key === 'a' && floor.visit === 2)
+  await page.evaluate(() => {
+    layout({mark:{paragraph:2,offset:136}})
+    send('close')
+  })
+  await page.locator('.dsh-reader').waitFor({state:'detached'})
+  await page.evaluate(() => render())
+  await page.waitForFunction(() => floor.visit === 0 && floor.key === 'a')
+  assert.deepEqual(await page.evaluate(() => floor.mark), {key:'a',index:1,paragraph:2,offset:136})
+})
+
+test('书卷目录加载更早历史时留在原文，直到点选目标', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const rows = props.rows
+    render({ from: 50, loadOlder() {
+      render({ from: 0, rows: [{role:'assistant', key:'prior', text:'早期正文'}, ...rows] })
+    } })
+  })
+  await page.waitForFunction(() => floor.earlier)
+  await page.evaluate(() => send('older'))
+  await page.waitForFunction(() => packets.some(p => p.type === 'directory' && p.entries[0]?.key === 'prior'))
+  assert.equal(await page.evaluate(() => floor.key), 'a')
+  await page.evaluate(() => send('jump', {target:'prior'}))
+  await page.waitForFunction(() => floor.key === 'prior')
+})
+
+test('发送后跟进流式回复并保存完成后的楼层', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => document.getElementById('send').click())
+  await page.waitForFunction(() => floor.waiting && floor.key === 'c')
+  await page.evaluate(() => { layout(); finish() })
+  await page.waitForFunction(() => !floor.waiting && floor.blocks.some(b => b.text === '新回复已完成'))
+  await page.evaluate(() => layout())
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh.reader.position.demo')).key), 'c')
 })
 
@@ -233,14 +322,11 @@ test('在窗口首楼右滑，加载更早的历史并停在前一楼末页', br
       ] }), 60)
     } })
   })
-  await page.touchscreen.tap(50, 300)
-  await page.locator('.dsh-reader article').filter({ hasText: '前一楼的故事' }).waitFor()
-  const [current, count] = (await page.getByLabel('本楼页码').innerText()).split(' / ').map(Number)
-  assert.ok(count > 1)
-  assert.equal(current, count)
-  await page.touchscreen.tap(320, 300)
-  await page.locator('.dsh-reader-sheet:not(.is-leaving) article').filter({ hasText: '早安' }).waitFor()
-  assert.match(await page.getByLabel('本楼页码').innerText(), /^1 \//)
+  await page.waitForFunction(() => floor.earlier)
+  await page.evaluate(() => send('previous'))
+  await page.waitForFunction(() => floor.key === 'older' && floor.mark.end)
+  await page.evaluate(() => send('next'))
+  await page.waitForFunction(() => floor.key === 'a' && !floor.mark.end)
 })
 
 test('阅读页保留段间插图、玩家附件和楼末图片，点图预览和编辑控件不会翻页', browser, async t => {
@@ -262,20 +348,23 @@ test('阅读页保留段间插图、玩家附件和楼末图片，点图预览�
       ]
     })
   })
-  const article = page.locator('.dsh-reader-sheet > article')
+  const article = page.locator('.dsh-reader')
+  await page.waitForFunction(() => floor.blocks.length === 6)
+  await page.evaluate(() => layout())
   await article.getByAltText('尾图').waitFor()
-  assert.deepEqual(await article.locator(':scope > *').evaluateAll(nodes =>
-    nodes.map(n => n.querySelector('img')?.alt || n.innerText.trim())), ['附件', '书店开门。', '书店', '欢迎光临。', '选项', '尾图'])
+  assert.deepEqual(await page.evaluate(() => floor.blocks.map(b => b.text ||
+    document.querySelector('[data-reader-block="' + CSS.escape(b.id) + '"] img')?.alt || '选项')),
+  ['附件', '书店开门。', '书店', '欢迎光临。', '选项', '尾图'])
   await article.getByAltText('书店').tap()
   assert.match(await page.evaluate(() => window.preview), /^data:image/)
   await article.locator('summary').tap()
   const input = article.locator('input')
   await input.focus()
-  await input.press('End')
+  // End can scroll the page instead of moving the caret on macOS.
+  await input.evaluate(el => el.setSelectionRange(el.value.length, el.value.length))
   await input.press('ArrowLeft')
   assert.equal(await input.evaluate(node => node.selectionStart), 1)
   assert.equal(await page.locator('.dsh-reader-settings').count(), 0)
-  assert.equal(await page.getByLabel('本楼页码').innerText(), '1 / 1')
 })
 
 test('整页控件能滚动，动态增高后重排，翻页和续读定位到控件', browser, async t => {
@@ -286,21 +375,17 @@ test('整页控件能滚动，动态增高后重排，翻页和续读定位到�
     { kind: 'markdown', text: '后文。' }
   ] } }] }))
   const block = page.locator('.dsh-reader-block')
-  const pageNo = page.getByLabel('本楼页码')
-  await block.waitFor()
-  assert.equal(await pageNo.innerText(), '1 / 1')
+  await page.waitForFunction(() => floor.blocks.length === 3)
+  await page.evaluate(() => layout())
   await block.locator('section').evaluate(node => { node.style.height = '1600px' })
-  await page.waitForFunction(() => document.querySelector('[aria-label="本楼页码"]').textContent === '1 / 3')
-  await page.getByLabel('下一页').click()
-  assert.equal(await pageNo.innerText(), '2 / 3')
+  await page.waitForFunction(() => floor.blocks[1]?.height >= 1600)
+  await page.evaluate(() => layout({mark:{paragraph:1,block:floor.blocks[1].id}}))
   assert.ok(await block.evaluate(node => node.scrollHeight > node.clientHeight && node.getClientRects().length === 1))
   assert.ok(await block.evaluate(node => { node.scrollTop = 500; return node.scrollTop === 500 }))
-  await page.getByLabel('退出阅读模式').click()
-  await page.evaluate(() => window.render())
-  await block.locator('section').evaluate(node => { node.style.height = '1600px' })
-  await page.waitForFunction(() => document.querySelector('[aria-label="本楼页码"]').textContent === '2 / 3')
-  await page.getByLabel('下一页').click()
-  assert.equal(await pageNo.innerText(), '3 / 3')
+  await page.evaluate(() => send('close'))
+  await block.waitFor({state:'detached'})
+  await page.evaluate(() => render())
+  await page.waitForFunction(() => floor.mark.block === floor.blocks[1]?.id && !!floor.mark.block)
 })
 
 test('受限卡片沿用原楼层、Helper 与沙箱，翻页动画不会复制 iframe', browser, async t => {
@@ -314,12 +399,13 @@ test('受限卡片沿用原楼层、Helper 与沙箱，翻页动画不会复制 
     ] } }]
   }))
   const frame = page.locator('.dsh-reader iframe')
-  await frame.waitFor()
+  await frame.waitFor({ state: 'attached' })
+  await page.evaluate(() => layout())
   assert.deepEqual(await frame.evaluate(node => [node.sandbox.value, node.dataset.turn, node.dataset.part, node.dataset.context]),
     ['allow-scripts', '7', '1', '8'])
-  await page.getByLabel('下一页').click()
+  await page.evaluate(() => layout({slots:[]}))
   assert.equal(await frame.count(), 1)
-  assert.match(await page.getByLabel('本楼页码').innerText(), /^2 \//)
+  assert.equal(await frame.isVisible(), false)
 })
 
 test('只有图片和插件控件的楼层也能直接阅读，正文状态栏跟随最新回复', browser, async t => {
@@ -335,10 +421,116 @@ test('只有图片和插件控件的楼层也能直接阅读，正文状态栏�
       ] } }
     ] })
   })
-  const article = page.locator('.dsh-reader-sheet > article')
+  const article = page.locator('.dsh-reader')
+  await page.locator('output').waitFor({state:'attached'})
+  await page.evaluate(() => layout())
   await article.getByAltText('![封面](cover.png)').waitFor()
   await article.getByRole('button', { name: '选书' }).tap()
   assert.equal(await page.evaluate(() => window.chosen), 2)
   assert.equal(await article.locator('output').innerText(), 'status')
   assert.doesNotMatch(await article.innerText(), /本楼暂无内容|\[选书\]/)
+})
+
+test('三种阅读模式各自记住偏好并兼容旧版配置，切换模式共用阅读位置', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    localStorage.setItem('dsh.reader.style', JSON.stringify({ size: 21, style: 'cover', face: 'sans', spacing: 0 }))
+    send('close')
+  })
+  await page.locator('.dsh-reader').waitFor({ state: 'detached' })
+  await page.evaluate(() => render())
+  await page.waitForFunction(() => floor.prefs.mode === 'book' && floor.prefs.modes.book.size === 21)
+  assert.deepEqual(await page.evaluate(() => [
+    floor.prefs.modes.quiet.size, floor.prefs.modes.quiet.face, floor.prefs.modes.stream.size
+  ]), [19, 'sans', 17])
+
+  await page.evaluate(() => {
+    layout({ mode: 'book', key: 'a', size: 21, style: 'cover', face: 'sans', spacing: 0, mark: { key: 'a', paragraph: 2, offset: 48 } })
+    send('mode', { mode: 'quiet', key: 'a', size: 23, face: 'serif', spacing: 1, style: 'fade', mark: { key: 'a', paragraph: 2, offset: 48 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'quiet')
+  await page.evaluate(() => {
+    layout({ mode: 'quiet', key: 'a', size: 24, face: 'sans', spacing: 1, style: 'fade', mark: { key: 'a', paragraph: 2, offset: 60 } })
+    send('mode', { mode: 'stream', key: 'a', size: 16, face: 'sans', spacing: 0, style: 'slide', mark: { key: 'a', paragraph: 2, offset: 60 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'stream' && Array.isArray(floor.streamFloors))
+  await page.evaluate(() => {
+    send('mode', { mode: 'book', key: 'a', size: 21, face: 'sans', spacing: 0, style: 'cover', mark: { key: 'a', paragraph: 2, offset: 60 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'book')
+  const saved = await page.evaluate(() => ({
+    prefs: JSON.parse(localStorage.getItem('dsh.reader.style')),
+    pos: JSON.parse(localStorage.getItem('dsh.reader.position.demo'))
+  }))
+  assert.equal(saved.prefs.mode, 'book')
+  assert.equal(saved.prefs.size, 21)
+  assert.equal(saved.prefs.modes.book.size, 21)
+  assert.equal(saved.prefs.modes.quiet.size, 24)
+  assert.equal(saved.prefs.modes.stream.size, 16)
+  assert.equal(saved.pos.key, 'a')
+  assert.equal(saved.pos.offset, 60)
+})
+
+test('连读窗口合并多楼层并独占阅读键，滚动槽位不改存档，切回书卷保留楼层', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    send('mode', { mode: 'stream', key: 'a', size: 17, face: 'sans', spacing: 1, style: 'slide', mark: { key: 'a', paragraph: 0, start: true } })
+  })
+  await page.waitForFunction(() => floor.mode === 'stream' && floor.streamFloors?.length === 2)
+  assert.deepEqual(await page.evaluate(() => [...window.readingKey].sort()), ['a', 'b'])
+  const cardId = await page.evaluate(() => floor.streamFloors[0].blocks.find(b => b.id)?.id)
+  assert.match(cardId, /^a::/)
+  assert.equal(await page.locator('[data-reader-block="' + cardId + '"]').count(), 1)
+
+  await page.evaluate(id => {
+    layout({ mode: 'stream', key: 'a', mark: { key: 'a', paragraph: 0, offset: 12 }, slots: [{ id, x: 24, y: 120, height: 100 }] })
+    send('slots', { slots: [{ id, x: 24, y: 30, height: 100 }] })
+  }, cardId)
+  assert.equal(await page.evaluate(id => document.querySelector('[data-reader-block="' + id + '"]').style.top, cardId), '30px')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh.reader.position.demo')).key), 'a')
+
+  await page.evaluate(() => {
+    layout({ mode: 'stream', key: 'b', mark: { key: 'b', paragraph: 0, offset: 2 }, slots: [] })
+    send('directory', { key: 'b' })
+  })
+  const dir = await page.evaluate(() => packets.findLast(p => p.type === 'directory'))
+  assert.equal(dir.key, 'b')
+  assert.equal(dir.entries.find(e => e.key === 'b').current, true)
+  assert.equal(dir.entries.find(e => e.key === 'a').current, false)
+
+  await page.evaluate(() => {
+    send('mode', { mode: 'book', key: 'b', size: 18, face: 'serif', spacing: 2, style: 'slide', mark: { key: 'b', paragraph: 0, offset: 2 } })
+  })
+  await page.waitForFunction(() => floor.mode === 'book' && floor.key === 'b')
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh.reader.position.demo')).key), 'b')
+})
+
+test('连读到达顶部可继续加载更早历史，跳到最新直达末楼末页', browser, async t => {
+  const page = await setup(t)
+  await page.evaluate(() => {
+    const rows = props.rows
+    window.render({ from: 50, loadOlder() {
+      window.render({ from: 0, rows: [{ role: 'assistant', key: 'older1', floorNo: 1, absoluteIndex: 0, text: '更早一楼' }, ...rows] })
+    } })
+  })
+  await page.waitForFunction(() => floor.earlier)
+  await page.evaluate(() => send('mode', { mode: 'stream', key: 'a', mark: { key: 'a', paragraph: 0, start: true } }))
+  await page.waitForFunction(() => floor.mode === 'stream' && floor.streamBefore)
+  await page.evaluate(() => send('streamMore', { key: 'a', anchor: 'a', direction: -1 }))
+  await page.waitForFunction(() => floor.streamFloors.some(f => f.key === 'older1'))
+  await page.evaluate(() => send('tail', { key: 'a' }))
+  await page.waitForFunction(() => floor.key === 'b' && floor.mark.end)
+})
+
+test('Android 实测分页、重排、控件命中与取消翻页', { skip: !process.env.DSH_ANDROID_TEST_SERIAL }, () => {
+  const tmp = mkdtempSync('/tmp/dsh-reader-test-')
+  try {
+    runAndroidInstrumentation({
+      repo: fileURLToPath(new URL('../', import.meta.url)), tmp, serial: process.env.DSH_ANDROID_TEST_SERIAL,
+      fixtureJava: fileURLToPath(new URL('fixtures/NativeStoryReaderTest.java', import.meta.url)),
+      fixtureClass: 'io.github.flizzywine.dshtavern.bionic.NativeStoryReaderTest', okMarker: 'READER_OK'
+    })
+  } finally {
+    rmSync(tmp, { recursive: true, force: true })
+  }
 })

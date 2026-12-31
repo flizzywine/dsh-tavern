@@ -139,11 +139,15 @@ test('host RPCs use unfiltered snapshot, reject unknown IDs, and toggles invalid
   assert.notEqual(await resourceVersion(chat), beforeReload)
 
   assert.deepEqual(chat, before)
-  assert.match(host, /hasScripts: async function \(chat\) \{ return hasTavernScriptRuntime\(chat, \(await readCardExtensions\(chat.cardPath, chat\)\)/)
-  assert.match(host, /requiresBrowser: async chat => hasTavernScriptRuntime\(chat, \(await readCardExtensions\(chat.cardPath, chat\)\)/)
+  // Both host hooks must use the saved card and pass its full extensions alongside the filtered scripts.
+  for (const hook of ['hasScripts', 'requiresBrowser']) {
+    const body = host.match(new RegExp(hook + String.raw`:\s*async [^{]+\{([^}]+)\}`))?.[1]
+    assert.match(body, /const extensions = await readCardExtensions\(chat\.cardPath, chat\)/, hook)
+    assert.match(body, /return hasTavernScriptRuntime\(chat, extensions\?\.helperScripts, extensions\)/, hook)
+  }
   const projection = await readFile(new URL('../tavern-plugin/lib/domain/session-view-projection.js', import.meta.url), 'utf8')
   assert.match(projection, /readCardExtensions\(chat.cardPath, chat, settings\)/)
-  assert.match(projection, /hasTavernScriptRuntime\(chat, cardExtensions.helperScripts\)/)
+  assert.match(projection, /hasTavernScriptRuntime\(chat, cardExtensions\.helperScripts, cardExtensions\)/)
 })
 
 test('卡片脚本可按需展开源码，关闭或停用的脚本也可查看', async t => {

@@ -319,7 +319,7 @@ test('DSH 0.3.0-rc.1: paper.css scopes _trigger to buttons and dream-skin materi
     </div>
     <div class="GRgSLq_root">
       <div class="GRgSLq_card" data-composer-card="true">
-        <div data-composer-input="true"></div>
+        <div data-composer-input="true">输入</div>
         <button type="button" class="_9r0rkG_trigger" style="background: transparent">
           <span class="_9r0rkG_triggerLabel">DeepSeek</span>
           <span class="_9r0rkG_triggerEffort" style="font-size: 11px">高</span>
@@ -366,8 +366,8 @@ test('DSH 0.3.0-rc.1: paper.css scopes _trigger to buttons and dream-skin materi
   assert.equal(triggerStyles.effortBg, 'rgba(0, 0, 0, 0)')
   await paperStyle.evaluate(el => el.remove())
 
-  // 2) Boot real dsh-dream-skin/lib/client.js so ensureMaterialStyle() + warnOnMaterialSelectorDrift() execute.
-  await page.evaluate(src => {
+  // 2) The real CLI activates the skin before the session and sidebars mount.
+  const bootSkin = () => page.evaluate(src => {
     const noop = () => () => {}
     window.__ModuleLoader__ = {
       load(def) {
@@ -399,7 +399,17 @@ test('DSH 0.3.0-rc.1: paper.css scopes _trigger to buttons and dream-skin materi
     })
   }, dreamClient)
 
-  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+  const paint = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+  await page.evaluate(() => {
+    window.shell = Array.from(document.body.children)
+    document.body.replaceChildren()
+  })
+  await bootSkin()
+  await paint()
+  assert.deepEqual(driftWarnings, [], 'the host has no surfaces to diagnose yet')
+  await page.evaluate(() => document.body.append(...window.shell))
+  await page.locator('[data-dsh-dream-skin-composer]').waitFor()
+  await paint()
   assert.deepEqual(driftWarnings, [], 'dream-skin 0.3.0-rc.1 DOM probes must produce zero drift warnings')
 
   // Closed right sidebar stays transparent; question card, scrollFade, and composer root apply material rules.
@@ -450,4 +460,12 @@ test('DSH 0.3.0-rc.1: paper.css scopes _trigger to buttons and dream-skin materi
   })
   const bloomRight = await page.evaluate(() => getComputedStyle(document.querySelector('[data-sidebar-right-panel]')).backgroundImage)
   assert.match(bloomRight, /linear-gradient\(202deg/)
+
+  // A real host selector change still produces a single diagnostic after mount.
+  await page.reload()
+  await page.evaluate(() => document.querySelector('[data-sidebar-right-panel]').remove())
+  await bootSkin()
+  await paint()
+  assert.equal(driftWarnings.length, 1)
+  assert.match(driftWarnings[0], /data-sidebar-right-panel/)
 })

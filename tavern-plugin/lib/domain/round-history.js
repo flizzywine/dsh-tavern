@@ -1,4 +1,4 @@
-import { projectPlayerContent } from './player-input-content.js'
+import { storyRoundInputIndex, projectPlayerContent } from './player-input-content.js'
 import { HOST_BODY_ROUTE } from './body-generation-providers.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { canUndoRollback, canUndoRollbackForChat, restoreSurface, preflightSurfaceRestore, unchangedSinceRollback } from './surface-restoration.js'
@@ -32,6 +32,7 @@ import { legacyMessageUid } from './message-uid.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
 import { trimChatCompactionForTurn } from './chat-compaction.js'
 import { extractTurnForegroundToolResults } from './foreground-tool-results.js'
+import { bindForegroundPluginResults } from './foreground-plugin-results.js'
 import { activeHistoryWorldbookEntries, mergeWorldbookHistoryEntries } from './worldbook-auto-injection.js'
 
 // Both regeneration paths (native and plugin) read the same tail rule.
@@ -252,25 +253,37 @@ export function selectRegenerationTarget(chat, session, observe) {
   return { nodes, eventStart, msgs0, oldAssistantIndex, inputIndex, oldSeq: saveOnly ? null : adopted.assistantSeq, oldTurn, oldSource, saveOnly }
 }
 
-function commitKeyOfRound(commits, assistant, userText) {
+function commitKeyOfRound(commits, messages, assistantIndex, inputIndex, turnRows = messages) {
   if (!isObj(commits)) return ''
-  const turn = Number(assistant?.turn)
-  if (turn > 0 && isObj(commits[String(turn)])) return String(turn)
-  const key = Object.keys(commits).map(Number).filter(Number.isFinite).sort((a, b) => b - a)
-    .find(k => str(commits[String(k)]?.userText).trim() === userText)
-  return key === undefined ? '' : String(key)
-}
+  const turn = Number(messages[assistantIndex]?.turn)
+  const user = messages[inputIndex]
+  const requestId = str(user?.source?.rpcId).trim()
+  const inputTexts = new Set([user?.text, user?.sourceText].map(value => str(value).trim()))
+  const entries = Object.entries(commits).filter(([key, entry]) => Number(key) > 0 && Number.isSafeInteger(Number(key)) && isObj(entry))
+  const requestMatches = requestId ? entries.filter(([, entry]) => str(entry.requestId).trim() === requestId) : []
+  if (requestMatches.length) return requestMatches.length === 1 ? requestMatches[0][0] : ''
 
-function commitOfRound(commits, assistant, userText) {
-  const key = commitKeyOfRound(commits, assistant, userText)
-  return key ? commits[key] : null
+  const matchesInput = entry => (!requestId || !entry.requestId)
+    && (!str(entry.userText).trim() || inputTexts.has(str(entry.userText).trim()))
+  const positioned = entries.filter(([, entry]) => entry.messageIndex === assistantIndex && matchesInput(entry))
+  if (positioned.length) return positioned.length === 1 ? positioned[0][0] : ''
+
+  const key = String(turn)
+  const legacy = commits[key]
+  if (!(turn > 0) || !isObj(legacy) || Number.isSafeInteger(legacy.messageIndex)
+    || legacy.storyTurnOwnerUnknown === true || !matchesInput(legacy)) return ''
+  // For legacy records the key is usable only if no other floor has that turn.
+  // The bounded reader cannot prove this across omitted history.
+  if (hasUnloadedMessages(turnRows)) return undefined
+  return turnRows.some((row, index) => index !== assistantIndex && row?.role === 'assistant'
+    && row.placeholder !== true && Number(row.turn) === turn) ? '' : key
 }
 
 export function createRoundHistory({
   chats, sessions, scripts, timeline, queueSettlement, replyCommitted, cancelSettlement, present, diagnostics, sessionPatch,
   readRegenerationMaterials, prepareRegenerationFrame, prepareRegenerationFrameCache, prepareRegenerationReply,
   extractForegroundChoices = extractForegroundStoryChoices, notifyRegeneration, trace, chatBackedPlay = false,
-  toolNetworkFor, extractWorldbookReadEntries
+  toolNetworkFor, extractWorldbookReadEntries, collectPluginResults
 }) {
   const isChatBackedPlay = chat => Boolean(chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story'))
   const { read: readChat, forSession: chatForSession, readCard: readChatCard, readState: readChatState, readRevision: readChatRevision, update: updateChat } = chats
@@ -403,8 +416,8 @@ export function createRoundHistory({
     return { ...intent, beforeChat }
   }
 
-  async function buildRegenerationLegacyBefore(chat, msgs, oldAssistantIndex, inputIndex, originalUserText, { preserveCurrentState = false } = {}) {
-    const key = commitKeyOfRound(chat.nativeCommits, msgs[oldAssistantIndex], originalUserText)
+  async function buildRegenerationLegacyBefore(chat, msgs, oldAssistantIndex, inputIndex, { preserveCurrentState = false } = {}) {
+    const key = commitKeyOfRound(chat.nativeCommits, msgs, oldAssistantIndex, inputIndex)
     const rollbackCommit = key ? chat.nativeCommits[key] : null
     const before = isObj(rollbackCommit?.before) ? rollbackCommit.before : {}
     const legacyBefore = {
@@ -520,20 +533,21 @@ export function createRoundHistory({
 
     const inputRow = inputIndex >= 0 ? (chat.messages[inputIndex] ?? msgs0[inputIndex]) : null
     const originalUserText = str(inputRow?.text).trim(), originalChat = cloneChat(chat)
-    const rollbackCommit = !failedTail && isObj(originalChat.nativeCommits) ? commitOfRound(originalChat.nativeCommits, msgs0[oldAssistantIndex], originalUserText) : null
+    const commitKey = failedTail ? '' : commitKeyOfRound(originalChat.nativeCommits, msgs0, oldAssistantIndex, inputIndex)
+    const rollbackCommit = commitKey ? originalChat.nativeCommits[commitKey] : null
     const priorScriptReference = isObj(rollbackCommit?.scriptReference) ? rollbackCommit.scriptReference : null
     const operationId = randomUUID(), guide = str(guidance).trim()
     const syntheticText = regenerationInputText(originalUserText, guide, options.fresh === true || failedTail ? '' : replyTextOf(msgs0[oldAssistantIndex]))
     const candidateTurn = (Number.isFinite(Number(agent.phase?.lastTurn)) ? Number(agent.phase.lastTurn) : 0) + 1
     const legacyBefore = !failedTail && storyTimeline.inspect({ chat: originalChat }).checkpointCount === 0
-      ? await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText) : null
+      ? await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex) : null
     let rollbackIntent = null, missingHistoryFallback = false
     if (!failedTail) {
       try { rollbackIntent = await prepareRollbackIntent(originalChat, { kind: 'turn.rollback', turn: oldTurn, legacyBefore }) }
       catch (error) {
         if (error?.code !== 'DSH_TAVERN_REVISION_NOT_FOUND') throw error
         missingHistoryFallback = true
-        rollbackIntent = { kind: 'turn.rollback', turn: oldTurn, legacyBefore: await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText, { preserveCurrentState: true }), allowMissingHistory: true }
+        rollbackIntent = { kind: 'turn.rollback', turn: oldTurn, legacyBefore: await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, { preserveCurrentState: true }), allowMissingHistory: true }
       }
     }
     const targetBefore = rollbackIntent?.beforeChat ?? rollbackIntent?.legacyBefore ?? originalChat.timeline?.checkpoints?.at(-1)?.before ?? legacyBefore
@@ -664,6 +678,10 @@ export function createRoundHistory({
         regenReadEntries,
         activeHistoryWorldbookEntries(draft)
       )
+      const pluginResults = keptStreamed ? [] : bindForegroundPluginResults(collectPluginResults?.(session, syntheticTurn, {
+        replySeq: directResult?.receiptIndex ?? directResult?.event?.seq,
+        requestId: 'regeneration:' + operationId,
+      }), originalChat)
       const row = {
         role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0, swipes: [prose.projectionText],
         ...(failedTail ? { messageUid: operationId } : {}),
@@ -671,6 +689,7 @@ export function createRoundHistory({
         ...(Array.isArray(oldRow?.modToolResults) && oldRow.modToolResults.length ? { modToolResults: cloneJsonLike(oldRow.modToolResults) } : {}),
         ...(oldRow?.worldbookLookups ? { worldbookLookups: cloneJsonLike(oldRow.worldbookLookups) } : {}),
         ...(regenToolResults.length > 0 ? { foregroundToolResults: regenToolResults } : {}),
+        ...(pluginResults.length > 0 ? { toolSettlementResults: pluginResults } : {}),
         ...(regenWorldbookEntries.length > 0 ? { worldbookEntries: regenWorldbookEntries } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {})
       }
@@ -1006,12 +1025,18 @@ export function createRoundHistory({
     if (!isObj(msgs[assistantIndex - 1]) || msgs[assistantIndex - 1].role !== 'user') throw new Error('最后一组消息不是用户输入 + 正文')
     const expectedTurn = Number(msgs[assistantIndex].turn)
     if (Number(requestedTurn) > 0 && Number(requestedTurn) !== expectedTurn) throw new Error('回退目标已经变化，请刷新后确认实际轮次')
-    const removedUserText = str(msgs[assistantIndex - 1].text).trim(), removedAssistantText = str(msgs[assistantIndex].text).trim()
-    const rollbackCommitKey = commitKeyOfRound(chat.nativeCommits, msgs[assistantIndex], removedUserText)
+    const inputIndex = storyRoundInputIndex(msgs, assistantIndex)
+    const checkpointTurn = Number(chat.timeline?.checkpoints?.at(-1)?.turn)
+    if (checkpointTurn > 0 && checkpointTurn !== expectedTurn
+      && msgs.slice(0, inputIndex).some(row => row?.role === 'assistant' && Number(row.turn) === checkpointTurn)) {
+      throw new Error('最近的回退快照属于前一楼，无法安全回退当前正文')
+    }
+    const removedUserText = str(msgs[inputIndex].text).trim(), removedAssistantText = str(msgs[assistantIndex].text).trim()
+    const rollbackCommitKey = commitKeyOfRound(chat.nativeCommits, msgs, assistantIndex, inputIndex) || ''
     const rollbackCommit = rollbackCommitKey ? chat.nativeCommits[rollbackCommitKey] : null
     const before = isObj(rollbackCommit?.before) ? rollbackCommit.before : null
     const legacyBefore = {
-      messages: msgs.slice(0, assistantIndex - 1), posture: typeof before?.posture === 'string' ? before.posture : '',
+      messages: msgs.slice(0, inputIndex), posture: typeof before?.posture === 'string' ? before.posture : '',
       ledger: before?.ledger || null, scriptState: chat.scriptState, candidates: null, settleStatus: 'idle', settleError: null, lastSettle: null, participants: {}
     }
     if (mode === 'script' && storyTimeline.inspect({ chat }).checkpointCount === 0) {
@@ -1025,7 +1050,7 @@ export function createRoundHistory({
     catch (error) {
       if (rollbackSurface.alreadyShadowed) throw error
       rollbackWarning = '正文已回退，后台历史快照不可用，保留当前状态：' + str(error?.message || error)
-      rollbackIntent = { kind: 'turn.rollback', turn: hiddenTurn, legacyBefore: { ...chat, messages: msgs.slice(0, assistantIndex - 1), candidates: null, settleStatus: 'idle', settleError: null }, allowMissingHistory: true }
+      rollbackIntent = { kind: 'turn.rollback', turn: hiddenTurn, legacyBefore: { ...chat, messages: msgs.slice(0, inputIndex), candidates: null, settleStatus: 'idle', settleError: null }, allowMissingHistory: true }
     }
     await stopRollbackGeneration(chat)
     rollbackWarning = await stopRollbackBackground(chat, agent, rollbackWarning)
@@ -1033,8 +1058,8 @@ export function createRoundHistory({
     const undo = rollbackUndoRecord(chat, session, nodes, expectedTurn || hiddenTurn, beforeRevision)
     if (!beforeRevision) { undo.before = cloneChat(originalChat); delete undo.before.rollbackUndo }
     chat = storyTimeline.apply({ chat, intent: rollbackIntent }).chat
-    if (chat.messages.length === assistantIndex && isRollbackInputPlaceholder(chat.messages.at(-1), msgs[assistantIndex - 1])) chat.messages.pop()
-    if (rollbackSurface.alreadyShadowed && (chat.messages.length !== assistantIndex - 1 || latestStoryTurn(chat) !== latestStoryTurn({ messages: msgs.slice(0, assistantIndex - 1) }))) {
+    if (chat.messages.length === inputIndex + 1 && isRollbackInputPlaceholder(chat.messages.at(-1), msgs[inputIndex])) chat.messages.pop()
+    if (rollbackSurface.alreadyShadowed && (chat.messages.length !== inputIndex || latestStoryTurn(chat) !== latestStoryTurn({ messages: msgs.slice(0, inputIndex) }))) {
       throw new Error('回退快照与当前剧情不一致，请使用分叉保留原存档')
     }
     applyRollbackHeader(chat, { undo, hiddenTurn, regeneratedVisibleTurn, rollbackCommitKey })
@@ -1073,21 +1098,31 @@ export function createRoundHistory({
     const rollbackSurface = availability.target, hiddenTurn = rollbackSurface.turn
     const regeneratedDshTurns = plainObj(header.regeneratedDshTurns), regeneratedVisibleTurn = Number(regeneratedDshTurns[String(hiddenTurn)])
     const assistantIndex = msgs.findLastIndex(m => isObj(m) && m.role === 'assistant' && m.greeting !== true)
-    const user = assistantIndex > 0 ? msgs[assistantIndex - 1] : undefined
-    if (assistantIndex < 0 || !Object.hasOwn(msgs, String(assistantIndex - 1))) return undefined
+    const inputIndex = storyRoundInputIndex(msgs, assistantIndex)
+    const user = inputIndex >= 0 ? msgs[inputIndex] : undefined
+    if (assistantIndex < 0 || !Object.hasOwn(msgs, String(inputIndex))) return undefined
+    if (user?.inputTurn && inputIndex > 0 && !Object.hasOwn(msgs, String(inputIndex - 1))) return undefined
     if (!isObj(user) || user.role !== 'user') throw new Error('最后一组消息不是用户输入 + 正文')
     const expectedTurn = Number(msgs[assistantIndex].turn)
     if (Number(requestedTurn) > 0 && Number(requestedTurn) !== expectedTurn) throw new Error('回退目标已经变化，请刷新后确认实际轮次')
     if (expectedTurn > 0 && hiddenTurn !== expectedTurn && hiddenTurn !== Number(regeneratedDshTurns[String(expectedTurn)]) && !anchoredToSaveRow(rollbackSurface, msgs[assistantIndex])) return undefined
     const removedUserText = str(user.text).trim(), removedAssistantText = str(msgs[assistantIndex].text).trim()
-    const rollbackCommitKey = commitKeyOfRound(header.nativeCommits, msgs[assistantIndex], removedUserText)
     const revision = chat._storageRevision, count = msgs.length
+    const checkpointTurn = Number(chat.timeline?.checkpoints?.at(-1)?.turn)
+    if (checkpointTurn > 0 && checkpointTurn !== expectedTurn) return undefined
+    let rollbackCommitKey = commitKeyOfRound(header.nativeCommits, msgs, assistantIndex, inputIndex)
+    if (rollbackCommitKey === undefined) {
+      const summary = await chats.readTurnSummaries?.(chat.id, revision)
+      if (!summary || summary.revision !== revision || summary.from !== 0 || summary.messages?.length !== count) return undefined
+      rollbackCommitKey = commitKeyOfRound(header.nativeCommits, msgs, assistantIndex, inputIndex, summary.messages)
+      if (rollbackCommitKey === undefined) return undefined
+    }
     const changed = await chats.changedSince(chat.id, target.beforeRevision)
     if (!changed || changed.revision !== revision) return undefined
     const checkpointHead = await chats.rowsAt(chat.id, target.beforeRevision, [])
     if (!checkpointHead || checkpointHead.chat._storageRevision !== target.beforeRevision || checkpointHead.messageCount > count) return undefined
-    const checkpointCount = checkpointHead.messageCount, inputIndex = assistantIndex - 1
-    const checkInput = checkpointCount === assistantIndex && str(user.source?.rpcId).trim() !== ''
+    const checkpointCount = checkpointHead.messageCount
+    const checkInput = checkpointCount === inputIndex + 1 && str(user.source?.rpcId).trim() !== ''
     const restoredIndices = changed.indices.filter(i => i < checkpointCount)
     const readIndices = checkInput && !restoredIndices.includes(inputIndex) ? [...restoredIndices, inputIndex] : restoredIndices
     const restoredRows = readIndices.length ? await chats.rowsAt(chat.id, target.beforeRevision, readIndices) : { chat: checkpointHead.chat, denseMessages: true }

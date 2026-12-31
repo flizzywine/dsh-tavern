@@ -583,6 +583,19 @@ test('默认提交清单 404 时不改装完整的 main，只有指定 main 才�
   assert.deepEqual(requests.filter(url => url.startsWith('https://data.jsdelivr.com/')), [cdnListing(sha), cdnListing('main')])
 })
 
+test('GitHub 读取入口文件失败时保留 ZIP 读取错误，不改报静态依赖缺失', async t => {
+  const zip = pluginZip({
+    'index.mjs': 'export function apply() {}',
+    'package.json': { name: 'dsh-tavern-hello', version: '1.0.0', main: './index.mjs' },
+  })
+  zip[0] = 0 // 只损坏入口的本地文件头，中央目录和清单仍可读。
+  const { installer, syncs } = await setup(t, async () => new Response(zip))
+  await assert.rejects(installer.installFromGithub('https://github.com/' + pluginRepo + '/tree/v1.0.0'), {
+    code: 'TAVERN_ZIP_INVALID', message: /本地文件头损坏.*index\.mjs/,
+  })
+  assert.equal(syncs(), 0)
+})
+
 test('GitHub 可继续安装 CommonJS main 入口', async t => {
   const zip = pluginZip({
     'package.json': { name: 'dsh-tavern-hello', version: '1.0.0', type: 'commonjs', main: './index.js' },

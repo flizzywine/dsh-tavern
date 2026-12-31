@@ -68,15 +68,19 @@ export function createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignal
       return { key: null, streaming: true, items: streamingItems.map(item => publicPluginMedia(item)) }
     }
     const key = await pluginTurns.currentKey(game.sessionId, turnNumber)
-    if (!key) return { key: null, items: [] }
+    if (!key) {
+      // 前台正文刚结束但后台尚未定稿时，保留本轮流式内嵌卡片，不等后台 MVU 结算完成
+      if (streamingItems.length) return { key: null, streaming: true, items: streamingItems.map(item => publicPluginMedia(item)) }
+      return { key: null, items: [] }
+    }
     const persisted = (await pluginMedia.list({ chatId: game.chatId, turn: turnNumber })).filter(item => item.key === key)
     if (!streamingItems.length) return { key, items: persisted.map(item => publicPluginMedia(item)) }
     // Bridge the window between streaming end and onTurnSettled calling attach:
-    // only on the latest turn, and only for owners that have not yet attached persisted items.
+    // allow both latestState.turn === turnNumber and latestState.turn === turnNumber - 1 (while background settlement is still running).
     const latestState = typeof pluginTurns.readTurnState === 'function'
       ? await pluginTurns.readTurnState(game.sessionId).catch(() => null)
       : null
-    if (!latestState || latestState.turn !== turnNumber) {
+    if (!latestState || (latestState.turn !== turnNumber && latestState.turn !== turnNumber - 1)) {
       return { key, items: persisted.map(item => publicPluginMedia(item)) }
     }
     const persistedOwners = new Set(persisted.map(item => item.owner))

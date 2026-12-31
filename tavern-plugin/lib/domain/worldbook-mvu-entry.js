@@ -14,4 +14,20 @@ function isMvuCodeEntry(entry) {
   return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[mvu_code\]/i.test(title === undefined || title === null ? '' : String(title))
 }
 
-export { isMvuUpdateEntry, isMvuCodeEntry }
+// An entry titled [dsht-...] holds DSH Tavern plugin/author custom structured
+// data (e.g. [dsht-event], [dsht-loot], [dsht-recipe]): editable in the
+// worldbook UI, auto-grouped by tag, and readable by plugins, but excluded
+// from normal foreground/background LLM recall and worldbook skills (0 Token).
+function isCustomWorldbookEntry(entry) {
+  const title = entry && (entry.comment || entry.title || entry.name)
+  return /^\s*(?:\d+[a-z]?[_\s.-]*)?\[dsht-[^\]]+\]/i.test(title === undefined || title === null ? '' : String(title))
+}
+
+// Custom [dsht-*] entries stay 0-Token excluded by default; only entries
+// explicitly promoted by a plugin's registerWorldbookGate ({ enabled: true, constant: true })
+// may enter foreground recall or background settlement.
+function isBlockedCustomWorldbookEntry(entry) {
+  return isCustomWorldbookEntry(entry) && !(entry?.gateControlled === true && entry?.enabled === true && entry?.constant === true)
+}
+
+export { isMvuUpdateEntry, isMvuCodeEntry, isCustomWorldbookEntry, isBlockedCustomWorldbookEntry }

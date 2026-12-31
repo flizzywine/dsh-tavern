@@ -26,18 +26,6 @@ function receiptForMessage(view, messageId, chatTurn) {
     return receipt ? { receipt: receipt, storyTurn: storyTurn } : null;
 }
 
-// Floating layer anchored to a button; closes on outside click and Esc.
-function usePopover(open, setOpen, anchor, layer) {
-    React.useEffect(function () {
-        if (!open) return;
-        function outside(event) { if (anchor.current && anchor.current.contains(event.target)) return; if (layer.current && layer.current.contains(event.target)) return; setOpen(false); }
-        function escape(event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); } }
-        document.addEventListener("pointerdown", outside, true);
-        document.addEventListener("keydown", escape, true);
-        return function () { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape, true); };
-    }, [open]);
-}
-
 function ReceiptButton(props) {
     const live = useLiveTavernView(props.sessionId, "receipt:" + String(props.messageId || ""));
     const view = live.view;
@@ -76,23 +64,30 @@ function TurnReceiptButton({ sessionId, view, receipt, storyTurn }) {
 
 function TurnMenu(props) {
     const h = React.createElement;
-    const [open, setOpen] = React.useState(false);
-    const [position, setPosition] = React.useState(null);
-    const anchor = React.useRef(null), layer = React.useRef(null);
-    usePopover(open, setOpen, anchor, layer);
-    function toggle() {
-        if (!open && anchor.current) { const rect = anchor.current.getBoundingClientRect(); setPosition({ left: rect.left, top: rect.bottom + 4 }); }
-        setOpen(!open);
-    }
-    return h("span", { "data-fork-turn": "more" },
-        h("button", { ref: anchor, type: "button", className: "fork-turn-more", title: (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle }),
-        open && position ? bodyPortal(h("div", { ref: layer, className: "fork-turn-menu", role: "menu", style: { left: position.left + "px", top: position.top + "px" },
-            onClick: function (event) { if (event.target.closest("button:not(:disabled)")) window.setTimeout(function () { setOpen(false); }, 0); } },
+    const popup = useInlinePopup();
+    const label = globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多";
+    return h("span", { "data-fork-turn": "more", ref: popup.root, onKeyDown: popup.keys },
+        h("button", {
+            ref: popup.trigger, type: "button", className: "fork-turn-more", title: label, "aria-label": label,
+            "aria-haspopup": "menu", "aria-expanded": popup.open, onClick: () => popup.setOpen(!popup.open),
+            onKeyDown(event) {
+                if (event.key !== "ArrowDown" || popup.open) return;
+                event.preventDefault();
+                popup.setOpen(true);
+            }
+        }),
+        popup.open ? popup.layer({
+            className: "fork-inline-pop fork-turn-menu dsh-tavern-play-menu", role: "menu", "aria-label": label,
+            onKeyDown: inlineMenuKeys,
+            onClick(event) {
+                if (event.target.closest("button:not(:disabled)")) popup.close(true);
+            }
+        },
             props.onEdit
-                ? h("button", { type: "button", role: "menuitem", disabled: props.editBusy, onClick: props.onEdit }, (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"))
-                : h(TavernEditBodyAction, props),
+                ? h("button", { type: "button", role: "menuitem", disabled: props.editBusy, onClick: event => props.onEdit(event, popup.trigger.current) }, (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"))
+                : h(TavernEditBodyAction, { ...props, editTrigger: popup.trigger }),
             props.latest ? h(TavernUndoRollbackAction, props) : null,
-            props.latest ? h(TavernRollbackAction, props) : null)) : null);
+            props.latest ? h(TavernRollbackAction, props) : null) : null);
 }
 
 function CardWorkbenchTurnActions(props) {
@@ -141,36 +136,12 @@ function TurnActions(props) {
 }
 
 function LatestReplyVersionNav(props) {
-    const h = React.createElement;
     const live = useLiveTavernView(props.sessionId, "reply-version:" + String(props.messageId || ""));
-    const version = live.view && live.view.latestReplyVersion;
-    const [switching, setSwitching] = React.useState(false);
-    if (!version || Number(version.count) <= 1) return null;
-    const count = Number(version.count);
-    const current = Math.max(0, Math.min(count - 1, Number(version.swipeId) || 0));
-    const busy = switching || Boolean(live.view && live.view.regenInProgress);
-    async function select(nextSwipeId) {
-        if (busy || nextSwipeId < 0 || nextSwipeId >= count || nextSwipeId === current) return;
-        setSwitching(true);
-        try {
-            await rpc("switchReplyVersion", { swipeId: nextSwipeId, turn: version.turn, messageUid: version.messageUid }, props.sessionId);
-            tavernErrorHub.resolve("切换正文版本");
-        } catch (error) {
-            tavernErrorHub.report("切换正文版本", error);
-        } finally {
-            liveTavernView.invalidate(props.sessionId);
-            if (typeof tavernStoryInputChanged === "function") tavernStoryInputChanged(window, props.sessionId);
-            setSwitching(false);
-        }
-    }
-    return h("span", { className: "dsh-tavern-reply-version-nav", role: "group", "aria-label": "正文版本 " + (current + 1) + "/" + count },
-        h("button", { type: "button", className: "dsh-tavern-reply-version-btn", disabled: busy || current <= 0, "aria-label": "上一版正文", title: "上一版正文", onClick: function () { void select(current - 1); } },
-            h("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-                h("path", { d: "M10 3.5L5.5 8 10 12.5" }))),
-        h("span", { className: "dsh-tavern-reply-version-count", "aria-live": "polite" }, (current + 1) + "/" + count),
-        h("button", { type: "button", className: "dsh-tavern-reply-version-btn", disabled: busy || current >= count - 1, "aria-label": "下一版正文", title: "下一版正文", onClick: function () { void select(current + 1); } },
-            h("svg", { width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
-                h("path", { d: "M6 3.5L10.5 8 6 12.5" }))));
+    const version = live.view?.latestReplyVersion;
+    return version && version.count > 1 ? React.createElement(TavernReplyVersionNav, {
+        sessionId: props.sessionId, turn: version.turn, messageUid: version.messageUid,
+        count: version.count, swipeId: version.swipeId, disabled: Boolean(live.view.regenInProgress)
+    }) : null;
 }
 
 function LatestReplyActions(props) {

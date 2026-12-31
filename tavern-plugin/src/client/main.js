@@ -679,7 +679,7 @@ window.__ModuleLoader__.load({
 					error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 					notice ? h("div", { className: "dsh-tavern-question-sub dsh-tavern-mobile-import-notice", role: "status" }, notice) : null,
 					h("div", { className: "dsh-tavern-mobile-import-tools" },
-						h("input", { className: "dsh-tavern-mobile-import-search", type: "search", value: filter, placeholder: (globalThis.__dshTavernT?.("main.ab99db5a") ?? "筛选文件名"), disabled: busy, onChange: function (event) { setFilter(event.target.value); } }),
+						h(SearchBox, { panel: true, bare: true, inputClassName: "dsh-tavern-mobile-import-search", value: filter, label: (globalThis.__dshTavernT?.("main.ab99db5a") ?? "筛选文件名"), disabled: busy, onChange: setFilter }),
 						h("select", { className: "dsh-tavern-mobile-import-sort", value: sort, disabled: busy, "aria-label": (globalThis.__dshTavernT?.("main.3bf3689a") ?? "排序方式"), onChange: function (event) { const value = event.target.value; setSort(value); saveMobileImportSort(value); } },
 							MOBILE_IMPORT_SORTS.map(function (option) { return h("option", { key: option.id, value: option.id }, option.label); }))),
 					selecting ? h("div", { className: "dsh-tavern-mobile-import-selection" },
@@ -1388,6 +1388,7 @@ window.__ModuleLoader__.load({
 
 // @include features/reasoning-stream.js
 
+// @include host/composer-controls.js
 // @include features/disable-enter-send.js
 
 // @include features/composer-selection-guard.js
@@ -1469,6 +1470,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include features/send-motion.js
 // @include features/native-composer.js
 // @include features/player-action-draft.js
+// @include features/turn-repair-draft.js
 
 // @include features/reply-observer.js
 
@@ -1478,6 +1480,7 @@ function formatTavernReasoningText(text, options = {}) {
 
 // @include features/cast-stage.js
 
+// @include ui/reasoning-box.js
 // @include ui/message-frame.js
 
 // @include modules/optimistic-story-transitions.js
@@ -1582,7 +1585,6 @@ function clipReplayCore() {
 			replyActions: {
 				Receipt: playControlsFeature.TurnReceiptButton,
 				Latest: playControlsFeature.LatestReplyActions,
-				Menu: playControlsFeature.TurnMenu,
 				RollbackTo: playControlsFeature.RollbackToTurnButton,
 				Illustrate: assistantRendererFeature.IllustrateTurnAction,
 				IllustrationDraft: TavernIllustrationDraft,
@@ -1618,6 +1620,7 @@ function clipReplayCore() {
 			});
             installTavernPresentation(ctx);
             ctx.effect(() => installTavernUiControllers(window), "dsh-tavern: ui controllers");
+            ctx.effect(() => tavernNativeReader.install(window), "dsh-tavern: native reader");
             ctx.effect(() => tavernNativeComposer.install(window), "dsh-tavern: native composer");
             ctx.effect(() => tavernSendMotion.install(), "dsh-tavern: send motion");
             followTavernPagePlugins(ctx, diagnostic => {
@@ -1683,31 +1686,22 @@ function clipReplayCore() {
 			// 服务端 provider-concurrency.js 对发往该服务的所有请求生效。宿主只给每行一个行内位置（按设置命名空间分发，
 			// 所以按服务目录里的命名空间各登记一次），这里只放一个不占位的锚点，编辑器出现时把字段放进编辑器，样式沿用它自己的字段。
 			ctx.inject(["remote.llm"], scope => {
-				const { ProviderRouting, mountProviderEditorExtension } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
-				// The editor is a direct child of the row; its 「自定义设置」 section is a direct <details> (0.2.2) or last FoldSection (0.3.0+).
-				function parallelismMount(row) {
-					return mountProviderEditorExtension(row, "dsh-tavern-provider-parallelism");
-				}
+				const { ProviderRouting, watchProviderEditor } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
 				function ProviderParallelism(props) {
-					const h = React.createElement, provider = props.provider.provider, anchor = React.useRef(null);
-					const [mount, setMount] = React.useState(null), [value, setValue] = React.useState(null);
+					const h = React.createElement, provider = props.provider.provider;
+					const mount = props.editor?.parallelism;
+					const [value, setValue] = React.useState(null);
 					const [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
-					const read = settings => setValue(settings.providerParallelism[provider] ?? 4);
-					React.useEffect(() => {
-						const row = anchor.current?.closest("li");
-						if (!row) return;
-						// Only the row's own children: opening or closing the editor. Our field lives deeper and never retriggers this.
-						const update = () => { const next = parallelismMount(row); setMount(current => current?.node === next?.node ? current : next); };
-						update();
-						const observer = new MutationObserver(update);
-						observer.observe(row, { childList: true });
-						return () => observer.disconnect();
-					}, []);
+					const read = settings => setValue(settings.providerParallelism?.[provider] ?? 4);
 					React.useEffect(() => {
 						if (!mount) return;
+						let active = true;
+						setValue(null);
 						setError("");
-						rpc("getTavernSettings").then(({settings}) => read(settings), error => setError("读取失败：" + error.message));
-						return () => mount.node.remove();
+						props.editor.readSettings().then(({settings}) => {
+							if (active) read(settings);
+						}, error => { if (active) setError("读取失败：" + error.message); });
+						return () => { active = false; };
 					}, [mount, provider]);
 					const field = mount && value !== null ? ReactDOM.createPortal(h(InlineField, { kind: "number", label: "最大并行数", integer: true, min: 1, max: 16, value, disabled: busy, error,
 						help: h(HelpTip, { label: "最大并行数说明" }, "同时发给这个服务的请求最多这么多：正文、导演、后台任务和玩法卡都算在内，超出的排队。服务返回请求太多时会自动暂停一会并少发一些。改完立即生效，不用点应用。"),
@@ -1718,14 +1712,22 @@ function clipReplayCore() {
 							finally { setBusy(false); }
 						}
 					}), mount.node) : null;
-					return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), field);
+					return field;
 				}
 				// settings.models.provider-card 是 keyed 槽位：同一个 settingsNs 只能登记一个同优先级条目
 				// （不同优先级会互相遮蔽，只渲染优先级最低者），因此所有渠道卡片扩展必须在同一组件内组合渲染。
-				function ProviderCardExtras(props) {
+				function ProviderCardExtras(input) {
+					const anchor = React.useRef(null);
+					const [editor, setEditor] = React.useState(null);
+					React.useEffect(() => {
+						const row = anchor.current?.closest("li");
+						if (row) return watchProviderEditor(row, setEditor);
+					}, [input.provider.provider]);
+					const props = { ...input, editor };
 					return React.createElement(
 						React.Fragment,
 						null,
+						React.createElement("span", { ref: anchor, hidden: true }),
 						React.createElement(ProviderParallelism, props),
 						React.createElement(ProviderRouting, props)
 					);
@@ -2029,6 +2031,12 @@ function clipReplayCore() {
 					appendMentions();
 					return;
 				}
+				if (task === "paper-widget") {
+					const extra = String(taskSupplement || "").trim();
+					input.setDraft(extra ? "/paper-widget\n\n" + extra : "/paper-widget\n\n我想设计一款纸上剧场物理互动小组件。");
+					if (typeof input.focus === "function") input.focus();
+					return;
+				}
 				if (task === "edit") {
 					const draft = String(input.state.getSnapshot().draft || "");
 					const supplement = [draft, taskSupplement].filter(Boolean).join("\n\n");
@@ -2100,16 +2108,19 @@ function clipReplayCore() {
 				const scope = ctx.sessions.scope(props.sessionId);
 				const conversation = ctx.get("conversation");
 				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
-				return React.createElement(TavernPlayerActionComposer, {
+				const input = conversation.input.for(scope);
+				return React.createElement(React.Fragment, null, React.createElement(TavernTurnRepairDraft, {
+					key: props.sessionId, sessionId: props.sessionId, input: input, inputActions: props.inputActions
+				}), React.createElement(TavernPlayerActionComposer, {
 					sessionId: props.sessionId,
-					input: conversation.input.for(scope),
+					input: input,
 					openCard: function (cardPath) {
 						if (!cardPath) return;
 						void openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: { cardPath: cardPath } }, { sessionId: props.sessionId }).then(function (opened) {
 							if (opened) expandTavernRightColumn(ctx);
 						});
 					}
-				});
+				}));
 			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({

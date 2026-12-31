@@ -6,7 +6,7 @@ import { FULL_PROMPT_TEMPLATE_ASSET_PREFIX, readFullPromptTemplateAsset } from '
 import { OFFICIAL_MVU_VERSION, readOfficialMvuBundle } from '../domain/official-mvu-assets.js'
 import { TAVERN_CLIENT_ASSET_PREFIX, readTavernClientAsset } from '../domain/tavern-client-assets.js'
 import { serveAssetFile } from '../http-file.js'
-import { ON_DEMAND_RUNTIME_ASSETS, TAVERN_RUNTIME_ASSET_PREFIX, readTavernRuntimeAsset, resolveTavernRuntimeAsset } from '../domain/tavern-runtime-assets.js'
+import { DEFAULT_RUNTIME_ASSETS, TAVERN_RUNTIME_ASSET_PREFIX, readTavernRuntimeAsset, resolveTavernRuntimeAsset } from '../domain/tavern-runtime-assets.js'
 import { observeHttpRequests } from '../domain/http-performance-diagnostics.js'
 import { projectCachedResourceBody, StaticAssetError } from '../domain/tavern-static-resource-cache.js'
 import { redactMvuLoadError } from '../domain/mvu-diagnostics.js'
@@ -74,6 +74,7 @@ export function registerTavernHttpRoutes({
   runtimeGeneration,
   runtimeReadiness,
   runtimeAssets,
+  readTurnRepairAttachment,
   readPluginMediaFile,
   readPluginGalleryImage,
   pluginAssets,
@@ -426,7 +427,7 @@ export function registerTavernHttpRoutes({
             // Optional Pixi/Three/FontAwesome binaries are omitted from runtime.zip to keep installs small:
             // fetch and SHA-256-verify them on first use, then serve the verified copy from the vendor cache.
             const relative = decodeURIComponent(pathname.slice(TAVERN_RUNTIME_ASSET_PREFIX.length))
-            const expected = Object.prototype.hasOwnProperty.call(ON_DEMAND_RUNTIME_ASSETS, relative) ? ON_DEMAND_RUNTIME_ASSETS[relative] : undefined
+            const expected = Object.prototype.hasOwnProperty.call(DEFAULT_RUNTIME_ASSETS, relative) ? DEFAULT_RUNTIME_ASSETS[relative] : undefined
             if (expected) {
               const asset = await readTavernRuntimeAsset(pathname, runtimeAssets)
               const headers = { 'Content-Type': asset.mediaType, 'Content-Length': asset.body.length, ETag: '"' + expected.sha256 + '"', 'Cache-Control': cacheControl,
@@ -600,6 +601,33 @@ export function registerTavernHttpRoutes({
             }
             res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': thumbnail.body.byteLength, 'Cache-Control': 'private, max-age=600', 'X-Content-Type-Options': 'nosniff' })
             res.end(thumbnail.body)
+            return
+          }
+          if (req.method === 'GET' && pathname === '/api/dsh-tavern/turn-repair-attachment' && external) {
+            const query = new URL(req.url, 'http://x').searchParams
+            const sessionId = query.get('sessionId'), inputId = query.get('inputId'), attachmentId = query.get('attachmentId')
+            const aborter = new AbortController()
+            res.on('close', () => aborter.abort())
+            const file = sessionId && inputId && attachmentId &&
+              await readTurnRepairAttachment(sessionId, inputId, attachmentId, query.get('name') || '', aborter.signal)
+            if (!file) { res.writeHead(404); res.end('not found'); return }
+            res.writeHead(200, {
+              'Content-Type': 'application/octet-stream',
+              ...(Number.isSafeInteger(file.length) && file.length >= 0 ? { 'Content-Length': file.length } : {}),
+              'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(String(file.name || 'attachment').toWellFormed()),
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+              'Cross-Origin-Resource-Policy': 'same-origin',
+              'Content-Security-Policy': "sandbox; default-src 'none'"
+            })
+            if (file.data) { res.end(file.data); return }
+            try {
+              for await (const chunk of file.stream()) {
+                if (!res.write(chunk)) await waitForWritable(res)
+                if (aborter.signal.aborted) return
+              }
+              res.end()
+            } catch { res.destroy() }
             return
           }
           if (req.method === 'GET' && pathname === '/api/dsh-tavern/plugin-media') {

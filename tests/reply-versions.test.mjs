@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { replaceLastRound } from '../tavern-plugin/lib/domain/last-round-replacement.js'
 import { appendReplyVersion, switchReplyVersionInChat } from '../tavern-plugin/lib/domain/reply-versions.js'
+import { pendingMvuTarget } from '../tavern-plugin/lib/domain/settlement-turn.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
@@ -148,6 +149,49 @@ test('appendReplyVersion enforces maxVersions cap and shifts arrays & swipeId cl
     { stat_data: { hp: 96 } },
     { stat_data: { hp: 95 } }
   ])
+})
+
+test('版本达到上限后切回保留版本，重新结算读该版的冻结基线而非结算结果', () => {
+  const chat = makeChat()
+  const original = chat.messages[1]
+  original.swipes.unshift('更早的正文')
+  original.variables.unshift({ stat_data: { hp: 120 } })
+  original.swipeId = 1
+  original.mvuBaseline = { swipeId: 1, variables: { stat_data: { hp: 110 } } }
+  const next = { role: 'assistant', text: '新正文', variables: [{ stat_data: { hp: 90 } }] }
+  chat.messages[1] = appendReplyVersion({
+    originalChat: chat, originalAssistant: original, regeneratedAssistant: next,
+    replacement: structuredClone(next), maxVersions: 2
+  })
+  const row = chat.messages[1]
+  assert.deepEqual(row.swipes, ['版本1正文', '新正文'])
+  assert.equal(row.mvuBaseline, undefined)
+  switchReplyVersionInChat(chat, 1, 0)
+  assert.deepEqual(row.variables[0], { stat_data: { hp: 100 } })
+  assert.deepEqual(row.mvuBaseline, { swipeId: 0, variables: { stat_data: { hp: 110 } } })
+  row.mvu.pending = true
+  assert.deepEqual(pendingMvuTarget(chat).variables, { stat_data: { hp: 110 } })
+  assert.equal(original.mvuBaseline.swipeId, 1)
+})
+
+test('重新生成时孤立的旧版本数据不能占用新正文的索引', () => {
+  const chat = makeChat()
+  const original = chat.messages[1]
+  original.variables.push({ stat_data: { hp: -1 } })
+  original.variableEdits = [null, { editedAfterSettlement: true }]
+  original.replyVersions = [null, { text: '存档中已不存在的版本' }]
+  const next = { role: 'assistant', text: '新正文', variables: [{ stat_data: { hp: 90 } }], mvu: { pending: true } }
+  chat.messages[1] = appendReplyVersion({
+    originalChat: chat, originalAssistant: original, regeneratedAssistant: next, replacement: structuredClone(next)
+  })
+  const row = chat.messages[1]
+  assert.equal(row.replyVersions.length, 2)
+  assert.deepEqual(row.variableEdits, [null, null])
+  assert.deepEqual(pendingMvuTarget(chat).variables, { stat_data: { hp: 90 } })
+  switchReplyVersionInChat(chat, 1, 0)
+  switchReplyVersionInChat(chat, 1, 1)
+  assert.equal(row.text, '新正文')
+  assert.deepEqual(pendingMvuTarget(chat).variables, { stat_data: { hp: 90 } })
 })
 
 test('timeline body.switch-version restores prior version state, rewinds background participant, and preserves scene textVersion', () => {

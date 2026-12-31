@@ -648,6 +648,38 @@ test('玩家行动等待正文写入，双击和读回只产生一次，普通�
   assert.equal(calls, 1)
 })
 
+test('工具结算记录与正文一起提交，写盘失败后可用同一结果重投', async () => {
+  let blocked = true
+  const run = harness('story', { autoSettle: false,
+    chatFields: { mvu: { enabled: true, owner: 'official' } },
+    storeExtras: ({ getChat, setChat }) => ({
+      async updateChat(_id, mutation, metadata) {
+        if (blocked && metadata?.source === 'foreground.commit') throw new Error('fixture: commit failed')
+        const saved = await mutation(structuredClone(getChat()))
+        if (saved) setChat(saved)
+        return structuredClone(getChat())
+      },
+    }),
+  })
+  const input = { sessionId: 's', turn: 1, requestId: 'rpc', userText: '继续' }
+  await run.orchestrator.prepare(input)
+  const { id: chatId, timeline: { branchId } } = run.chat()
+  const record = { id: 'host-execution', owner: 'card', tool: 'battle', callId: 'call', requestId: 'rpc',
+    data: { hp: 35 }, scope: { chatId, branchId } }
+  const result = { ...input, assistantText: '他想起交手过招。', pluginResults: [record, {
+    ...record, id: 'wrong-branch', scope: { chatId, branchId: 'fork' },
+  }] }
+  await assert.rejects(run.orchestrator.finalize(result), /commit failed/)
+  assert.equal(run.chat().messages.some(row => row.toolSettlementResults), false)
+  blocked = false
+  await run.orchestrator.finalize(result)
+  const committed = run.chat().messages.at(-1)
+  const { scope: _scope, ...expected } = record
+  assert.deepEqual(committed.toolSettlementResults, [{ ...expected, branchId }])
+  assert.equal(committed.mvu.pending, true)
+  assert.equal((await run.orchestrator.finalize(result)).duplicate, true)
+})
+
 test('行动前态改变、取消与迟到回调不会落账', async () => {
   const chat = { id: 'g', messages: [], timeline: { branchId: 'a', revision: 1 } }
   const native = Promise.withResolvers()
@@ -732,4 +764,27 @@ test('正文写盘失败不会确认行动，原请求号可以重新提交', as
   await run.orchestrator.finalize({ ...second, assistantText: '茶好了' })
   assert.equal((await saved).requestId, 'retry')
   assert.equal(run.chat().messages.filter(m => m.playerAction).length, 1)
+})
+
+test('admitted inputs replace legacy placeholders in host order and settle only once', async () => {
+  const { orchestrator, chat } = harness('story')
+  const makeFile = name => ({ type: 'file', attachment: { attachmentId: name, name } })
+  const input = { sessionId: 'play', turn: 2, userText: 'start', requestId: 'first', userContent: [makeFile('a.txt')] }
+  await orchestrator.prepare(input)
+  await orchestrator.appendUser({ sessionId: 'play', requestId: 'steering', userText: 'pre-edit' })
+  const steer = { source: { kind: 'user', rpcId: 'steering' }, content: [{ type: 'text', text: 'edited' }, makeFile('b.txt'), makeFile('c.txt')] }
+  const attachmentOnly = { id: 'host-extra', source: { kind: 'user' }, content: [makeFile('d.txt')] }
+  const result = { ...input, assistantText: 'reply', additionalUserInputs: [steer, attachmentOnly] }
+  assert.ok((await orchestrator.finalize(result)).saved)
+  const state = chat()
+  assert.deepEqual(state.messages.map(row => [row.role, row.text, row.inputAttachments?.map(block => block.attachment.name)]), [
+    ['user', 'start', ['a.txt']],
+    ['user', 'edited', ['b.txt', 'c.txt']],
+    ['user', '', ['d.txt']],
+    ['assistant', 'reply', undefined]
+  ])
+  assert.ok(state.messages.every(row => !row.placeholder))
+  assert.ok((await orchestrator.finalize(result)).duplicate)
+  assert.ok((await orchestrator.prepare({ ...input, turn: 3, requestId: 'steering' })).duplicate)
+  assert.deepEqual(chat().messages, state.messages)
 })

@@ -1,7 +1,9 @@
+import { createPlayerInboxWriter, preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
+import { isPlayMode } from '../domain/play-request-policy.js'
 import { createHostToolPolicy } from '../host/tools.js'
 import { randomUUID } from 'node:crypto'
 import { assistantResultForTurn } from '../domain/session-turn-result.js'
-import { inputEventForTurn, turnStartIndex } from '../domain/session-turn-input.js'
+import { inputEventForTurn, playerInputsForTurn, turnStartIndex } from '../domain/session-turn-input.js'
 import { roundAnchor } from '../domain/round-anchor.js'
 import { inputAttachments } from '../domain/player-input-content.js'
 import { prependSystemInstruction } from '../domain/system-append.js'
@@ -141,12 +143,20 @@ function appendWithdrawnCommittedSections(assembly, session) {
   return changed ? { ...assembly, sections } : assembly
 }
 
+// A new game or fork can bind a story after agent/created. Install the guard
+// synchronously, before publishing the binding back to the sender.
+export function bindPlayerInbox(chat, agents, isBackgroundSession) {
+  if (!isPlayMode(chat.mode || 'story') || isBackgroundSession(chat.sessionId)) return
+  preservePlayerInboxOnDispose(agents.get(chat.sessionId))
+}
+
 export function registerTurnLifecycleHooks({
   autoChoices,
   pluginBodyGeneration,
   reconcileWhenIdle,
   backgroundAgentRunner,
   hookChatForSession,
+  chatHeaderForSession,
   clearRuntimePresetRequestState,
   contentText,
   ctx,
@@ -174,6 +184,7 @@ export function registerTurnLifecycleHooks({
   turnStarted,
   userMessageForTurn,
   toolNetworkFor,
+  collectPluginResults,
   extractWorldbookReadEntries,
   foregroundWorldbookLimit,
   chatBackedPlay = false,
@@ -194,6 +205,27 @@ export function registerTurnLifecycleHooks({
     }
   }
 
+  // An agent can predate its chat binding. Remember positive matches by live
+  // session only, so a queued input need not wait for a save read before flush.
+  const playerSessions = new WeakSet()
+  async function isPlayerSession(session, agent) {
+    if (!session?.id || !chatHeaderForSession || backgroundAgentRunner.owns(session.id)) return false
+    if (playerSessions.has(session)) return true
+    const chat = await chatHeaderForSession(session.id, ['mode'])
+    if (!chat || !isPlayMode(chat.mode || 'story')) return false
+    // A restored link can first be discovered by an inbox event while the
+    // first system prompt is still assembling. Protect that exact live Agent.
+    const live = agent ?? ctx.get?.('agents')?.get(session.id)
+    if (live?.session === session) preservePlayerInboxOnDispose(live)
+    playerSessions.add(session)
+    return true
+  }
+  const inboxChanged = createPlayerInboxWriter({ sessionStore, isPlayerSession })
+  if (chatHeaderForSession) ctx.on('agent/created', async ({ agent }) => {
+    // Newly created agents start with an empty inbox but may queue input later.
+    if (agent?.inbox) await isPlayerSession(agent.session, agent)
+  })
+
   ctx.on('agent/turn-stopping', async function (payload) {
     const session = payload.agent && payload.agent.session
     if (session === undefined) return
@@ -203,7 +235,9 @@ export function registerTurnLifecycleHooks({
     // task (settlement beside the director or 自动精修) was still rendering.
     clearRuntimePresetRequestState(payload.agent)
     if (backgroundAgentRunner.owns(sessionId)) return
-    const userMessage = userMessageForTurn(session, payload.turn)
+    const [admittedInput, ...additionalUserInputs] = playerInputsForTurn(session, payload.turn)
+    const projectedInput = userMessageForTurn(session, payload.turn)
+    const userMessage = admittedInput ?? projectedInput
     const userText = contentText(userMessage)
     const userContent = userMessage?.content || []
     if (userText === '' && !inputAttachments(userContent).length) return
@@ -244,6 +278,10 @@ export function registerTurnLifecycleHooks({
       }
     }
     const projectedMessageId = assistant.storyToolSubmission ? 'tavern-tool-reply:' + randomUUID() : randomUUID()
+    const incomplete = interrupted || reachedOutputLimit(assistant)
+    const pluginResults = incomplete || payload.signal?.aborted ? [] : collectPluginResults?.(session, payload.turn, {
+      replySeq: assistant.receiptIndex ?? assistant.event?.seq, requestId
+    })
     let replyMessageId = String(assistant.event?.data?.message?.id || '')
     let foregroundToolResults = []
     try {
@@ -267,12 +305,15 @@ export function registerTurnLifecycleHooks({
       requestId,
       userText,
       userContent,
+      additionalUserInputs,
+      projectedUserText: contentText(projectedInput),
       pluginBodyGeneration: assistant?.pluginBodyGeneration === true,
       assistantText: assistant === null ? '' : assistant.text,
       replyMessageId: projectedMessageId,
       foregroundToolResults,
+      pluginResults,
       worldbookReadEntries,
-      incomplete: interrupted || reachedOutputLimit(assistant),
+      incomplete,
       incompleteReason: '这次生成达到输出上限或被中断，保留了已生成的部分正文',
       nativeAnchor: roundAnchor(payload.turn, inputEventForTurn(session, payload.turn), assistant.event)
     })
@@ -298,6 +339,7 @@ export function registerTurnLifecycleHooks({
 
   ctx.on('session/event', function (session, event) {
     if (isReservingStoryTurns(session)) return
+    if (event?.type === 'agent/inbox/spliced') return inboxChanged(session, event.data)
     // A new foreground request drops the previous reply's waiting automatic candidates.
     // A Tavern edit (精修 write-back, body edit) opens a turn of its own: not 玩家发送.
     const edit = isSurfaceEditTurn(session, event?.data?.turn)

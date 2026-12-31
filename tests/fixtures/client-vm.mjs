@@ -36,6 +36,9 @@ export function runInNewContext(source, sandbox = {}, options) {
     }
     sandbox.fetch ??= fetch
     sandbox.Blob ??= Blob
+    // Paper props construct a path when the client factory loads. These VMs
+    // never paint a canvas. Rendering is exercised in the browser tests.
+    sandbox.Path2D ??= class Path2D {}
     sandbox.location ??= {origin:"http://tavern.test",href:"http://tavern.test/"}
     sandbox.URL ??= URL
     const host = sandbox.window

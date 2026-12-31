@@ -39,9 +39,11 @@ function panelFactory() {
   const domain = ['mvu-visibility.js', 'mvu-variable-editor.js'].map(file =>
     readFileSync(path.join(root, 'tavern-plugin/lib/domain', file), 'utf8')
       .replace(/\r?\nexport \{[\s\S]*\}\r?\n?$/, '\n')).join('\n')
-  const panel = readFileSync(path.join(root, 'tavern-plugin/src/client/modules/mvu-variables.js'), 'utf8')
+  const panel = ['ui/primitives.js', 'modules/mvu-variables.js'].map(file =>
+    readFileSync(path.join(root, 'tavern-plugin/src/client', file), 'utf8')).join('\n')
   const controls = clientControls(React)
-  const factory = new Function('React', 'rpc', 'liveTavernView', ...Object.keys(controls), domain + '\n' + panel + '\nreturn { TavernMvuVariables };')
+  const factory = new Function('React', 'rpc', 'liveTavernView', ...Object.keys(controls),
+    domain + '\nconst useTavernDesktopUi = () => true;\n' + panel + '\nreturn { TavernMvuVariables };')
   return (...args) => factory(...args, ...Object.values(controls))
 }
 

@@ -4,9 +4,23 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
-const source = readFileSync(new URL('../tavern-plugin/src/client/settings-nav-icons.js', import.meta.url), 'utf8')
+const source = ['ui/primitives', 'settings-nav-icons'].map(file =>
+  readFileSync(new URL('../tavern-plugin/src/client/' + file + '.js', import.meta.url), 'utf8')).join('\n')
 const load = () => { const context = {}; vm.runInNewContext(source + '\nthis.css = settingsNavIconCss; this.install = installSettingsNavIcons;', context); return context }
 const entry = (id, order) => ({ options: { id, order } })
+
+test('外观图标只匹配 dream-skin，不随皮肤标题或其他插件同名项漂移', () => {
+  const { css } = load()
+  const own = entry('dream-skin', 10)
+  const other = entry('custom-theme', 0)
+  other.options.label = 'Theme'
+  own.options.label = '外观'
+  const sheet = css([own, other])
+  assert.match(sheet, /button:nth-child\(2\)::before/)
+  assert.doesNotMatch(sheet, /nth-child\(1\)/)
+  own.options.label = 'Theme'
+  assert.equal(css([own, other]), sheet)
+})
 
 test('settings navigation: each known section gets its glyph at the row the shell sorts it to', () => {
   const { css } = load()

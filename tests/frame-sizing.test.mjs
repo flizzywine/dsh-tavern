@@ -24,3 +24,51 @@ test('card defaults and stable panel overrides survive card export and preview p
   const preview = await projectCardOpeningPreviews({ card: exported.data, extensions })
   assert.deepEqual(preview.openings[0].frameSizing, extensions.frameSizing)
 })
+
+test('滚动历史与侧栏不重测嵌入卡片，键盘变化每帧合并，重载仍同步', () => {
+  const observe = vm.runInNewContext(moduleSource + ';observeTavernFrameSizing')
+  let measurements = 0, queued
+  const host = Object.assign(new EventTarget(), {
+    document: { body: {} }, visualViewport: Object.assign(new EventTarget(), { height: 800 }),
+    getComputedStyle: () => ({ overflowY: 'auto' }),
+    requestAnimationFrame(fn) { queued = fn; return 1 },
+    cancelAnimationFrame() { queued = null },
+  })
+  function tick() { const fn = queued; queued = null; fn?.() }
+  const parent = { parentElement: host.document.body, clientHeight: 800, clientTop: 0,
+    contains: () => true, getBoundingClientRect: () => ({ top: 0 }) }
+  const frame = Object.assign(new EventTarget(), { isConnected: true, parentElement: parent,
+    getClientRects: () => [1], getBoundingClientRect() { measurements++; return { width: 390 } }, clientHeight: 800 })
+  const changes = []
+  const obs = observe(host, frame, { mode: 'viewport', minHeight: 48, maxHeight: 990 }, layout => changes.push(layout.height))
+  tick()
+  measurements = 0
+  for (let i = 0; i < 60; i++) {
+    const event = new Event('scroll')
+    Object.defineProperty(event, 'target', { value: i % 2 ? parent : { contains: () => false } })
+    host.dispatchEvent(event)
+    tick()
+  }
+  assert.equal(measurements, 0)
+  for (const height of [720, 530, 460, 460, 800]) {
+    host.visualViewport.height = height
+    for (let i = 0; i < 4; i++) host.visualViewport.dispatchEvent(new Event('resize'))
+    tick()
+  }
+  assert.equal(measurements, 5)
+  assert.deepEqual(changes, [800, 720, 530, 460, 800])
+  obs.schedule()
+  tick()
+  assert.equal(changes.length, 6)
+  // An outer scroller can move the nearest viewport behind the screen edge.
+  parent.getBoundingClientRect = () => ({ top: -100 })
+  const scroll = new Event('scroll')
+  Object.defineProperty(scroll, 'target', { value: { contains: node => node === frame } })
+  host.dispatchEvent(scroll)
+  tick()
+  assert.equal(changes.at(-1), 700)
+  frame.dispatchEvent(new Event('load'))
+  tick()
+  assert.equal(changes.length, 8)
+  obs.stop()
+})

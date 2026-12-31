@@ -11,10 +11,8 @@
 			{ value: "prefix", label: (globalThis.__dshTavernT?.("worldbookDetail.channelPrefix") ?? "注入头部") },
 			{ value: "tail", label: (globalThis.__dshTavernT?.("worldbookDetail.channelTail") ?? "注入尾部") }
 		];
-		const WORLD_BOOK_CHANNEL_LABELS = {
-			prefix: (globalThis.__dshTavernT?.("worldbookDetail.channelPrefix") ?? "注入头部"),
-			tail: (globalThis.__dshTavernT?.("worldbookDetail.channelTail") ?? "注入尾部")
-		};
+		const WORLD_BOOK_CHANNEL_CHOICES = WORLD_BOOK_CHANNEL_OPTIONS.map(({ value, label }) => [value, label]);
+		const WORLD_BOOK_CHANNEL_LABELS = Object.fromEntries(WORLD_BOOK_CHANNEL_CHOICES);
 		const WORLD_BOOK_CHANNEL_INHERIT = "";
 		const WORLD_BOOK_CHANNEL_LOCKED_HINT = (globalThis.__dshTavernT?.("worldbookDetail.channelLockedTailHint") ?? "内容含变量、模板或随机，每轮会变化，仅支持注入尾部。");
 		const WORLD_BOOK_CHANNEL_HINTS = {
@@ -588,6 +586,36 @@
 					words ? h(InlineField, { key: "secondaryKeys", kind: "chips", label: (globalThis.__dshTavernT?.("worldbookDetail.e58134f3") ?? "二级触发词"), hideEmpty: true, value: entry.secondaryKeys || [], onCommit: function (value) { return set({ secondaryKeys: value }); } }) : null),
 				h(WorldBookEntryText, { value: entry.content || "", readOnly: codeOnly, onCommit: function (value) { return set({ content: value }); } }));
 		}
+		function WorldBookEntryGroupSection(props) {
+			const h = React.createElement, ui = packUi;
+			const group = props.group, items = props.items;
+			const ids = items.map(function (item) { return item.entry.ref; });
+			const reorder = useListReorder({
+				ids: ids,
+				enabled: props.reorderOn && ids.length > 1,
+				onMove: function (id, beforeId) { props.onMoveEntry(group.key, id, beforeId); }
+			});
+			const renderRow = function (item) {
+				const entry = item.entry, open = props.openRefs.has(entry.ref);
+				return h(WorldBookEntryRow, {
+					key: entry.ref, entry: entry, selected: open,
+					onOpen: function () { props.onOpenEntry(entry.ref); },
+					reorder: reorder.row(entry.ref),
+					menuItems: function (close) { return props.renderEntryMenuItems(entry, group.key, ids, close); },
+					onLamp: function (mode) { return props.onLampEntry(entry.ref, mode); },
+					menu: open ? props.renderEntryMenu(entry, group.key, ids) : null
+				}, open ? props.renderEditor(entry) : null);
+			};
+			return h(ui.StageSection, {
+				level: 2, title: group.title, meta: items.length, help: group.help,
+				foldKey: (props.embedded ? "card-worldbook:group:" : "worldbook-detail:group:") + group.key,
+				className: "dsh-wbd-group", reveal: props.narrowing
+			},
+				h(ui.WindowedItems, {
+					className: "dsh-wbd-entries" + (reorder.dragging ? " is-dragging" : ""),
+					label: group.title, items: items, render: renderRow
+				}));
+		}
 		function WorldBookDetail(props) {
 			const askConfirm = useTavernConfirm(props.sessionId);
 			const h = React.createElement, ui = packUi, record = props.record, source = record.source, embedded = props.embedded === true;
@@ -843,17 +871,17 @@
 			}
 			// An entry's menu items (⋯ and its right click / long press): 上移 · 下移 while its group reorders, 删除条目…. A pick does not
 			// reach the row (its click opens or closes the entry).
-			const entryMenuItems = function (entry, groupKey, close) {
-				const ids = (reorderIds[groupKey] || []), at = ids.indexOf(entry.ref), movable = reorderOn && ids.length > 1 && at >= 0;
+			const entryMenuItems = function (entry, groupKey, ids, close) {
+				const at = (ids || []).indexOf(entry.ref), movable = reorderOn && (ids || []).length > 1 && at >= 0;
 				return h(React.Fragment, null,
 					movable ? h(ui.MenuItem, { disabled: at <= 0, onClick: function (event) { event.stopPropagation(); close(); moveEntry(groupKey, entry.ref, ids[at - 1]); } }, (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移")) : null,
 					movable ? h(ui.MenuItem, { disabled: at >= ids.length - 1, onClick: function (event) { event.stopPropagation(); close(); moveEntry(groupKey, entry.ref, ids[at + 2] ?? null); } }, (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移")) : null,
 					h(ui.MenuItem, { danger: true, onClick: function () { close(); removeEntry(entry); } }, (globalThis.__dshTavernT?.("common.97470a51") ?? "删除条目")));
 			};
-			const entryMenu = function (entry, groupKey) {
+			const entryMenu = function (entry, groupKey, ids) {
 				return h(ui.Popover, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c95d29dd", { p0: worldBookEntryTitle(entry) }) : ("「" + worldBookEntryTitle(entry) + "」操作")), className: "dsh-wbd-entry-more",
 					trigger: function (t) { return h(ui.IconButton, { icon: "more", label: (globalThis.__dshTavernT?.("worldbookDetail.acd3b86a") ?? "条目操作"), "aria-expanded": t.open, className: "ap-icon-button dsh-card-row-icon", onClick: function (event) { event.stopPropagation(); t.toggle(event); } }); },
-					content: function (close) { return entryMenuItems(entry, groupKey, close); } });
+					content: function (close) { return entryMenuItems(entry, groupKey, ids, close); } });
 			};
 			const currentBookChannel = worldBookChannelValue(draft.channel);
 			const editor = function (entry) {
@@ -891,19 +919,6 @@
 				props.error ? h(ui.HintLine, { text: props.error }) : null,
 				(record.view.diagnostics || []).map(function (item, index) { return h(ui.HintLine, { key: "d" + index, text: item.message }); }));
 			// ---- 设置 and 人物卡
-			const channelGroupKeys = function (event) {
-				if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-				const buttons = event.currentTarget && event.currentTarget.querySelectorAll ? Array.from(event.currentTarget.querySelectorAll("button")) : [];
-				if (!buttons.length) return;
-				const active = typeof document !== "undefined" ? document.activeElement : null;
-				const at = Math.max(0, buttons.indexOf(active));
-				const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-					: (at + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
-				event.preventDefault();
-				const chosen = WORLD_BOOK_CHANNEL_OPTIONS[next];
-				if (chosen && pending === 0) applyBookChannel(chosen.value);
-				if (buttons[next] && buttons[next].focus) buttons[next].focus();
-			};
 			function applyBatchOperations(operations) {
 				if (deletingRef.current || !mountedRef.current || !operations || !operations.length) return;
 				return persist({ operations: operations }, function (base) {
@@ -929,15 +944,10 @@
 						key: "channel", label: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
 						help: h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。")))
 					}, h("div", { className: "dsh-wbd-channel-row" },
-						h("div", { className: "ap-segmented dsh-wbd-channel-seg", role: "group", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"), onKeyDown: channelGroupKeys },
-							WORLD_BOOK_CHANNEL_OPTIONS.map(function (option) {
-								return h("button", {
-									key: option.value, type: "button", className: "dsh-wbd-channel-opt",
-									"aria-pressed": currentBookChannel === option.value,
-									disabled: pending > 0 || undefined,
-									onClick: function () { applyBookChannel(option.value); }
-								}, option.label);
-							})),
+						h(Segmented, {
+							className: "dsh-wbd-channel-seg", label: (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"),
+							options: WORLD_BOOK_CHANNEL_CHOICES, value: currentBookChannel, busy: pending > 0, onChange: applyBookChannel
+						}),
 						h("button", {
 							type: "button",
 							className: "dsh-wbd-batch-btn",
@@ -970,12 +980,6 @@
 			const narrowing = !!deferredQuery.trim() || filter !== "all";
 			// A search leaves gaps in a group, so only the whole group (the lamp filter shows whole groups) reorders.
 			const reorderOn = entrySort === "prompt" && !deferredQuery.trim() && !deleting;
-			const reorderIds = {}, reorders = {};
-			for (const group of WORLD_BOOK_ENTRY_GROUPS) {
-				const key = group.key, ids = groups[key].map(function (item) { return item.entry.ref; });
-				reorderIds[key] = ids;
-				reorders[key] = useListReorder({ ids: ids, enabled: reorderOn && ids.length > 1, onMove: function (id, beforeId) { moveEntry(key, id, beforeId); } });
-			}
 			const filterName = WORLD_BOOK_ENTRY_FILTERS.find(function (item) { return item[0] === filter; })[1];
 			const filterMenu = h(ui.Popover, { label: (globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目"), className: "ap-filter-anchor",
 				trigger: function (t) { return h(ui.Button, { className: "ap-icon-button", "data-on": filter !== "all" || undefined, "aria-label": filter === "all" ? (globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.d246e184", { p0: filterName }) : ("筛选条目：" + filterName)), "aria-expanded": t.open, title: (globalThis.__dshTavernT?.("common.dcce9a14") ?? "筛选"), onClick: t.toggle }, h(ui.Glyph, { name: "filter" })); },
@@ -986,28 +990,25 @@
 					});
 				} });
 			const tools = h("div", { className: "dsh-wbd-tools" },
-				h(ui.PackSearchBox, { label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), placeholder: (globalThis.__dshTavernT?.("worldbookDetail.df7533b0") ?? "搜索标题、内容或触发词"), value: query, onChange: setQuery }),
+				h(ui.PackSearchBox, { panel: true, label: (globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"), placeholder: (globalThis.__dshTavernT?.("worldbookDetail.df7533b0") ?? "搜索标题、内容或触发词"), value: query, onChange: setQuery }),
 				filterMenu,
 				h(ui.SortMenu, { sort: entrySort, onSort: changeEntrySort, sorts: WORLD_BOOK_ENTRY_SORTS, reversed: entrySortReversed, onReverse: setEntrySortReversed }),
 				h(ui.IconButton, { icon: "plus", label: (globalThis.__dshTavernT?.("worldbookDetail.ca62aa6b") ?? "新增条目"), disabled: pending > 0, onClick: addEntry }),
 				embedded ? more : null);
-			const row = function (groupKey) {
-				return function (item) {
-					const entry = item.entry, open = openRefs.has(entry.ref);
-					return h(WorldBookEntryRow, { key: entry.ref, entry: entry, selected: open, onOpen: function () { openEntry(entry.ref); },
-						reorder: reorders[groupKey].row(entry.ref), menuItems: function (close) { return entryMenuItems(entry, groupKey, close); },
-						onLamp: function (mode) { return patchEntry(entry.ref, worldBookLampPatch(mode)); }, menu: open ? entryMenu(entry, groupKey) : null }, open ? editor(entry) : null);
-				};
-			};
-			const shownGroups = WORLD_BOOK_ENTRY_GROUPS.filter(function (group) { return groups[group.key].length; });
+			const shownGroups = worldBookEditorGroupDefs(groups).filter(function (group) { return (groups[group.key] || []).length; });
 			const list = deleting ? h(PanelLoading, { shape: "fields", label: (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") })
 				: !entries.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目") })
 				: !shownGroups.length ? h(EmptyState, { query: deferredQuery, filter: filter !== "all" ? filterName : "", noun: (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目"), onClear: function () { setQuery(""); setFilter("all"); } })
 				: shownGroups.map(function (group) {
-					return h(ui.StageSection, { key: group.key, level: 2, title: group.title, meta: groups[group.key].length, help: group.help, foldKey: (embedded ? "card-worldbook:group:" : "worldbook-detail:group:") + group.key, className: "dsh-wbd-group", reveal: narrowing },
-						h(ui.WindowedItems, { className: "dsh-wbd-entries" + (reorders[group.key].dragging ? " is-dragging" : ""), label: group.title, items: groups[group.key], render: row(group.key) }));
+					return h(WorldBookEntryGroupSection, {
+						key: group.key, group: group, items: groups[group.key], embedded: embedded, narrowing: narrowing,
+						reorderOn: reorderOn, openRefs: openRefs, onMoveEntry: moveEntry, onOpenEntry: openEntry,
+						onLampEntry: function (ref, mode) { return patchEntry(ref, worldBookLampPatch(mode)); },
+						renderEntryMenuItems: entryMenuItems, renderEntryMenu: entryMenu, renderEditor: editor
+					});
 				});
-			const entryCount = narrowing ? groups.constant.length + groups.keyword.length + groups.off.length + groups.background.length + groups.code.length + " / " + entries.length : entries.length;
+			const matchedCount = shownGroups.reduce(function (sum, group) { return sum + groups[group.key].length; }, 0);
+			const entryCount = narrowing ? matchedCount + " / " + entries.length : entries.length;
 			const keys = function (event) { if (event.key === "Escape" && !event.defaultPrevented && props.onBack && event.target === event.currentTarget) props.onBack(); };
 			const batchModal = batchOpen ? h(WorldBookBatchLayoutModal, {
 				key: conflict.epoch,

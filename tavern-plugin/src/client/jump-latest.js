@@ -1,7 +1,7 @@
 // 回到最新 — the one jump-to-latest control.
 // Shown only while the reader is scrolled away from the newest content; a click (or Enter / Space) glides back to
 // the end. The chat page (in place of the host's always-on 回到底部) and the stage backlog both use it, each in
-// its own paint (`skin`). Pure helpers are tested in tests/fork-jump-latest.test.mjs.
+// its own paint (`skin`). Pure helpers are tested in tests/jump-latest.test.mjs.
 
 // How far from the end (px) still counts as "at the latest" (host chat uses 25; rows settle by a few px).
 const JUMP_LATEST_SLACK = 32;
@@ -10,49 +10,99 @@ function jumpLatestAway(box, slack) {
     const floor = Math.max(0, box.scrollHeight - box.clientHeight);
     return floor - box.scrollTop > (slack == null ? JUMP_LATEST_SLACK : slack);
 }
-// Glide to the end. Content that grows during the glide (rows measured late, a streaming reply) is chased: when
-// the glide settles short of the end, one more instant step lands on it. done() runs once at the end.
+// Only continue a native glide when new content actually moved the end. A
+// reader who intervenes owns the scroll position, including after unmount.
 function jumpLatestScroll(box, done) {
-    if (!box) return;
-    let finished = false, timer = 0;
-    const settle = function () {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timer);
-        box.removeEventListener("scrollend", settle);
-        if (jumpLatestAway(box, 2)) box.scrollTop = box.scrollHeight;
-        if (done) done();
-    };
-    if (typeof box.scrollTo === "function") box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
-    else box.scrollTop = box.scrollHeight;
-    box.addEventListener("scrollend", settle);
-    // No scrollend (already at the end, older engines): settle after the glide's usual length.
-    timer = setTimeout(settle, 900);
+    if (!box) return null;
+    const reduced = typeof dshReducedMotion === "function" ? dshReducedMotion()
+        : box.ownerDocument?.defaultView?.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || !box.scrollTo || !jumpLatestAway(box, 2)) {
+        if (box.scrollTo) box.scrollTo({ top: box.scrollHeight, behavior: "instant" });
+        else box.scrollTop = box.scrollHeight;
+        done?.(true);
+        return null;
+    }
+
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let target, timeout, retries = 2;
+    function stop(cancelMotion = false) {
+        if (signal.aborted) return;
+        controller.abort();
+        clearTimeout(timeout);
+        if (cancelMotion && box.isConnected) box.scrollTo({ top: box.scrollTop, behavior: "instant" });
+    }
+    function interrupt(event) {
+        if (event.type === "keydown" && !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " ", "Escape", "Tab"].includes(event.key)) return;
+        stop(true);
+        done?.(false);
+    }
+    function settle() {
+        if (signal.aborted) return;
+        const end = box.scrollHeight - box.clientHeight;
+        if (end > target + 2 && end - box.scrollTop > 2 && retries > 0) {
+            retries--;
+            glide();
+            return;
+        }
+        stop();
+        done?.(!jumpLatestAway(box));
+    }
+    function fallback(delay) {
+        clearTimeout(timeout);
+        timeout = setTimeout(settle, delay);
+    }
+    function glide() {
+        target = box.scrollHeight - box.clientHeight;
+        fallback(1800);
+        box.scrollTo({ top: target, behavior: "smooth" });
+    }
+    const input = { capture: true, passive: true, signal };
+    for (const type of ["wheel", "touchstart", "pointerdown", "beforematch"]) box.addEventListener(type, interrupt, input);
+    // The button becomes hidden on activation, so key events can target the document body.
+    box.ownerDocument.addEventListener("keydown", interrupt, input);
+    box.addEventListener("scrollend", settle, { signal });
+    if (!("onscrollend" in box)) box.addEventListener("scroll", () => fallback(180), { passive: true, signal });
+    glide();
+    return () => stop(true);
 }
 // box: the scrolling element (or null while unknown). Returns { away, jump }. While a jump glides the control stays
 // hidden; growth of the box's children re-evaluates `away` without a scroll event.
 function useJumpLatest(box, options) {
     const slack = options && options.slack;
     const [away, setAway] = React.useState(false);
-    const jumping = React.useRef(false);
+    const pending = React.useRef(null);
     React.useEffect(function () {
         if (!box) { setAway(false); return undefined; }
         let frame = 0;
         const check = function () {
-            cancelAnimationFrame(frame);
-            frame = requestAnimationFrame(function () { if (!jumping.current) setAway(jumpLatestAway(box, slack)); });
+            if (frame || pending.current) return;
+            frame = requestAnimationFrame(function () {
+                frame = 0;
+                if (!pending.current) setAway(jumpLatestAway(box, slack));
+            });
         };
         check();
         box.addEventListener("scroll", check, { passive: true });
         const observer = typeof ResizeObserver === "function" ? new ResizeObserver(check) : null;
         if (observer) { observer.observe(box); Array.from(box.children).forEach(child => observer.observe(child)); }
-        return function () { cancelAnimationFrame(frame); box.removeEventListener("scroll", check); if (observer) observer.disconnect(); };
+        return function () {
+            pending.current?.();
+            pending.current = null;
+            cancelAnimationFrame(frame);
+            box.removeEventListener("scroll", check);
+            observer?.disconnect();
+        };
     }, [box, slack]);
     const jump = React.useCallback(function (after) {
         if (!box) return;
-        jumping.current = true;
+        pending.current?.();
         setAway(false);
-        jumpLatestScroll(box, function () { jumping.current = false; setAway(jumpLatestAway(box, slack)); if (after) after(); });
+        pending.current = jumpLatestScroll(box, function (arrived) {
+            pending.current = null;
+            setAway(jumpLatestAway(box, slack));
+            if (arrived && after) after();
+        });
     }, [box, slack]);
     return { away, jump };
 }

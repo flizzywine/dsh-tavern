@@ -6,7 +6,13 @@
 		}
 		function worldBookLampPatch(mode) { return mode === "off" ? { enabled: false } : mode === "on" ? { enabled: true } : { enabled: true, constant: mode === "constant" }; }
 		const WORLD_BOOK_LAMP_WORDS = { constant: (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻"), keyword: (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻"), on: (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"), off: (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用") };
-		// The entry list in groups — 常驻 · 非常驻 · 禁用 · 仅后台变量更新 · 程序管理 — each in the book's order; `filter` keeps one lamp.
+		function worldBookEntryTag(entry) {
+			if (!entry || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry)) return "";
+			const title = String(entry.comment || entry.title || "").trim();
+			const match = title.match(/^\[([a-zA-Z0-9_\-\u4e00-\u9fa5]{1,32})\]/);
+			return match ? match[1] : "";
+		}
+		// The entry list in groups — 常驻 · 非常驻 · 禁用 · 仅后台变量更新 · 程序管理 · 以及按标题 [tag] 自动分组 — each in the book's order; `filter` keeps one lamp.
 		function groupWorldBookEditorEntries(entries, query, filter) {
 			const groups = { constant: [], keyword: [], off: [], background: [], code: [] };
 			const needle = String(query || "").trim().toLocaleLowerCase();
@@ -14,7 +20,15 @@
 				const background = isMvuUpdateEntry(entry), code = isMvuCodeEntry(entry), lamp = worldBookEntryLamp(entry);
 				if (filter && filter !== "all" && (background || code || lamp !== filter)) continue;
 				if (needle && ![entry.comment, entry.title, entry.content, ...(entry.primaryKeys || []), ...(entry.secondaryKeys || [])].join("\n").toLocaleLowerCase().includes(needle)) continue;
-				groups[code ? "code" : background ? "background" : lamp].push({ entry: entry, index: index });
+				let groupKey = code ? "code" : background ? "background" : lamp;
+				if (!code && !background) {
+					const tag = worldBookEntryTag(entry);
+					if (tag) {
+						groupKey = "tag:" + tag.toLocaleLowerCase();
+						if (!groups[groupKey]) groups[groupKey] = [];
+					}
+				}
+				groups[groupKey].push({ entry: entry, index: index });
 			}
 			return groups;
 		}
@@ -53,6 +67,31 @@
 			{ key: "off", title: (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用"), help: (globalThis.__dshTavernT?.("worldbookLibrary.97d3218a") ?? "不参与游玩。") },
 			{ key: "background", title: (globalThis.__dshTavernT?.("worldbookLibrary.0c3859c5") ?? "仅后台变量更新"), help: WORLD_BOOK_BACKGROUND_HELP },
 			{ key: "code", title: "程序管理", help: WORLD_BOOK_CODE_HELP }];
+		const WORLD_BOOK_TAG_GROUP_META = {
+			world_event: { title: "世界事件", help: "标记为 [world_event] 的条目，供世界事件引擎按条件与权重读取。" },
+			constant_tool: { title: "常驻工具", help: "标记为 [constant_tool] 的常驻基础工具声明，进入稳定前缀。" },
+			dynamic_tool: { title: "非常驻工具", help: "标记为 [dynamic_tool] 的非常驻场景工具，按条件动态激活并经万能工具调用。" },
+			tool_module: { title: "工具模块", help: "标记为 [tool_module] 的条目，按条件动态挂载为万能工具可用模块。" },
+			initvar: { title: "初始变量", help: "标记为 [initvar] 的条目，定义对局初始变量快照。" }
+		};
+		function worldBookEditorGroupDefs(groups) {
+			const defs = WORLD_BOOK_ENTRY_GROUPS.slice();
+			const seen = new Set(defs.map(function (item) { return item.key; }));
+			for (const key of Object.keys(groups || {})) {
+				if (seen.has(key) || !key.startsWith("tag:")) continue;
+				seen.add(key);
+				const tagKey = key.slice(4);
+				const firstEntry = (groups[key] && groups[key][0] && groups[key][0].entry) || null;
+				const rawTag = (firstEntry && worldBookEntryTag(firstEntry)) || tagKey;
+				const meta = WORLD_BOOK_TAG_GROUP_META[tagKey];
+				defs.push({
+					key: key,
+					title: meta ? meta.title : "[" + rawTag + "]",
+					help: meta ? meta.help : ("按标题标签 [" + rawTag + "] 自动分组的条目。")
+				});
+			}
+			return defs;
+		}
 		const WORLD_BOOK_ENTRY_FILTERS = [["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["constant", (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻")], ["keyword", (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻")], ["off", (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用")]];
 
 		const WORLD_BOOK_SORT_STORAGE_KEY = "dsh-tavern-worldbook-sort";
@@ -174,7 +213,7 @@
 				rowMenu.layer,
 				h("span", { className: "ap-pack-title" },
 					row.available
-						? h("button", { type: "button", className: "ap-pack-name", title: row.name, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: row.name }) : ("打开 " + row.name)), "aria-keyshortcuts": rowMenu.trigger["aria-keyshortcuts"], onClick: function (event) { event.stopPropagation(); props.onOpen(); } }, row.name)
+						? h("button", { type: "button", className: "ap-pack-name", "data-dsh-list-key": props.listKey, title: row.name, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: row.name }) : ("打开 " + row.name)), "aria-keyshortcuts": rowMenu.trigger["aria-keyshortcuts"], onClick: function (event) { event.stopPropagation(); props.onOpen(); } }, row.name)
 						: h("span", { className: "ap-pack-name is-missing", title: (globalThis.__dshTavernT?.("common.6f2a0e46") ?? "这本世界书已被删除或移走") }, h(InlineGlyph, { name: "warning" }), (globalThis.__dshTavernT?.("common.9dd90580") ?? "找不到这本世界书")),
 					row.primary ? h(HelpTip, { label: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), face: (globalThis.__dshTavernT?.("common.0bc681d6") ?? "主书"), faceClassName: "dsh-tavern-worldbook-primary" }, (globalThis.__dshTavernT?.("worldbookLibrary.98bb558d") ?? "主书：游戏里新建的人物写进这本。在人物卡库的世界书列表里拖动排序可以换主书。")) : null,
 					where ? h("span", { className: "dsh-tavern-wblib-where", title: where }, where) : null,
@@ -226,6 +265,7 @@
 		// @include features/worldbook-detail.js
 		// @include features/worldbook-layout.js
 		function WorldBookLibraryTab(props) {
+			const listReturn = useDshListReturn();
             const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 			// 世界书库列表（库文件 + 全局生效标记）与会话无关，只有「本卡」跟着本局的人物卡。把上一次结果放在 window 上跨面板实例复用：
 			// 重开面板或切换会话先直接渲染（别的会话留下的先不带本卡），再后台刷新，不必再等一次空加载。
@@ -537,18 +577,17 @@
 				: !rows.length ? h(EmptyState, { noun: (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") })
 				: !shown.length ? h(EmptyState, { query: searchQuery, onClear: function () { setSearchQuery(""); } })
 				: h("ul", { className: "ap-pack-list dsh-tavern-wblib-list", "aria-label": (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书") }, shown.map(function (row) {
-					return h(WorldBookLibraryRow, { key: row.id, row: row, cardPath: catalog && catalog.sessionCardPath || "", scope: scope, busy: busy, mention: sessionMode === "card", onOpen: function () { load(row.source); }, onMention: function () { props.appendMention("worldbook", row.resourcePath, row.name); }, onCopy: function () { copyBook(row); }, onExport: function () { exportBook(row); }, onDelete: function () { remove(row.source, row.name, row.revision); } });
+					return h(WorldBookLibraryRow, { key: row.id, listKey: listReturn.keyFor(row.id), row: row, cardPath: catalog && catalog.sessionCardPath || "", scope: scope, busy: busy, mention: sessionMode === "card", onOpen: function () { listReturn.remember(row.id); load(row.source); }, onMention: function () { props.appendMention("worldbook", row.resourcePath, row.name); }, onCopy: function () { copyBook(row); }, onExport: function () { exportBook(row); }, onDelete: function () { remove(row.source, row.name, row.revision); } });
 				}));
 			const layoutSum = layoutSnapshot && layoutSnapshot.summary ? layoutSnapshot.summary : null;
 			const layoutBtnLabel = layoutSum
 				? (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookLibrary.196e3c2b", { p0: layoutSum.totalCount, p1: wblFmtTokens(layoutSum.totalTokens) }) : ("常驻排布：当前启用的 " + layoutSum.totalCount + " 条 · " + wblFmtTokens(layoutSum.totalTokens)))
 				: (globalThis.__dshTavernT?.("common.31e7951f") ?? "常驻排布");
-			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib" }, h("div", { className: "ap-ui ap-library" },
-				h("header", { className: "ap-head" },
-					h("h2", null, (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), h(WorldBookRecallGuide))),
+			return h("div", { className: "fork-tab-scroll dsh-tavern-wblib", ref: listReturn.ref }, h("div", { className: "ap-ui ap-library" },
+				h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("worldbookLibrary.4fc71981") ?? "世界书库"), help: h(WorldBookRecallGuide) }),
 				h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } }),
 				h("div", { className: "ap-pack-toolbar" },
-					h(packUi.PackSearchBox, { label: (globalThis.__dshTavernT?.("worldbookLibrary.fa3094ee") ?? "搜索世界书"), placeholder: (globalThis.__dshTavernT?.("worldbookLibrary.87a4b154") ?? "搜索世界书或人物卡"), value: searchQuery, onChange: setSearchQuery }),
+					h(packUi.PackSearchBox, { panel: true, label: (globalThis.__dshTavernT?.("worldbookLibrary.fa3094ee") ?? "搜索世界书"), placeholder: (globalThis.__dshTavernT?.("worldbookLibrary.87a4b154") ?? "搜索世界书或人物卡"), value: searchQuery, onChange: setSearchQuery }),
 					h(packUi.IconButton, { icon: "layers", label: layoutBtnLabel, onClick: function () { setLayoutOpen(true); } }),
 					h(packUi.SortMenu, { sort: sortMode, onSort: changeSortMode, sorts: WORLD_BOOK_SORTS, reversed: sortReversed, onReverse: setSortReversed }),
 					h(packUi.IconButton, { icon: "download", label: (globalThis.__dshTavernT?.("common.0270837c") ?? "导入世界书"), disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } })),

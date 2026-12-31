@@ -510,6 +510,45 @@ test('触屏发送键禁用且命中测试跳过按钮时，仍能按坐标长�
   assert.equal(await page.evaluate(() => window.__sends), 0)
 })
 
+test('新增正文不触发全页输入框扫描，替换编辑器与发送键后立即恢复键盘和长按提示', async t => {
+  const { page } = await open(t, fixture(), { mobile: true })
+  const result = await page.evaluate(async () => {
+    const original = document.querySelectorAll
+    let scans = 0
+    document.querySelectorAll = function (selector) {
+      if (selector === '[data-composer-card] [data-composer-input]') scans++
+      return original.call(this, selector)
+    }
+    const tick = () => new Promise(resolve => queueMicrotask(resolve))
+    const attr = 'data-dsh-send-hold-ready'
+    try {
+      const transcript = document.body.appendChild(document.createElement('article'))
+      for (let i = 0; i < 8; i++) {
+        transcript.appendChild(document.createElement('p'))
+        await tick()
+      }
+      const old = document.querySelector('#send')
+      const card = old.parentNode
+      card.innerHTML = '<div><textarea data-composer-input></textarea><button aria-label="发送消息"></button></div>'
+      await tick()
+      const next = card.querySelector('button')
+      const ready = next.hasAttribute(attr)
+      const replacement = document.createElement('textarea')
+      replacement.dataset.composerInput = ''
+      card.querySelector('textarea').replaceWith(replacement)
+      next.setAttribute('aria-label', '设置')
+      await tick()
+      return {
+        scans, ready, oldReady: old.hasAttribute(attr), otherReady: next.hasAttribute(attr),
+        hint: replacement.getAttribute('enterkeyhint')
+      }
+    } finally {
+      document.querySelectorAll = original
+    }
+  })
+  assert.deepEqual(result, { scans: 0, ready: true, oldReady: false, otherReady: false, hint: 'enter' })
+})
+
 test('开关关闭（默认）时长按发送键只发送，不会重新生成', async t => {
   const backend = fixture({ enabled: false })
   const { page, center } = await open(t, backend)

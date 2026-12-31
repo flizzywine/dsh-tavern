@@ -4,6 +4,12 @@ import { dirname, join } from 'node:path'
 
 const require = createRequire(import.meta.url)
 
+export async function inlineFieldScript() {
+  const scripts = await Promise.all(['ui/primitives', 'inline-field'].map(name =>
+    readFile(new URL('../../tavern-plugin/src/client/' + name + '.js', import.meta.url), 'utf8')))
+  return scripts.join('\n')
+}
+
 export async function browserReactScript() {
   let script = 'const modules={};\n'
   for (const [name, file] of [['react', 'react.production.js'], ['scheduler', 'scheduler.production.js'], ['react-dom', 'react-dom.production.js'], ['react-dom/client', 'react-dom-client.production.js']]) {

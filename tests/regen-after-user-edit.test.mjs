@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
+import { switchReplyVersionInChat } from '../tavern-plugin/lib/domain/reply-versions.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { pendingMvuTarget } from '../tavern-plugin/lib/domain/settlement-turn.js'
 
@@ -109,13 +110,28 @@ test('官方 MVU 替换重生成：以回滚点之前的变量为起点，不继
   }
   await h.create().regenerate('', '', 'session')
   const committedRow = h.chat.messages[2]
-  assert.deepEqual(committedRow.variables?.[0], initialVars, '新正文应以回滚点前的变量为 MVU 起点，而非旧楼层的阿成/二勇')
+  assert.deepEqual(committedRow.swipes, ['旧正文', '新正文'])
+  assert.equal(committedRow.swipeId, 1)
+  assert.deepEqual(committedRow.variables, [staleVars, initialVars], '旧版保留原变量，新正文从回滚点前的变量出发')
   assert.equal(committedRow.mvuBaseline, undefined, '替换后的新正文必须清除旧回复遗留的 mvuBaseline')
-  assert.equal(committedRow.variableEdits, undefined, '替换后的新正文必须清除旧回复的 variableEdits，避免阻断新轮结算')
+  assert.deepEqual(committedRow.variableEdits, [{ editedAfterSettlement: true, feedbackPaths: ['/人物/阿成'] }, null],
+    '手动编辑仅属于旧版本，不能阻断新版本结算')
   assert.equal(committedRow.incomplete, undefined, '完整的新正文不得继承旧回复的 incomplete 标记')
   assert.equal(committedRow.incompleteReason, undefined)
   assert.equal(committedRow.tavernPluginData, undefined, '替换后的新正文不得继承旧回复的 tavernPluginData')
   assert.equal(committedRow.mvu?.pending, true)
   const target = pendingMvuTarget(h.chat)
+  assert.equal(target?.swipeId, committedRow.swipeId)
   assert.deepEqual(target?.variables, initialVars, 'pendingMvuTarget 结算起点必须是干净的开局基线，不得被旧 mvuBaseline 覆盖')
+
+  switchReplyVersionInChat(h.chat, 2, 0)
+  assert.equal(committedRow.text, '旧正文')
+  assert.deepEqual(committedRow.mvuBaseline, { swipeId: 0, variables: staleVars })
+  assert.equal(committedRow.incomplete, true)
+  assert.equal(committedRow.tavernPluginData.template_display, '旧正文渲染缓存')
+  assert.equal(pendingMvuTarget(h.chat), null)
+  switchReplyVersionInChat(h.chat, 2, 1)
+  assert.equal(committedRow.text, '新正文')
+  assert.equal(committedRow.mvuBaseline, undefined)
+  assert.deepEqual(pendingMvuTarget(h.chat)?.variables, initialVars)
 })

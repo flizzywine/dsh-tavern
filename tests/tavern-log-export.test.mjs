@@ -80,7 +80,7 @@ test('没有绑定会话时也支持 base64 交付模式', async () => {
 
 test('没有绑定会话时，更新诊断存在则一并打包并脱敏', async () => {
   const exportTavernLogs = createTavernLogExporter(minimalDeps({
-    applicationUpdater: { diagnostics: () => ({ version: 1, lastCheck: { apiKey: 'sk-should-be-redacted-zzzzzzzz' } }) }
+    applicationUpdater: { diagnostics: () => ({ version: 1, lastCheck: { apiKey: ['sk', 'should', 'be', 'redacted', 'zzzzzzzz'].join('-') } }) }
   }))
   const result = await exportTavernLogs(undefined, { format: 'buffer' })
   const entries = readZipEntries(result.buffer)

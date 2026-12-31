@@ -119,9 +119,10 @@ async function mount(t) {
     window.unload = owner => disposers.get(owner)()
     window.drafts = drafts
     const root = modules['react-dom/client'].createRoot(document.getElementById('sidebar'))
-    function render() {
+    window.setWide = render
+    function render(wide = true) {
       root.render(React.createElement(slots['sidebar.workspaces'], {
-        wide: true, useSessions: fn => fn(state), useWorkspaces: fn => fn({ items: [] }), renderSlot: () => null,
+        wide, expandSidebar: () => render(true), useSessions: fn => fn(state), useWorkspaces: fn => fn({ items: [] }), renderSlot: () => null,
       }))
     }
     render()
@@ -332,6 +333,32 @@ test('键盘焦点随工作台页面移动，外置浮层按 view 收起，关�
   assert.deepEqual(app.errors, [])
 })
 
+test('折叠退场中展开使用新面板，延迟新建不抢焦点，Esc 回到入口', async t => {
+  const { page, open, dialog, button } = await mount(t)
+  await open()
+  await button(/修改人物卡/).click()
+  await button(/Fixture card/).first().waitFor()
+  const opener = page.getByRole('button', { name: /新建卡片工作台对话/ })
+  await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') })
+  await page.clock.pauseAt(new Date('2025-01-01T00:01:00Z'))
+  const old = await dialog.elementHandle()
+  await page.evaluate(() => window.setWide(false))
+  await page.locator('.dsh-tavern-sidebar.collapsed button').dispatchEvent('click')
+  await dialog.waitFor()
+  await button(/修改人物卡/).waitFor()
+  const reused = await old.evaluate(node => node.isConnected)
+  assert.equal(await focused(dialog), true)
+  await page.keyboard.press('Tab')
+  assert.equal(await focused(button('关闭')), true)
+  const reload = page.waitForResponse(response => response.url().endsWith('/listCards'))
+  await page.clock.runFor(200)
+  await reload
+  assert.deepEqual({ reused, keptFocus: await focused(button('关闭')) }, { reused: false, keptFocus: true })
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await focused(opener), true)
+})
+
 test('导入子弹窗内按 Escape 保留子弹窗和外层工作台', async t => {
   const app = await mount(t)
   await app.open()
@@ -362,6 +389,7 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
   await app.open()
   await app.button('theme 0').waitFor()
   const release = app.holdStart()
+  const started = app.page.waitForRequest('**/startChat')
   await app.page.evaluate(() => {
     const { startTask, closeDialog } = window.latest
     void startTask('create')
@@ -370,7 +398,8 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
   })
   try {
     await app.page.locator('[data-busy=true]').waitFor()
-    assert.deepEqual(app.starts.map(start => start.cardTask), ['create'])
+    // Busy becomes visible before the route handler necessarily sees startChat.
+    assert.equal((await started).postDataJSON().cardTask, 'create')
     await app.start('fixture/launch')
     await app.page.evaluate(() => window.latest.closeDialog())
     await app.button('关闭').focus()
@@ -378,6 +407,7 @@ test('原有启动链处理内置、空白和动态任务，busy 防同帧重复
     assert.equal(await app.dialog.isVisible(), true)
   } finally { release() }
   await app.dialog.waitFor({ state: 'detached' })
+  assert.deepEqual(app.starts.map(start => start.cardTask), ['create'])
   assert.match(await app.draft(app.starts[0].sessionId), /^\/create-card\b/)
   await app.open()
   await app.button('theme 0').waitFor()

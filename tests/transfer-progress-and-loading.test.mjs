@@ -47,6 +47,7 @@ function deferred() {
 }
 
 function loadTransferPanelComponent(env) {
+  const primitives = readFileSync(path.join(root, 'tavern-plugin/src/client/ui/primitives.js'), 'utf8')
   const spinnerSource = readFileSync(spinnerSourcePath, 'utf8')
   const rawTransferSource = readFileSync(transferSourcePath, 'utf8')
   const modEnd = rawTransferSource.lastIndexOf('const transferFeature = createTransferFeatureModule()')
@@ -67,7 +68,7 @@ function loadTransferPanelComponent(env) {
     'notifyTavernDataChanged',
     'InlineField',
     'Switch',
-    spinnerSource + '\n' + transferSource + '\nreturn createTransferFeatureModule();'
+    primitives + '\n' + spinnerSource + '\n' + transferSource + '\nreturn createTransferFeatureModule();'
   )
 
   const feature = factory(

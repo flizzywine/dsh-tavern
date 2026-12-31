@@ -96,7 +96,7 @@ function overlayInstall() {
         top.close("outside");
     }, true);
     // Bubble phase: a popup's own Esc handling (an inline edit being cancelled, a menu returning focus) runs first.
-    document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.defaultPrevented) overlayEscape(event); });
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) overlayEscape(event); });
 }
 function overlayPush(entry) {
     overlayInstall(); overlayStack.push(entry);
@@ -189,7 +189,7 @@ function useInlinePopup({ focusSelector, alignEnd = false } = {}) {
         if (first && first.focus) first.focus({ preventScroll: true });
     }, [open, floating, Boolean(place)]);
     const keys = event => {
-        if (!open) return;
+        if (!open || event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") { event.stopPropagation(); event.preventDefault(); close(true); }
         else if (event.key === "Tab") { if (floating && pop.current && pop.current.contains(event.target)) { event.preventDefault(); close(true); } else close(false); }
     };
@@ -204,9 +204,11 @@ function useInlinePopup({ focusSelector, alignEnd = false } = {}) {
 }
 // ↑ ↓ Home End walk a menu's items.
 function inlineMenuKeys(event) {
+    if (event.defaultPrevented || event.isComposing || event.nativeEvent?.isComposing || event.keyCode === 229 ||
+        !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const items = [...event.currentTarget.querySelectorAll('[role^="menuitem"]:not(:disabled)')], i = items.indexOf(document.activeElement), n = items.length;
     const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: n - 1 }[event.key];
-    if (next === undefined || !n) return;
+    if (!n) return;
     event.preventDefault(); items[(next + n) % n].focus();
 }
 function inlineNumberProblem(text, p, name) {
@@ -621,8 +623,18 @@ function InlineGrid(props) {
 // focus / blur), so a filter field that opens a list stays this one input.
 function SearchBox(props) {
     const h = React.createElement, p = props || {};
-    const input = h("input", { ref: p.inputRef, type: "search", className: p.inputClassName || undefined, "aria-label": p.label, placeholder: p.placeholder === undefined ? p.label : p.placeholder,
-        value: p.value, disabled: p.disabled || undefined, autoFocus: p.autoFocus || undefined, spellCheck: p.spellCheck, onKeyDown: p.onKeyDown, onChange: e => p.onChange(e.target.value), ...p.inputProps });
+    // A panel search can delegate its frame to the host (card library). Keep
+    // Escape local while clearing a controlled search, then let the parent close.
+    const cls = p.panel ? [p.inputClassName, "dsh-ui-panel-search"].filter(Boolean).join(" ") : p.inputClassName;
+    const onKeyDown = p.onKeyDown || (p.panel && p.value ? event => {
+        if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent?.isComposing || event.nativeEvent?.keyCode === 229) return;
+        if (!event.currentTarget.closest("[data-dsh-desktop-ui]")) return;
+        event.preventDefault();
+        event.stopPropagation();
+        p.onChange("");
+    } : undefined);
+    const input = h(p.as || "input", { ref: p.inputRef, type: "search", className: cls || undefined, "aria-label": p.label, placeholder: p.placeholder === undefined ? p.label : p.placeholder,
+        value: p.value, disabled: p.disabled || undefined, autoFocus: p.autoFocus || undefined, spellCheck: p.spellCheck, onKeyDown, onChange: e => p.onChange(e.target.value), ...p.inputProps });
     if (p.bare) return input;
     return h("label", { className: p.className || "ap-search" }, p.icon || null, input);
 }
@@ -675,14 +687,30 @@ function EmptyState(props) {
         h("span", { className: "fork-empty-text" }, line),
         clear ? h("button", { type: "button", className: "fork-empty-action", onClick: e => { if (e && e.stopPropagation) e.stopPropagation(); p.onClear(); } }, clear) : (quiet ? null : (p.action || null)));
 }
-// the one switch — the only native checkbox (role=switch) in the client,
+// the one switch — the native checkbox with role=switch,
 // here at the outer level so the panels' SwitchRow and the chat-side settings rows (调试视图, card scripts)
-// share it. <Switch checked onChange(bool) label id title disabled className bare>: `bare` returns the input alone for a
-// row that wraps it in its own <label> (SwitchRow); otherwise the chat skin, <label.dsh-tavern-settings-switch> input + track.
+// share it. Use `bare` inside an existing label and `compact` for an independent control in a summary.
 function Switch(props) {
     const h = React.createElement, p = props || {};
-    const input = h("input", { id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked, disabled: !!p.disabled, onChange: e => p.onChange(e.target.checked) });
+    // Saving temporarily disables every switch in the section. A native disabled
+    // checkbox drops keyboard focus to the page. Keep just the focused
+    // control in the tab order until the user leaves it, without allowing writes.
+    const [keepFocus, setKeepFocus] = React.useState(false);
+    const input = h("input", {
+        id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked,
+        disabled: !!p.disabled && !keepFocus,
+        "aria-disabled": p.disabled && keepFocus || undefined,
+        onFocus: e => setKeepFocus(p.compact || e.currentTarget.matches(":root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-tavern-rx-switch) input")),
+        onBlur: () => setKeepFocus(false),
+        onKeyDown: p.compact ? e => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            if (!p.disabled && !e.repeat) e.currentTarget.click();
+        } : undefined,
+        onChange: e => { if (!p.disabled) p.onChange(e.target.checked); }
+    });
     if (p.bare) return input;
+    if (p.compact) return h("label", { className: "dsh-tavern-switch-row", title: p.title, onClick: e => e.stopPropagation() }, input);
     return h("label", { className: "dsh-tavern-settings-switch" + (p.className ? " " + p.className : ""), title: p.title || undefined }, input, h("span", { className: "dsh-tavern-settings-track", "aria-hidden": true }));
 }
 // the one segmented choice, here at the outer level so the stage (CONFIG)
@@ -700,29 +728,28 @@ function Segmented(props) {
         selector: 'button[aria-pressed="true"]',
         deps: [options.length],
     });
-    const live = options.filter(o => !(p.disabled || o[2])), stop = options.some(o => o[0] === value) ? value : live[0] && live[0][0];
-    const keys = e => {
-        if (p.onKeyDown) p.onKeyDown(e);
-        const at = live.findIndex(o => o[0] === value), n = live.length;
-        if (e.defaultPrevented || !n) return;
-        const next = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: n - 1 }[e.key];
-        if (next === undefined) return;
-        e.preventDefault();
-        const v = live[(next + n) % n][0];
-        if (v !== value) p.onChange(v);
-        const i = options.findIndex(o => o[0] === v), buttons = e.currentTarget && e.currentTarget.querySelectorAll ? e.currentTarget.querySelectorAll("button") : null;
-        if (buttons && buttons[i] && buttons[i].focus) buttons[i].focus();
-    };
-    return h("div", { ref: segRef, className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""), role: "radiogroup", "aria-label": p.label, onKeyDown: keys },
+    // During an optimistic write leave the focused radio mounted and focusable.
+    // A permanently disabled option still uses the native disabled attribute.
+    const nav = dshChoiceNavigation(options.length, options.findIndex(o => o[0] === value),
+        i => p.disabled || options[i][2], i => p.onChange(options[i][0]), true);
+    function keys(event) {
+        p.onKeyDown?.(event);
+        if (!p.busy) nav.onKeyDown(event);
+    }
+    return h("div", { ref: segRef, className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""),
+        role: "radiogroup", "aria-label": p.label, "aria-busy": p.busy || undefined, onKeyDown: keys },
         sliding.element,
-        options.map(([v, text, off, title, extra]) => h("button", { key: String(v), type: "button", role: "radio", "aria-checked": value === v, "aria-pressed": value === v,
-            tabIndex: v === stop ? 0 : -1, disabled: p.disabled || off || undefined, title, ...extra, onClick: () => { if (value !== v) p.onChange(v); } }, text)));
+        options.map(([v, text, off, title, extra], i) => h("button", { key: String(v), type: "button", role: "radio",
+            "aria-checked": value === v, "aria-pressed": value === v, "aria-disabled": p.busy || undefined,
+            tabIndex: i === nav.stop ? 0 : -1, disabled: p.disabled || off || undefined, title, ...extra,
+            onClick: () => { if (!p.busy && value !== v) return p.onChange(v); } }, text)));
 }
 // the one slider — a track (role=slider) with a fill and a thumb, the
 // reading beside it. <Slider value min max step label valueText output onChange onCommit reset skin className disabled>
 //   onChange(v) follows the drag and every key step (live preview / live setting); onCommit(v) once on release or per key
 //   step, only when the value changed. A release also fires a bubbling DOM `change` on the track, like a native range, so
 //   delegated listeners (the stage's UI sounds, ui-sfx.js) hear it.
+//   A cancelled drag keeps its last preview by default. Set commitOnCancel=false for a draft saved only on release.
 //   Keys: ← ↓ / → ↑ one step, PageDown / PageUp ten, Home / End the ends. Double click goes to `reset` when given.
 //   skin: the class prefix — `ap-slider` (panels, --fork-*), `fork-gal-slider` (stage, --gal-ui-*), `fork-bgm-slider` (BGM
 //   player, --bgm-*): `<skin>` wraps, `<skin>-track` / `-fill` / `-thumb` draw it; `output` (a node, or shown => node) is the reading; `valueText` likewise.
@@ -747,7 +774,10 @@ function Slider(props) {
             onPointerDown: event => { if (p.disabled || event.button > 0) return; if (event.currentTarget && event.currentTarget.setPointerCapture) event.currentTarget.setPointerCapture(event.pointerId); start.current = value; move(at(event)); },
             onPointerMove: event => { if (draft !== null) move(at(event)); },
             onPointerUp: event => { if (draft !== null) done(at(event), start.current ?? value); },
-            onPointerCancel: () => { if (draft !== null) done(draft, start.current ?? value); },
+            onPointerCancel: () => {
+                if (p.commitOnCancel === false) setDraft(null);
+                else if (draft !== null) done(draft, start.current ?? value);
+            },
             onDoubleClick: p.reset !== undefined ? () => done(p.reset, value) : undefined, onKeyDown: keys },
             h("span", { className: skin + "-fill", style: { width: pct + "%" } }), h("span", { className: skin + "-thumb", style: { left: pct + "%" } })),
         p.output !== undefined ? h("output", { className: p.outputClassName, "aria-hidden": p.outputHidden || undefined }, typeof p.output === "function" ? p.output(shown) : p.output) : null);

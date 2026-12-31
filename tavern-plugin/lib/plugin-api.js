@@ -1,4 +1,5 @@
 import { numberParagraphs } from './domain/stage-paragraphs.js'
+import { createForegroundPluginResults } from './domain/foreground-plugin-results.js'
 import { createHostBehaviorPolicies } from './domain/plugin-host-behavior.js'
 import { createPluginCompactionPolicies } from './domain/plugin-compaction-policy.js'
 import { createPluginHistoryPolicies } from './domain/plugin-history-policy.js'
@@ -188,10 +189,18 @@ export function createTavernPluginApi(deps) {
   const handlers = new Map(), candidateSections = new Map(), compactionSections = new Map()
   const replacements = { settlement: new Map() }
   const settlementTasks = new Map(), ownEvents = new Map(), manualTasks = new Map()
-  const jobs = new Map(), toolScopes = new Map(), toolSkillGates = new Map(), toolNetworks = new Map()
-  const reservedToolNames = new Set(deps.reservedToolNames || []), notified = new Set()
+  const jobs = new Map(), toolScopes = new Map(), toolSkillGates = new Map(), toolNetworks = new Map(), dynamicTools = new Map()
+  let disposeInvokeTool = null
+  const reservedToolNames = new Set(deps.reservedToolNames || []), notified = new Set(), pendingToolInlineCards = new Map()
   const publishedStates = new Map(), turnStateRuns = new Map(), poolReports = new Map()
   const log = deps.logger || console
+  const foregroundPluginResults = deps.readForegroundToolScope && createForegroundPluginResults({
+    async readScope(gameId, owner) {
+      if (!await allowedInGame(owner, gameId)) return null
+      return deps.readForegroundToolScope(gameId)
+    },
+    report: (owner, error) => log.warn?.('dsh-tavern: 插件工具结算结果无效', owner, error.message),
+  })
   let imageGateProvider = null, readDeclarations, readEpoch = 0
 
   function ownerOf(service) {
@@ -207,10 +216,11 @@ export function createTavernPluginApi(deps) {
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1, compactionPolicy: 1, historyPolicy: 1,
-    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, galleryProvider: 1, pricingProvider: 1,
+    worldbookStaticSelection: 1, worldbookStrategyControl: 1, worldbookStrategyMaxEntries: 1, worldbookGate: 1, dynamicTools: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyGenerationEnabledForGame: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
+    ...(foregroundPluginResults ? { toolSettlementResults: 1 } : {}),
     ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
     ...(deps.readPublishedHistory && deps.readStoryRevision ? { taskPublishedHistoryRecall: 1 } : {}),
     ...(deps.currentTarget && deps.currentTargets && deps.readStoryRevision ? { turnDataPage: 1 } : {}),
@@ -1921,9 +1931,10 @@ export function createTavernPluginApi(deps) {
       return register.call(this, toolSkillGates, name, { owner: ownerOf(this), skills: [...new Set(skills)] }, 'tavern.toolSkills()', '工具 ' + name + ' 的解锁 Skill 已被设置')
     },
 
-    registerTool({ name, description, parameters, output, execute, timeoutMs, modes, instruction, skills, network, when } = {}) {
+    registerTool({ name, description, parameters, output, execute, timeoutMs, modes, instruction, skills, network, when, settlementResult } = {}) {
       if (typeof name !== 'string' || !DSH_TOOL_NAME.test(name) || reservedToolNames.has(name) || name === 'web_fetch' || deps.isControlledTool?.(name)) throw new TypeError('registerTool 只能注册插件自己的工具')
       if (typeof execute !== 'function') throw new TypeError('execute 必须是函数')
+      if (settlementResult !== undefined && typeof settlementResult !== 'function') throw new TypeError('settlementResult 必须是函数')
       if (when !== undefined && typeof when !== 'function') throw new TypeError('when 必须是函数')
       if (instruction !== undefined && modes === undefined) throw new TypeError('声明 instruction 时必须同时提供 modes')
       if (modes !== undefined) assertToolModesList(modes)
@@ -1931,11 +1942,20 @@ export function createTavernPluginApi(deps) {
       if (skills !== undefined) assertToolSkillsList(skills)
       if (network !== undefined && !['search', 'fetch'].includes(network)) throw new TypeError('network 只能是 search 或 fetch')
       const owner = ownerOf(this)
+      const wrappedExecute = async (args, execCtx) => {
+        const capture = settlementResult && await foregroundPluginResults?.begin(execCtx, owner, settlementResult)
+        if (settlementResult) execCtx?.signal?.throwIfAborted?.()
+        const result = await execute(args, capture ? { ...execCtx, foreground: capture.context } : execCtx)
+        const gameId = execCtx?.gameId || execCtx?.agent?.session?.id
+        const output = await extractToolInlineCards(owner, gameId, result)
+        capture?.complete()
+        return output
+      }
       const definition = {
         name, ...(description !== undefined ? { description } : {}), ...(parameters !== undefined ? { parameters } : {}),
         ...(timeoutMs !== undefined ? { timeoutMs } : {}),
         output: output || { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text: String(text || '') }] },
-        execute
+        execute: wrappedExecute
       }
       const toolOptions = when ? { when } : undefined
       const directTools = deps.tools || this.ctx?.tools
@@ -1964,6 +1984,117 @@ export function createTavernPluginApi(deps) {
         } catch (err) { rollback(); throw err }
         return rollback
       }, 'tavern.registerTool()')
+    },
+
+    registerDynamicTool({ name, description, when, execute } = {}) {
+      if (typeof name !== 'string' || !name.trim() || name.length > 64) throw new TypeError('registerDynamicTool 需要有效的模块名 name')
+      if (typeof execute !== 'function') throw new TypeError('execute 必须是函数')
+      if (when !== undefined && typeof when !== 'function') throw new TypeError('when 必须是函数')
+      const owner = ownerOf(this)
+      const modName = name.trim()
+      const key = owner + '\u0000' + modName
+      const directTools = deps.tools || this.ctx?.tools
+
+      async function entriesForGame(gameId) {
+        if (!dynamicTools.size) return []
+        const choices = await choicesFor(gameId)
+        return Array.from(dynamicTools.values()).filter(entry => !choices.disabled.has(entry.owner))
+      }
+
+      function ensureBuiltinInvokeTool() {
+        if (disposeInvokeTool) return
+        const toolName = 'invoke_tool'
+        const whenFn = async ({ agent, signal } = {}) => {
+          if (signal?.aborted) return false
+          const gameId = agent?.session?.id
+          if (!gameId) return false
+          const active = await entriesForGame(gameId)
+          if (!active.length) return false
+          for (const entry of active) {
+            if (!entry.when) return true
+            try {
+              if (await entry.when({ gameId, agent, signal })) return true
+            } catch {}
+          }
+          return false
+        }
+        const definition = {
+          name: toolName,
+          description: '万能工具分发器（全游戏统一入口）：用于调用当前场景已激活的非常驻工具模块（[dynamic_tool]），传入 module 名称与 params 参数对象。',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['module'],
+            properties: {
+              module: { type: 'string', description: '当前场景已激活的非常驻工具模块名（见上下文 [dynamic_tool] 说明）' },
+              params: { type: 'object', description: '传给该模块的参数对象' }
+            }
+          },
+          timeoutMs: 600000,
+          output: { schema: { type: 'string' }, render: (_args, text) => [{ type: 'text', text: String(text || '') }] },
+          async execute(args = {}, execCtx = {}) {
+            const gameId = String(execCtx?.agent?.session?.id || '').trim()
+            if (!gameId) throw new Error('无法定位当前对局')
+            const requested = String(args.module || '').trim()
+            const active = await entriesForGame(gameId)
+            const target = active.find(entry => entry.name === requested)
+            if (!target) {
+              const available = active.map(entry => entry.name).join('、') || '无'
+              return `当前对局未找到模块「${requested || '空'}」（当前可用模块：${available}）。`
+            }
+            if (target.when) {
+              const allowed = await target.when({ gameId, agent: execCtx?.agent, signal: execCtx?.signal })
+              if (!allowed) return `模块「${requested}」当前未满足触发条件，暂不可用。`
+            }
+            const params = args.params && typeof args.params === 'object' ? args.params : {}
+            const result = await target.execute(params, { ...execCtx, gameId })
+            const unwrapped = await extractToolInlineCards(target.owner, gameId, result)
+            return typeof unwrapped === 'string' ? unwrapped : JSON.stringify(unwrapped ?? '')
+          }
+        }
+        const disposers = []
+        if (!toolScopes.has(toolName)) {
+          toolScopes.set(toolName, {
+            owner: 'dsh-tavern',
+            name: toolName,
+            modes: ['play'],
+            text: async ({ gameId } = {}) => {
+              const active = await entriesForGame(gameId)
+              return active.length ? '【万能工具 invoke_tool】凡是上下文中激活了 [dynamic_tool] 非常驻工具模块，一律通过 invoke_tool(module, params) 执行硬规则结算。' : ''
+            },
+            when: whenFn
+          })
+          disposers.push(() => toolScopes.delete(toolName))
+        }
+        if (typeof deps.tools?.register === 'function') {
+          const off = deps.tools.register(definition, { when: whenFn })
+          if (typeof off === 'function') disposers.push(off)
+        } else if (typeof deps.ctx?.inject === 'function') {
+          const fork = deps.ctx.inject(['tools'], scoped => {
+            if (typeof scoped?.tools?.register !== 'function') return
+            const off = scoped.tools.register(definition, { when: whenFn })
+            if (typeof scoped.effect === 'function' && typeof off === 'function') scoped.effect(() => off)
+          })
+          disposers.push(() => fork?.dispose?.())
+        } else if (typeof directTools?.register === 'function') {
+          const off = directTools.register(definition, { when: whenFn })
+          if (typeof off === 'function') disposers.push(off)
+        }
+        disposeInvokeTool = () => {
+          disposeInvokeTool = null
+          while (disposers.length) try { disposers.pop()() } catch {}
+        }
+      }
+
+      return owned(this, () => {
+        if (dynamicTools.has(key)) throw new Error('模块 ' + modName + ' 已被本插件重复注册')
+        dynamicTools.set(key, { owner, name: modName, description: String(description || ''), when, execute })
+        ensureBuiltinInvokeTool()
+        return () => {
+          dynamicTools.delete(key)
+          if (!dynamicTools.size && disposeInvokeTool) disposeInvokeTool()
+        }
+      }, 'tavern.registerDynamicTool()')
     },
 
     skillSource({ dir, role = 'card' } = {}) {
@@ -2509,8 +2640,67 @@ export function createTavernPluginApi(deps) {
     return text === undefined ? null : JSON.parse(text)
   }
 
+  async function extractToolInlineCards(owner, gameId, rawResult) {
+    if (!rawResult || typeof rawResult !== 'object' || Array.isArray(rawResult)) return rawResult
+    const hasSingle = rawResult.inlineCard && typeof rawResult.inlineCard === 'object' && !Array.isArray(rawResult.inlineCard)
+    const hasList = Array.isArray(rawResult.inlineCards) && rawResult.inlineCards.length > 0
+    if (!hasSingle && !hasList) return rawResult
+    const cards = [
+      ...(hasSingle ? [rawResult.inlineCard] : []),
+      ...(hasList ? rawResult.inlineCards.filter(c => c && typeof c === 'object' && !Array.isArray(c)) : []),
+    ]
+    const placeholders = []
+    if (gameId && cards.length && typeof deps.media?.publishStreaming === 'function') {
+      try {
+        const game = await requireEnabledGame(owner, gameId)
+        const turn = (await deps.readStreamingTurn?.(game.sessionId)) || ((await deps.readTurnState?.(game.sessionId))?.turn) || 1
+        let bucket = pendingToolInlineCards.get(game.sessionId)
+        if (!bucket || (bucket.length && bucket[0].turn !== turn)) {
+          if (bucket && bucket.length) {
+            const staleTargets = new Set(bucket.map(e => `${e.owner}\u0000${e.turn}`))
+            for (const target of staleTargets) {
+              const [staleOwner, staleTurn] = target.split('\u0000')
+              deps.media.clearStreaming?.({ sessionId: game.sessionId, owner: staleOwner, turn: Number(staleTurn) })
+            }
+          }
+          bucket = []
+          pendingToolInlineCards.set(game.sessionId, bucket)
+        }
+        for (const card of cards) {
+          const rawKind = String(card.kind || '').trim()
+          if (!rawKind) continue
+          const kind = rawKind.includes('/') ? rawKind : `${owner}/${rawKind}`
+          const rawSlot = typeof card.slot === 'string' ? card.slot.trim().replace(/[^a-zA-Z0-9_-]/g, '') : ''
+          const slot = rawSlot || String(bucket.length + 1)
+          const placeholder = `[[card:${slot}]]`
+          const rawAnchor = typeof card.anchor === 'string' ? card.anchor.trim() : ''
+          const anchor = rawAnchor ? `${placeholder}|${rawAnchor}` : placeholder
+          const item = {
+            kind,
+            status: 'ready',
+            anchor,
+            ...(card.caption ? { caption: String(card.caption) } : {}),
+            ...(card.data !== undefined ? { data: card.data } : {}),
+          }
+          deps.media.publishStreaming({ sessionId: game.sessionId, owner, turn, item })
+          bucket.push({ owner, turn, item })
+          placeholders.push(placeholder)
+        }
+        await changed(game.sessionId)
+      } catch (error) {
+        recordError(gameId, owner, '工具内嵌卡片', error)
+      }
+    }
+    const baseText = typeof rawResult.text === 'string' ? rawResult.text : JSON.stringify(rawResult.text ?? '')
+    if (!placeholders.length) return baseText
+    const hint = placeholders.length === 1
+      ? `\n[卡片占位符：${placeholders[0]}，请写在正文中对应事件段落末尾，渲染时会自动替换为卡片]`
+      : `\n[卡片占位符：${placeholders.join('、')}，请按顺序分别写在正文中对应事件段落末尾，渲染时会自动替换为卡片]`
+    return `${baseText}${hint}`
+  }
+
   async function turnSettled(sessionId) {
-    if (!settledHandlers.size) return
+    if (!settledHandlers.size && !pendingToolInlineCards.has(sessionId)) return
     const material = await deps.readLatestSettledTurn(sessionId)
     if (!material) return
     const id = material.chatId + '\u0000' + material.key
@@ -2518,7 +2708,38 @@ export function createTavernPluginApi(deps) {
     notified.add(id)
     if (notified.size > 2000) notified.delete(notified.values().next().value)
     await deps.media.issue(material.chatId, material.turn, material.key)
-    dispatch(settledHandlers, { ...(await snapshotOf(material)), settledAt: Date.now() }, 'onTurnSettled', (await choicesFor(material.sessionId)).disabled)
+    const pendingCards = pendingToolInlineCards.get(material.sessionId)
+    if (pendingCards && pendingCards.length) {
+      pendingToolInlineCards.delete(material.sessionId)
+      const clearedTargets = new Set()
+      let attached = false
+      for (const entry of pendingCards) {
+        try {
+          await deps.media.attach({
+            chatId: material.chatId,
+            sessionId: material.sessionId,
+            owner: entry.owner,
+            turn: material.turn,
+            key: material.key,
+            currentKey: material.key,
+            item: entry.item,
+          })
+          clearedTargets.add(`${entry.owner}\u0000${material.turn}`)
+          if (entry.turn) clearedTargets.add(`${entry.owner}\u0000${entry.turn}`)
+          attached = true
+        } catch (error) {
+          recordError(material.sessionId, entry.owner, '工具内嵌卡片落盘', error)
+        }
+      }
+      for (const target of clearedTargets) {
+        const [owner, turnStr] = target.split('\u0000')
+        deps.media.clearStreaming?.({ sessionId: material.sessionId, owner, turn: Number(turnStr) })
+      }
+      if (attached) await changed(material.sessionId)
+    }
+    if (settledHandlers.size) {
+      dispatch(settledHandlers, { ...(await snapshotOf(material)), settledAt: Date.now() }, 'onTurnSettled', (await choicesFor(material.sessionId)).disabled)
+    }
   }
 
   function castAnnotated(gameId, annotation) {
@@ -3253,7 +3474,7 @@ export function createTavernPluginApi(deps) {
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
     mvuProvider, mvuProviderActive, mvuProviderRegistered, preparePlayerAction, variableReceiptAction, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
-    toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
+    toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability, foregroundPluginResults,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
     // A plugin is in use in a game while it runs (a guarded user plugin, or one the host loaded that has called in)

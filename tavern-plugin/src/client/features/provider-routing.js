@@ -72,8 +72,7 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 		return null;
 	}
 
-	function mountProviderEditorExtension(row, className) {
-		const found = findProviderEditorFoldAnchor(row);
+	function mountProviderEditorExtension(row, className, found = findProviderEditorFoldAnchor(row)) {
 		if (!found) return null;
 		const { editor, before } = found;
 		let node = editor.querySelector(":scope > ." + className);
@@ -85,15 +84,39 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 		return { node, row };
 	}
 
-	function routingMount(row) {
-		return mountProviderEditorExtension(row, "dsh-tavern-provider-routing");
+	// One host row owns both portals. Only a newly opened editor needs a fresh settings snapshot.
+	function watchProviderEditor(row, notify) {
+		let editor;
+		function clear() {
+			editor?.parallelism.node.remove();
+			editor?.routing.node.remove();
+			editor = null;
+		}
+		function update() {
+			const found = findProviderEditorFoldAnchor(row);
+			if (editor !== undefined && found?.editor === editor?.element) return;
+			clear();
+			if (found) {
+				let pending;
+				editor = {
+					element: found.editor,
+					parallelism: mountProviderEditorExtension(row, "dsh-tavern-provider-parallelism", found),
+					routing: mountProviderEditorExtension(row, "dsh-tavern-provider-routing", found),
+					readSettings: () => pending ??= rpc("getTavernSettings")
+				};
+			}
+			notify(editor);
+		}
+		update();
+		const observer = new MutationObserver(update);
+		observer.observe(row, { childList: true });
+		return () => { observer.disconnect(); clear(); };
 	}
 
 	function ProviderRouting(props) {
 		const h = React.createElement;
 		const provider = props.provider.provider;
-		const anchor = React.useRef(null);
-		const [mount, setMount] = React.useState(null);
+		const mount = props.editor?.routing;
 		const [expanded, setExpanded] = React.useState(false);
 		const [routingMap, setRoutingMap] = React.useState({});
 		const [models, setModels] = React.useState([]);
@@ -109,19 +132,6 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 		const [nanoResult, setNanoResult] = React.useState(null);
 		const [nanoCacheOnly, setNanoCacheOnly] = React.useState(false);
 		const [nanoFilter, setNanoFilter] = React.useState("");
-
-		React.useEffect(function () {
-			const row = anchor.current?.closest("li");
-			if (!row) return;
-			const update = function () {
-				const next = routingMount(row);
-				setMount(function (current) { return current?.node === next?.node ? current : next; });
-			};
-			update();
-			const observer = new MutationObserver(update);
-			observer.observe(row, { childList: true });
-			return function () { observer.disconnect(); };
-		}, []);
 
 		const applySettingsPayload = React.useCallback(function (result) {
 			const settings = result && result.settings ? result.settings : {};
@@ -150,15 +160,12 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 			if (!mount) return;
 			let active = true;
 			setError("");
-			rpc("getTavernSettings").then(function (result) {
+			props.editor.readSettings().then(function (result) {
 				if (active) applySettingsPayload(result);
 			}, function (err) {
 				if (active) setError(tr("providerRouting.readFailed", "读取失败：{p0}", { p0: err.message }));
 			});
-			return function () {
-				active = false;
-				mount.node.remove();
-			};
+			return function () { active = false; };
 		}, [mount, provider, applySettingsPayload]);
 
 		const activeModel = selectedModel === "__custom__" ? customModel.trim() : selectedModel.trim();
@@ -514,11 +521,11 @@ function createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip }) {
 			mount.node
 		) : null;
 
-		return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), panel);
+		return panel;
 	}
 
 	return {
-		ProviderRouting: ProviderRouting,
+		ProviderRouting, watchProviderEditor,
 		findProviderEditorFoldAnchor: findProviderEditorFoldAnchor,
 		mountProviderEditorExtension: mountProviderEditorExtension
 	};

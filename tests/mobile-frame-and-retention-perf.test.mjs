@@ -96,7 +96,8 @@ test('P1-6 有监听器时旧值参数与原先一致', async () => {
 test('P1-7b stylesheet.js 相同 features 不重复写 textContent', () => {
   const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { runScripts: 'outside-only' })
   const { window } = dom
-  window.eval(readFileSync(new URL('../tavern-plugin/src/client/stylesheet.js', import.meta.url), 'utf8'))
+  window.eval(['host/selectors', 'stylesheet'].map(name =>
+    readFileSync(new URL('../tavern-plugin/src/client/' + name + '.js', import.meta.url), 'utf8')).join('\n'))
   try {
     window.installTavernStylesheet(window.document, '.a{color:red}', ['.f1{}', '.f2{}'])
     const style = window.document.querySelector('[data-plugin-css="dsh-tavern-plugin/features.css"]')

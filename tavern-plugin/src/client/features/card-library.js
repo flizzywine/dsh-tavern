@@ -65,7 +65,7 @@ function CardImportMenu({ disabled, pickFile, openAddress }) {
     const toggle = () => { if (!popup.open) setTyping(false); popup.setOpen(!popup.open); };
     return h("span", { className: "fork-inline-anchor", ref: popup.root, onKeyDown: popup.keys },
         dshCardIconButton({ ref: popup.trigger, icon: dshCardIcon("download", 15), label, disabled, "aria-haspopup": "menu", "aria-expanded": popup.open, onClick: toggle }),
-        popup.open ? popup.layer({ className: "fork-inline-pop dsh-tavern-card-import-pop dsh-card-native-menu", role: "menu", "aria-label": label, onKeyDown: typing ? undefined : inlineMenuKeys },
+        popup.open ? popup.layer({ className: "fork-inline-pop dsh-tavern-card-import-pop", role: "menu", "aria-label": label, onKeyDown: typing ? undefined : inlineMenuKeys },
             h("button", { type: "button", role: "menuitem", className: "fork-inline-option dsh-tavern-card-import-file", onClick: () => { popup.close(false); pickFile(); } }, dshCardIcon("folder", 15), (globalThis.__dshTavernT?.("cardLibrary.c0d0b19b") ?? "选择本地文件…")),
             typing ? h("div", { className: "dsh-tavern-card-import-url" },
                 dshCardInput({ type: "url", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.422e77ce") ?? "卡片网址"), placeholder: (globalThis.__dshTavernT?.("cardLibrary.4c468e71") ?? "粘贴卡片网址"), value: address, onChange: event => setAddress(event.target.value), spellCheck: false, autoFocus: true,
@@ -162,6 +162,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						const [busy, setBusy] = React.useState(false);
 			const cardBatch = useCardBatchDeletion(cards, busy, setBusy, refreshCards, props.archiveSession);
 			const organization = useLibraryOrganization(cards, busy, refreshCards, error => setError(error), cardBatch);
+			const listReturn = useDshListReturn(organization.gridRef, organization.columns);
 			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库"));
 			const dshExport = useDshCardExport({ sessionId: props.scope && props.scope.sessionId || "" });
 			// 更新 (card-update-dialog.js): a card replaced or put back is read again.
@@ -358,7 +359,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			// "@" quotes a card into the card workspace conversation; only there does it mean anything.
 			const mentionButton = sessionMode === "card" ? function (item) { const label = cardLibraryDisplayName(item); return dshCardIconButton({ icon: h("span", { className: "dsh-tavern-card-mention-glyph", "aria-hidden": true }, "@"), className: "dsh-tavern-card-mention dsh-tavern-card-corner-btn", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.142f7b48", { p0: label }) : ("在对话中引用：" + label)), title: (globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), onClick: function (event) { event.stopPropagation(); props.appendMention(item.path, label); } }); } : null;
 			return h("div", { className: "dsh-tavern-library dsh-tavern-card-library" + (libraryDrop.dragging ? " is-dropping" : ""), 'aria-busy': !!transferStatus, ...libraryDrop.handlers },
-				h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库")),
+				h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("cardLibrary.b72f199d") ?? "人物卡库") },
 					h("div", { className: "dsh-tavern-library-head-actions" },
 						h(MobileCardImportButton, { inputRef: importInput, activateRef: mobileImport, batch: false, disabled: busy, onImported: async function (imported) { await refreshCards(); await loadCard(imported.path); notifyTavernDataChanged(["cards"], "cards"); } }),
 						h("input", { ref: importInput, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) { const files = Array.from(event.target.files || []); event.target.value = ""; void importCardFiles(files); } }))),
@@ -368,7 +369,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					h('span', { style: { whiteSpace: 'pre-line', overflowWrap: 'anywhere', minWidth: 0 } }, transferStatus ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.933c75e3", { p0: transferStatus, p1: importStatus }) : (transferStatus + '\n' + importStatus + '\n大卡包可能需要一会儿，请保持页面打开。')) : importStatus)) : null,
 				organization.toolbar(h(CardImportMenu, { disabled: busy || Boolean(forkCardZip && forkCardZip.busy), pickFile: function () { if (mobileImport.current) mobileImport.current(); },
 					openAddress: forkCardZip && forkCardZip.openAddress ? forkCardZip.openAddress : null })),
-				h("div", { className: "dsh-tavern-resource-body" }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null, visible.length ? h(TavernCardList, { place: "library", cards: visible, cardTags: organization.cardTags, columns: organization.columns, displayName: cardLibraryDisplayName, batch: cardBatch, busy: busy, open: function (item) { loadCard(item.path); }, menu: cardMenu, mention: mentionButton, toggleStar: organization.toggleStar }) : h(EmptyState, cards.length ? { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" } : { noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") }), organization.batchBar()),
+				h("div", { className: "dsh-tavern-resource-body", ref: listReturn.ref }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null, visible.length ? h(TavernCardList, { place: "library", cards: visible, cardTags: organization.cardTags, columns: organization.columns, displayName: cardLibraryDisplayName, batch: cardBatch, busy: busy, open: function (item) { listReturn.remember(item.path); loadCard(item.path); }, menu: cardMenu, mention: mentionButton, toggleStar: organization.toggleStar }) : h(EmptyState, cards.length ? { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" } : { noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") }), organization.batchBar()),
 				libraryDrop.overlay,
 				dshExport.element, cardUpdate.input, cardUpdate.element, cardCover.input, cardCover.element
 			);

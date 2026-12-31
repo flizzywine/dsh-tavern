@@ -79,7 +79,9 @@ test('剧情罗盘、叙事阻尼器、命运之骰在移动端右侧栏不发�
         <button id="fd-close" type="button" class="fd-help-close">收起</button>
       </div>
     </div>
-    <button id="rx-switch" type="button" role="switch" aria-checked="true" class="dsh-tavern-rx-switch"></button>
+    <label id="rx-switch" class="dsh-tavern-settings-switch dsh-tavern-rx-switch">
+      <input role="switch" type="checkbox" checked><span class="dsh-tavern-settings-track"></span>
+    </label>
   </div>
 </body></html>`)
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))

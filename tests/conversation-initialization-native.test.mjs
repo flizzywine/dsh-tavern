@@ -584,6 +584,34 @@ test('native Session and disk Chat journal recover a failed marker once, then ac
   assert.equal(sessionEvents(h.target.session).at(-1).type, 'turn/end')
 })
 
+test('native restore repairs a saved opening marker after the DSH session log lost its opening event', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  await h.open().start(h.input)
+  assert.equal(openingEvents(h.target.session).length, 1)
+  await h.restoreDetachedWithoutNativeEvents()
+  assert.equal(openingEvents(h.target.session).length, 0)
+  assert.equal((await h.open().ensureOpening(h.input.sessionId)).nativeOpeningAppended, true)
+  assert.equal(openingEvents(h.target.session).length, 1, '恢复时补写开场，即使存档头已标记 nativeOpeningAppended')
+  await h.open().ensureOpening(h.input.sessionId)
+  assert.equal(openingEvents(h.target.session).length, 1, '再次打开不重复补写')
+})
+
+test('native restore repairs an opening after a prefix-only interruption, then reopening does not duplicate', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  await h.open().start(h.input)
+  await h.restoreDetachedWithoutOpeningEvents()
+  assert.equal(openingEvents(h.target.session).length, 0)
+  assert.ok(sessionEvents(h.target.session).some(event => event.type === 'user/message'
+    && String(event.data?.id || '').startsWith('tavern-session-prefix:')))
+  const recovered = await h.open().ensureOpening(h.input.sessionId)
+  assert.equal(recovered.nativeOpeningAppended, true)
+  assert.equal(openingEvents(h.target.session).length, 1)
+  await h.open().ensureOpening(h.input.sessionId)
+  assert.equal(openingEvents(h.target.session).length, 1)
+})
+
 test('failed native flush restores only durable events and finishes the published Chat without another Chat', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
   t.after(() => h.dispose())

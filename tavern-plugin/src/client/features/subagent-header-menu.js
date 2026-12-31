@@ -202,58 +202,6 @@
 			return null;
 		}
 
-		function canPortalSubagentMenu() {
-			if (typeof canPortalHeaderMenu === "function") return canPortalHeaderMenu();
-			return typeof ReactDOM !== "undefined"
-				&& Boolean(ReactDOM)
-				&& typeof ReactDOM.createPortal === "function"
-				&& typeof document !== "undefined"
-				&& Boolean(document.body);
-		}
-
-		function computeSubagentMenuPlacement(triggerRect, menuRect, viewport) {
-			if (typeof computeHeaderMenuPlacement === "function") {
-				return computeHeaderMenuPlacement(triggerRect, menuRect, viewport, { defaultWidth: 296, maxHeightCap: 360 });
-			}
-			const margin = 12;
-			const gap = 6;
-			const vw = viewport && viewport.width > 0 ? viewport.width : 0;
-			const vh = viewport && viewport.height > 0 ? viewport.height : 0;
-			const measuredWidth = menuRect && menuRect.width > 0 ? menuRect.width : 296;
-			const menuWidth = vw > 0 ? Math.min(measuredWidth, Math.max(0, vw - margin * 2)) : measuredWidth;
-			const menuHeight = menuRect && menuRect.height > 0 ? menuRect.height : 0;
-
-			let left = triggerRect ? triggerRect.left : margin;
-			if (vw > 0) {
-				const maxLeft = Math.max(margin, vw - margin - menuWidth);
-				if (left + menuWidth > vw - margin && triggerRect) {
-					left = triggerRect.right - menuWidth;
-				}
-				left = Math.min(Math.max(left, margin), maxLeft);
-			}
-
-			const triggerTop = triggerRect ? triggerRect.top : 0;
-			const triggerBottom = triggerRect ? triggerRect.bottom : 0;
-			const below = vh > 0 ? Math.max(0, vh - margin - (triggerBottom + gap)) : 360;
-			const above = vh > 0 ? Math.max(0, triggerTop - gap - margin) : 0;
-			const openUp = vh > 0 && menuHeight > below && above > below;
-			const availableHeight = openUp ? above : below;
-			const maxHeight = vh > 0
-				? Math.max(0, Math.min(360, Math.floor(Math.min(vh * 0.6, availableHeight))))
-				: 360;
-			const renderedHeight = menuHeight > 0 ? Math.min(menuHeight, maxHeight || menuHeight) : 0;
-			const top = openUp
-				? Math.max(margin, Math.round(triggerTop - gap - renderedHeight))
-				: Math.round(triggerBottom + gap);
-
-			return {
-				top: top,
-				left: Math.round(left),
-				maxHeight: maxHeight,
-				side: openUp ? "up" : "down",
-			};
-		}
-
 		function TavernSubagentHeaderMenu(props) {
 			const h = React.createElement;
 			const sessionId = String(props.sessionId || "");
@@ -335,7 +283,7 @@
 					|| window.innerWidth
 					|| 0;
 				const vh = window.innerHeight || 0;
-				const next = computeSubagentMenuPlacement(triggerRect, menuRect, { width: vw, height: vh });
+				const next = computeHeaderMenuPlacement(triggerRect, menuRect, { width: vw, height: vh });
 				setPlacement(function (prev) {
 					if (prev
 						&& prev.top === next.top
@@ -517,12 +465,6 @@
 									subagentRowContents(entry, statusText));
 								}))) : null;
 
-			const renderedMenu = menuNode
-				? (typeof portalHeaderMenu === "function"
-					? portalHeaderMenu(menuNode)
-					: (canPortalSubagentMenu() ? ReactDOM.createPortal(menuNode, document.body) : menuNode))
-				: null;
-
 			return h("div", {
 				ref: rootRef,
 				className: "dsh-tavern-subagent-menu-wrap",
@@ -548,5 +490,5 @@
 					h("span", { className: "dsh-tavern-subagent-trigger-label" }, title),
 					view.runningCount > 0 ? h("span", { className: "dsh-tavern-subagent-running-dot", "aria-hidden": "true" }) : null,
 					view.totalCount > 0 ? h("span", { className: "dsh-tavern-subagent-count" }, String(view.totalCount)) : null),
-				renderedMenu);
+				portalHeaderMenu(menuNode));
 		}

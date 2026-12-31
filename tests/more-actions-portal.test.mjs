@@ -9,7 +9,8 @@ import { JSDOM } from 'jsdom'
 
 const source = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
 const start = source.indexOf('function TavernMoreActions(')
-const component = source.slice(start, source.indexOf('// @include variable-receipt.js', start))
+const inline = await readFile(new URL('../tavern-plugin/src/client/inline-field.js', import.meta.url), 'utf8')
+const component = inline + '\n' + source.slice(start, source.indexOf('// @include variable-receipt.js', start))
 
 test('Portal menu supports focus, keyboard navigation, outside click and stage scheme', async t => {
   const dom = new JSDOM('<div data-dsh-card-stage-scheme="dark"><div id="root"></div></div><button id="outside">outside</button>')
@@ -21,7 +22,7 @@ test('Portal menu supports focus, keyboard navigation, outside click and stage s
     dom.window.close()
     for (const [key, descriptor] of Object.entries(previous)) descriptor ? Object.defineProperty(globalThis, key, descriptor) : delete globalThis[key]
   })
-  const button = (name, disabled = false) => () => React.createElement('button', { disabled }, name)
+  const button = (name, disabled = false) => () => React.createElement('button', { role: 'menuitem', disabled }, name)
   const Menu = vm.runInNewContext(component + ';TavernMoreActions', {
     React, ReactDOM, window, document, MutationObserver: window.MutationObserver,
     TavernStopBackgroundAction: button('stop', true), TavernEditBodyAction: button('edit'),
@@ -30,13 +31,28 @@ test('Portal menu supports focus, keyboard navigation, outside click and stage s
   })
   await act(() => root.render(React.createElement(Menu, { sessionId: 'game' })))
   const trigger = document.querySelector('[data-fork-action="more"]')
+  window.innerWidth = 390
+  Object.defineProperty(window.HTMLElement.prototype, 'offsetWidth', { get() { return this.classList.contains('dsh-tavern-more-menu') ? 208 : 0 } })
+  window.HTMLElement.prototype.getBoundingClientRect = function () {
+    return this === trigger ? { right: 388, top: 700 } : { width: this.offsetWidth * 0.97 }
+  }
   const key = async value => act(() => document.activeElement.dispatchEvent(new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })))
   trigger.focus()
-  await act(() => trigger.click())
+  await key('ArrowDown')
   const menu = document.querySelector('[role="menu"]')
+  assert.equal(menu.style.left, '174px', 'the unscaled menu keeps its 8 px margin after animating in')
   assert.ok(!document.getElementById('root').contains(menu), 'real body portal')
   assert.equal(document.activeElement.textContent, 'edit')
   assert.equal(menu.closest('[data-dsh-card-stage-scheme]')?.getAttribute('data-dsh-card-stage-scheme'), 'dark')
+  const stage = document.getElementById('root').parentNode
+  for (const scheme of [null, 'light']) {
+    if (scheme) stage.dataset.dshCardStageScheme = scheme
+    else stage.removeAttribute('data-dsh-card-stage-scheme')
+    stage.dispatchEvent(new window.Event('dsh-tavern-stage-scheme-change'))
+    assert.equal(menu.closest('[data-dsh-card-stage-scheme]')?.dataset.dshCardStageScheme ?? null, scheme)
+  }
+  await key('ArrowUp'); assert.equal(document.activeElement.textContent, 'compact')
+  await key('ArrowDown'); assert.equal(document.activeElement.textContent, 'edit')
   await key('ArrowDown'); assert.equal(document.activeElement.textContent, 'rollback')
   await key('End'); assert.equal(document.activeElement.textContent, 'compact')
   await key('ArrowDown'); assert.equal(document.activeElement.textContent, 'edit')
@@ -68,7 +84,7 @@ test('关闭的内联菜单不挂 role=menu，宿主不会把它当成打开中�
     dom.window.close()
     for (const [key, descriptor] of Object.entries(previous)) descriptor ? Object.defineProperty(globalThis, key, descriptor) : delete globalThis[key]
   })
-  const button = (name, disabled = false) => () => React.createElement('button', { disabled }, name)
+  const button = (name, disabled = false) => () => React.createElement('button', { role: 'menuitem', disabled }, name)
   const inlineReactDom = { ...ReactDOM, createPortal: undefined }
   const Menu = vm.runInNewContext(component + ';TavernMoreActions', {
     React, ReactDOM: inlineReactDom, window, document, MutationObserver: window.MutationObserver,

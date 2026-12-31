@@ -31,7 +31,7 @@
             const wake = doc.createElement("button");
             wake.type = "button";
             wake.className = "dsh-tavern-immersive-wake";
-            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点底部，唤回工具栏";
+            const label = globalThis.__dshTavernT?.("messageFrame.showBars") ?? "轻点屏幕唤回工具栏，滑动收起";
             wake.setAttribute("aria-label", label);
             let hintTimer;
             // 提示放在滚动容器内，从底部起手也能滑动。淡出后让楼层操作重新接收点击。
@@ -49,7 +49,7 @@
                 const scroll = root.querySelector("[data-conversation-scroll]");
                 const top = scroll?.getBoundingClientRect().top;
                 const offset = scroll?.scrollTop;
-                const atEnd = scroll && scroll.scrollHeight - scroll.clientHeight - offset < 2;
+                const atEnd = show && scroll && scroll.scrollHeight - scroll.clientHeight - offset < 2;
                 root.dataset.dshImmersive = show ? "shown" : "hidden";
                 wake.hidden = show;
                 if (!scroll) return;
@@ -75,6 +75,7 @@
                 }
             }
             function reveal() {
+                if (wake.hidden) return;
                 if (guide.isConnected) {
                     root.appendChild(wake);
                     guide.remove();
@@ -86,30 +87,108 @@
                 const seat = root.querySelector("[data-composer-seat]");
                 if (seat) slideContents(seat, 40);
             }
-            // click 前浏览器可能已让编辑器失焦。第一次点正文只收键盘，不连带收起输入栏。
+            const CLICK_IGNORE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe';
+            const SWIPE_IGNORE = 'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [data-composer-seat], [data-mobile-nav], iframe';
+            const isEditing = () => !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
+            // 滑动收起工具栏，轻点正文任意非交互位置唤回；编辑输入时忽略正文手势以免误收输入栏。
             let editing = false;
+            let gesture = null;
+            let fling = null;
+            let suppressClick = false;
+            function hideFromScroll(fromTouch = false) {
+                gesture = null;
+                fling = null;
+                if (!wake.hidden) return;
+                if (fromTouch) suppressClick = true;
+                showBars(false);
+            }
             function onPointerDown() {
-                editing = !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
+                suppressClick = false;
+                fling = null;
+                editing = isEditing();
+            }
+            function onTouchStart(event) {
+                gesture = null;
+                fling = null;
+                if (!wake.hidden || editing || isEditing() || event.touches.length !== 1 || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                const scroll = target?.closest?.("[data-conversation-scroll]");
+                if (!scroll || target.closest(SWIPE_IGNORE)) return;
+                const t = event.touches[0];
+                gesture = { x: t.clientX, y: t.clientY, scroll, scrollTop: scroll.scrollTop };
+            }
+            function onTouchMove(event) {
+                if (!gesture || !wake.hidden) return;
+                if (event.touches.length !== 1 || doc.getSelection()?.isCollapsed === false) {
+                    gesture = null;
+                    return;
+                }
+                const dx = event.touches[0].clientX - gesture.x;
+                const dy = event.touches[0].clientY - gesture.y;
+                if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) {
+                    gesture = null;
+                    return;
+                }
+                if (Math.abs(dy) >= 6 && Math.abs(dy) > Math.abs(dx)) gesture.vertical = true;
+                if (Math.abs(dy) >= 16 && Math.abs(dy) > Math.abs(dx)) hideFromScroll(true);
+            }
+            function onTouchEnd() {
+                if (gesture && gesture.vertical && wake.hidden) {
+                    fling = { scroll: gesture.scroll, scrollTop: gesture.scrollTop, until: Date.now() + 260 };
+                }
+                gesture = null;
+                editing = false;
+            }
+            function onTouchCancel() {
+                gesture = null;
+                editing = false;
+            }
+            function onScroll(event) {
+                if (!wake.hidden) return;
+                if (gesture && gesture.vertical && event.target === gesture.scroll && Math.abs(gesture.scroll.scrollTop - gesture.scrollTop) >= 8) {
+                    hideFromScroll(true);
+                    return;
+                }
+                if (fling) {
+                    if (Date.now() > fling.until) fling = null;
+                    else if (event.target === fling.scroll && Math.abs(fling.scroll.scrollTop - fling.scrollTop) >= 12) hideFromScroll(true);
+                }
+            }
+            function onWheel(event) {
+                if (!wake.hidden || isEditing() || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                if (!target?.closest?.("[data-conversation-scroll]") || target.closest(SWIPE_IGNORE)) return;
+                if (Math.abs(event.deltaY) >= 8 && Math.abs(event.deltaY) > Math.abs(event.deltaX)) hideFromScroll(false);
             }
             function onClick(event) {
-                if (editing || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
-                const target = event.target;
-                if (!target.closest("[data-conversation-scroll]") ||
-                    target.closest('button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe')) return;
-                if (wake.hidden) showBars(false);
-                else {
-                    // 提示消失后仍按相同的底部范围唤回工具栏。
-                    const box = wake.getBoundingClientRect();
-                    if (event.clientY >= box.top && event.clientY <= box.bottom) reveal();
+                if (suppressClick) {
+                    suppressClick = false;
+                    return;
                 }
+                if (wake.hidden || event.defaultPrevented || doc.getSelection()?.isCollapsed === false) return;
+                const target = event.target;
+                if (!target?.closest || !target.closest("[data-conversation-scroll]") || target.closest(CLICK_IGNORE)) return;
+                reveal();
             }
             wake.addEventListener("click", reveal);
             doc.defaultView.addEventListener("pointerdown", onPointerDown, true);
+            root.addEventListener("touchstart", onTouchStart, { passive: true });
+            root.addEventListener("touchmove", onTouchMove, { passive: true });
+            root.addEventListener("touchend", onTouchEnd, { passive: true });
+            root.addEventListener("touchcancel", onTouchCancel, { passive: true });
+            root.addEventListener("scroll", onScroll, { capture: true, passive: true });
+            root.addEventListener("wheel", onWheel, { passive: true });
             root.addEventListener("click", onClick);
             showBars(startShown);
             return function () {
                 clearTimeout(hintTimer);
                 doc.defaultView.removeEventListener("pointerdown", onPointerDown, true);
+                root.removeEventListener("touchstart", onTouchStart);
+                root.removeEventListener("touchmove", onTouchMove);
+                root.removeEventListener("touchend", onTouchEnd);
+                root.removeEventListener("touchcancel", onTouchCancel);
+                root.removeEventListener("scroll", onScroll, true);
+                root.removeEventListener("wheel", onWheel);
                 root.removeEventListener("click", onClick);
                 wake.remove();
                 guide.remove();
@@ -628,9 +707,12 @@
 			return parts.map(function (part, index) {
 				if (part.kind === "markdown") {
 					const partKey = "markdown:" + String(markdownOrdinal++);
-					const renderMarkdown = options.renderMarkdown || function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
+					const baseMarkdown = options.renderMarkdown || function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
 					const scripted = Boolean(options.scriptLayer && !options.streaming);
-					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, renderMarkdown, scripted) : renderMarkdown(String(part.text || ""), options.scriptLayer ? index : partKey);
+					const rawText = String(part.text || "");
+					const markdown = options.plugin
+						? options.plugin.render(rawText, index, baseMarkdown, scripted)
+						: baseMarkdown(typeof stripPluginCardSlots === "function" ? stripPluginCardSlots(rawText) : rawText, options.scriptLayer ? index : partKey);
 					if (options.scriptLayer) {
 						// 流式期间先保留同结构外壳、不挂载脚本层，结束时就地激活，避免整棵正文树卸载重挂载闪烁。
 						return h(TavernScriptLayerPart, { key: partKey, layer: options.scriptLayer, active: scripted, partIndex: index, text: String(part.text || "") }, markdown);
@@ -682,96 +764,6 @@
 				active ? React.createElement("div", { ref: layer, className: "mes_text dsh-tavern-script-layer", "data-dsh-script-layer": "", "data-session": props.layer.sessionId, "data-mesid": String(props.layer.messageId) }) : null);
 		}
 
-		function TavernAssistantReasoningBox(props) {
-			const h = React.createElement;
-			const live = Boolean(props && props.live);
-			const rawText = String(props && props.text || "");
-			const text = typeof formatTavernReasoningText === "function"
-				? formatTavernReasoningText(rawText, { view: props && props.reasoningView, depth: props && props.depth })
-				: rawText;
-			const canHook = typeof React.useRef === "function";
-			const detailsRef = canHook ? React.useRef(null) : null;
-			const preRef = canHook ? React.useRef(null) : null;
-			const scrollStateRef = canHook ? React.useRef({
-				pinned: true,
-				prevActive: live,
-				lastTop: 0,
-				programmaticTop: null,
-				rafId: 0
-			}) : null;
-			const useEffectHook = canHook ? (typeof React.useLayoutEffect === "function" ? React.useLayoutEffect : React.useEffect) : null;
-			const syncToBottom = canHook ? React.useCallback(function () {
-				const pre = preRef.current;
-				const details = detailsRef.current;
-				if (!pre || !live || !scrollStateRef.current.pinned) return;
-				if (details && details.open === false) return;
-				const floor = Math.max(0, pre.scrollHeight - pre.clientHeight);
-				if (floor <= 0) {
-					scrollStateRef.current.lastTop = pre.scrollTop;
-					return;
-				}
-				if (floor - pre.scrollTop > 1) {
-					pre.scrollTop = pre.scrollHeight;
-					scrollStateRef.current.programmaticTop = pre.scrollTop;
-					scrollStateRef.current.lastTop = pre.scrollTop;
-				}
-			}, [live]) : null;
-			if (canHook) {
-				useEffectHook(function () {
-					const state = scrollStateRef.current;
-					if (live && !state.prevActive) state.pinned = true;
-					state.prevActive = live;
-					if (!text) return;
-					if (typeof requestAnimationFrame !== "function") {
-						syncToBottom();
-						return;
-					}
-					if (state.rafId) return;
-					state.rafId = requestAnimationFrame(function () {
-						state.rafId = 0;
-						syncToBottom();
-					});
-				}, [live, text, syncToBottom]);
-				React.useEffect(function () {
-					return function () {
-						const state = scrollStateRef.current;
-						if (state && state.rafId && typeof cancelAnimationFrame === "function") {
-							cancelAnimationFrame(state.rafId);
-							state.rafId = 0;
-						}
-					};
-				}, []);
-			}
-			const onScroll = canHook ? React.useCallback(function (event) {
-				const el = event && event.currentTarget;
-				if (!el) return;
-				const state = scrollStateRef.current;
-				const top = el.scrollTop;
-				const floor = Math.max(0, el.scrollHeight - el.clientHeight);
-				if (floor - top <= 16) {
-					state.pinned = true;
-				} else if (state.programmaticTop !== null && Math.abs(top - state.programmaticTop) <= 1) {
-					// Ignore async scroll event emitted by syncToBottom when newer chunks grew scrollHeight.
-				} else if (top < state.lastTop - 1 || state.programmaticTop === null) {
-					state.pinned = false;
-				}
-				state.programmaticTop = null;
-				state.lastTop = top;
-			}, []) : undefined;
-			const onToggle = canHook ? React.useCallback(function (event) {
-				if (event && event.currentTarget && event.currentTarget.open && live && scrollStateRef.current.pinned) {
-					syncToBottom();
-				}
-			}, [live, syncToBottom]) : undefined;
-			if (!text) return null;
-			return h("details", {
-				ref: detailsRef || undefined,
-				className: "dsh-tavern-assistant-reasoning",
-				open: live,
-				onToggle: onToggle
-			}, h("summary", null, live ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")), h("pre", { ref: preRef || undefined, onScroll: onScroll }, text));
-		}
-
 		// Third-party plugins: use the public tavernUi API (docs/plugin-api.md), never patch this file; its structure changes freely.
 		function renderTavernAssistantBlocks(input) {
 			const h = React.createElement;
@@ -807,7 +799,10 @@
 					else {
 						const partKey = "markdown:" + String(index);
 						const renderMarkdown = function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: input.sessionId, voiceScope: String(input.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: input.forkStageSource, stageParaBase: (input.blocks || []).slice(0, index).reduce((n, block) => n + (block.kind === "text" ? galParagraphCount(block.text) : 0), 0), stageParaOffset: pluginTextPosition(block.text, offset), interrupted: input.interrupted, voiceAuto: input.voiceAuto, text: text, streaming: input.streaming, labels: tavernMarkdownLabels(codeLabels), codeLabels: codeLabels, fileMentions: input.mentions }); };
-						const markdown = input.plugin ? input.plugin.render(String(block.text || ""), index, renderMarkdown) : renderMarkdown(String(block.text || ""), input.scriptLayer ? index : partKey);
+						const rawText = String(block.text || "");
+						const markdown = input.plugin
+							? input.plugin.render(rawText, index, renderMarkdown)
+							: renderMarkdown(typeof stripPluginCardSlots === "function" ? stripPluginCardSlots(rawText) : rawText, input.scriptLayer ? index : partKey);
 						const wrapped = input.scriptLayer
 							? h(TavernScriptLayerPart, { key: partKey, layer: input.scriptLayer, active: false, partIndex: index, text: String(block.text || "") }, markdown)
 							: (input.plugin ? h(React.Fragment, { key: partKey }, markdown) : markdown);
@@ -817,7 +812,7 @@
 					continue;
 				}
 				if (block.kind === "reasoning") {
-					rendered.push(h(TavernAssistantReasoningBox, { key: index, live: Boolean(input.streaming && index === blocks.length - 1), text: String(block.text || ""), reasoningView: input.reasoningView, depth: input.depth }));
+					rendered.push(h(TavernReasoningBox, { key: index, live: Boolean(input.streaming && index === blocks.length - 1), text: String(block.text || ""), reasoningView: input.reasoningView, depth: input.depth }));
 					continue;
 				}
 				if (block.kind === "image") {
@@ -908,7 +903,6 @@
 			if (images.length === 0 && files.length === 0) return null;
 			const h = React.createElement;
 			const sessionId = props && props.sessionId ? String(props.sessionId) : "";
-			const imageNodes = images.length > 0 ? renderTavernMessageImages(props, images, align || "end") : null;
 			const fileNodes = files.length > 0 ? files.map(function (file, index) {
 				const name = String(file && file.name || "未命名文件");
 				const ext = tavernAttachmentExtension(name);
@@ -931,8 +925,21 @@
 						h("span", { className: "dsh-tavern-user-file-name" }, name),
 						meta ? h("span", { className: "dsh-tavern-user-file-meta" }, meta) : null));
 			}) : null;
-			if (!imageNodes && !fileNodes) return null;
-			return h("div", { className: "dsh-tavern-user-attachments", "data-message-attachments": "true" }, imageNodes, fileNodes);
+			let children;
+			if (Array.isArray(attachments)) {
+				let imageIndex = 0, fileIndex = 0;
+				children = attachments.map(function (block, index) {
+					if (block?.type === "image" && (block.attachment !== undefined || block.preview !== undefined)) {
+						return h(React.Fragment, { key: "image:" + index },
+							renderTavernMessageImages(props, [images[imageIndex++]], align || "end"));
+					}
+					if (block?.type === "file" && (block.attachment !== undefined || block.file !== undefined)) return fileNodes[fileIndex++];
+					return null;
+				});
+			} else {
+				children = [images.length > 0 ? renderTavernMessageImages(props, images, align || "end") : null, fileNodes];
+			}
+			return h("div", { className: "dsh-tavern-user-attachments", "data-message-attachments": "true" }, children);
 		}
 
 		function tavernUserTextForTurn(view, turn, content) {

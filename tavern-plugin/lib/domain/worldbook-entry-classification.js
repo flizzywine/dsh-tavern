@@ -1,5 +1,6 @@
-import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
+import { isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 import { worldBookChannel } from './worldbook-channel.js'
+import { parse } from './lazy-acorn.js'
 
 const MACRO_COMMENT_RE = /\{\{\s*[!?~#/>]*\s*\/\/[^{}]*\}\}/g
 
@@ -50,7 +51,7 @@ export function classifyWorldbookEntry(entry = {}) {
   const body = ejs ? rawBody : stripWorldbookMacroComments(rawBody)
   const decorators = hasWorldbookPreprocessingSyntax(entry)
   const macros = /\{\{|\}\}/.test(body)
-  const program = isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || hasRuntimeLabel(entry) || /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body)
+  const program = isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isCustomWorldbookEntry(entry) || hasRuntimeLabel(entry) || /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body)
   const gateControlled = entry.gateControlled === true
   const dynamic = ejs || decorators || macros || program || gateControlled
   const dependencies = []
@@ -101,9 +102,50 @@ export function isWorldbookRuntimeEntry(entry = {}) {
   if (entry.gateControlled === true) return true
   const rawBody = String(entry.content ?? '')
   const body = /<%|%>/.test(rawBody) ? rawBody : stripWorldbookMacroComments(rawBody)
-  return isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || hasWorldbookPreprocessingSyntax(entry) ||
+  return isMvuUpdateEntry(entry) || isMvuCodeEntry(entry) || isCustomWorldbookEntry(entry) || hasWorldbookPreprocessingSyntax(entry) ||
     hasRuntimeLabel(entry) ||
     /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body) ||
     /<%(?![=-])/.test(body) ||
     /\{\{/.test(body.replace(/\{\{\s*(?:(?:getvar|getglobalvar|hasvar|hasglobalvar)\s*::[^{}]+|char|user)\s*\}\}/gi, ''))
+}
+
+function isSimpleCondition(node) {
+  switch (node.type) {
+    case 'Identifier':
+    case 'Literal': return true
+    case 'MemberExpression': return isSimpleCondition(node.object) && isSimpleCondition(node.property)
+    case 'BinaryExpression':
+    case 'LogicalExpression': return isSimpleCondition(node.left) && isSimpleCondition(node.right)
+    case 'UnaryExpression': return node.operator !== 'delete' && isSimpleCondition(node.argument)
+    case 'CallExpression': return node.callee.type === 'Identifier' && ['Number', 'String', 'Boolean'].includes(node.callee.name) &&
+      node.arguments.every(isSimpleCondition)
+    default: return false
+  }
+}
+
+/** Recognize prose gated by simple EJS if blocks for an existence hint.
+ * Unknown templates and runtime controllers remain undiscoverable on a miss. */
+export function isWorldbookConditionalProse(entry) {
+  if (hasWorldbookPreprocessingSyntax(entry)) return false
+  const parts = String(entry.content ?? '').split(/<%_?([\s\S]*?)[_-]?%>/)
+  if (parts.length < 3) return false
+  let depth = 0, hasConditionalText = false
+  for (let index = 1; index < parts.length; index += 2) {
+    const code = parts[index].trim()
+    if (code === '}') {
+      if (--depth < 0) return false
+    } else {
+      if (!/^if\s*\(/.test(code) || !code.endsWith('{')) return false
+      try {
+        const { body } = parse(code + '\n}', { ecmaVersion: 'latest' })
+        const [branch] = body
+        if (body.length !== 1 || branch.type !== 'IfStatement' || branch.consequent.type !== 'BlockStatement' ||
+            branch.consequent.body.length || branch.alternate || !isSimpleCondition(branch.test)) return false
+      } catch { return false }
+      depth++
+    }
+    if (depth && parts[index + 1].trim()) hasConditionalText = true
+  }
+  const content = parts.filter((_, index) => index % 2 === 0).join('\n')
+  return depth === 0 && hasConditionalText && !/<%|%>/.test(content) && !isWorldbookRuntimeEntry({ ...entry, content })
 }

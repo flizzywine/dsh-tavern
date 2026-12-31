@@ -242,6 +242,17 @@
 				? virtualDomBridge.install({ window: host, document: host.document })
 				: null;
 			const frameElement = frameWindow.frameElement, frameDocument = frameWindow.document;
+			const worldInfoOwnerKey = Symbol.for("dsh-tavern.worldInfoOwner");
+			function syncWorldInfoOwner(facade) {
+				const state = host[worldInfoOwnerKey];
+				if (!state || state.facade === facade) return;
+				state.facade = facade;
+				for (const observer of state.observers) {
+					const modules = observer.deref();
+					if (!modules) state.observers.delete(observer);
+					else for (const sync of modules) sync();
+				}
+			}
 			const bindings = (names || ["SillyTavern", "TavernHelper", "Mvu", "EjsTemplate", "_", "toastr"]).map(function (name) {
 				const previous = Object.getOwnPropertyDescriptor(host, name);
 				if (previous && !previous.configurable) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperHost.22a90a24", { p0: name }) : ("宿主接口不可替换：" + name)));
@@ -269,8 +280,11 @@
                         }
                         descriptor = owner.previous;
                     }
-                    if (!selected) return descriptor && (descriptor.get ? descriptor.get.call(host) : descriptor.value);
-                    return name === "toastr" ? selected.toastr : selected.frameWindow[name];
+                    const value = selected
+                        ? (name === "toastr" ? selected.toastr : selected.frameWindow[name])
+                        : descriptor && (descriptor.get ? descriptor.get.call(host) : descriptor.value);
+                    if (name === "SillyTavern") syncWorldInfoOwner(value);
+                    return value;
                 } };
 				binding.get.tavernHostBinding = binding;
 				return binding;
@@ -289,6 +303,7 @@
 					while (previous?.get?.tavernHostBinding && !previous.get.tavernHostBinding.active) previous = previous.get.tavernHostBinding.previous;
 					if (previous) Object.defineProperty(host, binding.name, previous);
 					else delete host[binding.name];
+					if (binding.name === "SillyTavern" && host[worldInfoOwnerKey]) syncWorldInfoOwner(host.SillyTavern);
 				}
 			}
 			for (const binding of bindings) binding.release = release;

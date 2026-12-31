@@ -334,8 +334,12 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
       const beforeVariables = input.baselineVariables || current.messages[messageId].variables?.[swipeId] || {}
       const afterVariables = transaction.draft.messages[messageId].variables?.[swipeId] || {}
       const editAudit = variableEdit ? auditWidgetVariableResult(input.declarations, baseline.stat_data, afterVariables.stat_data, preparedEdit.expected) : null
+      const execution = dispatched.args?.[2]
+      const executedRows = !variableEdit && execution?.eventId === eventId && execution.command === command
+        && dispatched.args[0] === messageId && Array.isArray(execution.rows)
+        ? execution.rows : undefined
       const validation = typeof input.validate === 'function'
-        ? await input.validate({ before: beforeVariables, after: afterVariables })
+        ? await input.validate({ before: beforeVariables, after: afterVariables, executedRows })
         : null
       if (validation && validation.failures.length > 0) {
         await record('validation-rejected', {

@@ -40,11 +40,11 @@ export function requestIdOf(message) {
   return inputKind(message) === 'player' ? str(message.source.rpcId).trim() : ''
 }
 
-/** Provider request messages are already in surface order: the input is the last one. */
+/** Pre-step inputs are in host admission order. The first owns the round. */
 export function requestIdForMessages(messages) {
   const list = Array.isArray(messages) ? messages : []
-  for (let index = list.length - 1; index >= 0; index--) {
-    if (isTurnInput(list[index])) return requestIdOf(list[index])
+  for (const message of list) {
+    if (isTurnInput(message)) return requestIdOf(message)
   }
   return ''
 }
@@ -57,17 +57,48 @@ export function turnStartIndex(events, turn) {
   return found === undefined ? -1 : found
 }
 
-/** The input event that started this turn, from the session log in event order. */
-export function inputEventForTurn(session, turn) {
-  const events = sessionEvents(session)
+/** Actual surface appends in this turn, including inputs admitted on later steps. */
+export function inputEventsForTurn(session, turn, { firstStepOnly = false } = {}) {
+  const events = Array.isArray(session) ? session : sessionEvents(session)
   const start = turnStartIndex(events, turn)
-  if (start < 0) return null
+  const inputs = []
+  if (start < 0) return inputs
   for (let index = start + 1; index < events.length; index++) {
     const event = events[index]
     if (event?.type === 'turn/end' || event?.type === 'turn/start') break
-    if (isNewTurnInput(event)) return event
+    if (firstStepOnly && event?.type === 'step/start' && Number(event.data?.step) > 1) break
+    if (isNewTurnInput(event) && !event.data.source.repair) inputs.push(event)
   }
-  return null
+  return inputs
+}
+
+export function inputEventForTurn(session, turn) {
+  return inputEventsForTurn(session, turn)[0] ?? null
+}
+
+/** The inbox is the host's durable staging area. A surface append proves
+ * admission, and the latest insertion for its id supplies the original
+ * content, before Tavern's prompt transforms. Edits and moves retain the id. */
+export function playerInputsForTurn(session, turn) {
+  const events = sessionEvents(session)
+  const admitted = inputEventsForTurn(events, turn)
+  if (inputKind(admitted[0]?.data) !== 'player') return []
+  const playerEvents = admitted.filter(isNewPlayerInput)
+  const inputs = playerEvents.map(event => event.data)
+  if (!sessionScanState(events).eventTypes.has('agent/inbox/spliced')) return inputs
+  const unresolved = new Map(inputs.flatMap((message, index) => message.id ? [[message.id, index]] : []))
+  for (let index = events.length - 1; index >= 0 && unresolved.size; index--) {
+    const event = events[index]
+    if (event?.type !== 'agent/inbox/spliced') continue
+    for (const message of event.data?.inserted || []) {
+      const offset = unresolved.get(message?.id)
+      const current = inputs[offset]
+      if (!current || event.seq >= playerEvents[offset].seq || inputKind(message) !== 'player' || requestIdOf(message) !== requestIdOf(current)) continue
+      inputs[offset] = message
+      unresolved.delete(message.id)
+    }
+  }
+  return inputs
 }
 
 export function userMessageForTurn(session, turn) {

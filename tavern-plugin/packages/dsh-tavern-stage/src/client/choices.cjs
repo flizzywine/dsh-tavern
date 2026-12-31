@@ -92,10 +92,19 @@ function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
         const el = rootRef.current;
         if (!el || !active || typeof window === "undefined" || !el.closest || !el.closest("[data-fk-skin-choices]")) return;
         let frame = 0, media = null, stopped = false;
-        const run = () => { frame = 0; if (!stopped && (layout.galSnapChoices(el, window.devicePixelRatio || 1) || layout.galFitChoices(el))) frame = requestAnimationFrame(run); };
+        const rest = new WeakMap();
+        let fieldHeights = new WeakMap();
+        const run = () => {
+            frame = 0;
+            if (stopped) return;
+            if (layout.galSnapChoices(el, window.devicePixelRatio || 1) || layout.galFitChoices(el)) { frame = requestAnimationFrame(run); return; }
+            const inp = el.querySelector?.(":scope > .is-editing .fork-gal-choice-input");
+            if (inp) fieldHeights.set(inp, inp.offsetHeight);
+        };
         const later = () => { if (!stopped && !disposed && !frame) frame = requestAnimationFrame(run); };
         const resize = () => {
             if(stopped||disposed)return;
+            fieldHeights = new WeakMap();
             for (const row of [el, ...el.children]) row.style.removeProperty("--fk-snap-h");
             el.style.removeProperty("--art-choice-fit");
             later();
@@ -113,9 +122,12 @@ function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
         el.style.removeProperty("--art-choice-fit");
         // The settled snaps are a fixed point (the list's snapped height stretches its grid rows): the rows keep theirs, the
         // list starts over, and the passes run here until they settle, before the frame is painted.
-        const rest = new WeakMap(), fieldHeights = new WeakMap();
         resnapRef.current = (closed, opened, retyped) => {
             if(stopped||disposed)return;
+            const field = el.querySelector?.(":scope > .is-editing"), input = field?.querySelector?.(".fork-gal-choice-input");
+            if (!frame && retyped && !closed && !opened && input && fieldHeights.has(input)) {
+                if (Math.abs(input.offsetHeight - fieldHeights.get(input)) <= 0.5) return;
+            }
             if (frame) { cancelAnimationFrame(frame); frame = 0; }
             if (closed && closed !== opened && closed.parentNode === el && rest.has(closed)) {
                 if (rest.get(closed)) closed.style.setProperty("--fk-snap-h", rest.get(closed)); else closed.style.removeProperty("--fk-snap-h");
@@ -128,8 +140,8 @@ function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
             // over; the other bars keep theirs.
             // Only a field that lost height starts over: typing within its lines keeps every bar and the scale as they are (a fit
             // started over on each keystroke measured the field at its old scale and stepped the menu's width back and forth).
-            const field = el.querySelector?.(":scope > .is-editing"), input = field?.querySelector?.(".fork-gal-choice-input");
-            if (retyped && input && input.offsetHeight < (fieldHeights.get(input) ?? 0) - 0.5) { el.style.removeProperty("--art-choice-fit"); field.style.removeProperty("--fk-snap-h"); }
+            let shrunk = false;
+            if (retyped && input && input.offsetHeight < (fieldHeights.get(input) ?? 0) - 0.5) { el.style.removeProperty("--art-choice-fit"); field.style.removeProperty("--fk-snap-h"); shrunk = true; }
             // TextArea fits its text in px at the scale it was typed at: a scale step re-fits it at the new size before measuring.
             const refit = () => { if (!input) return; input.style.height = "auto"; input.style.height = input.scrollHeight + Math.max(0, input.offsetHeight - input.clientHeight) + "px"; };
             const settle = () => {
@@ -140,9 +152,9 @@ function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
                 }
                 return false;
             };
-            if (input && !fieldHeights.has(input)) refit();
+            if (input && (shrunk || !fieldHeights.has(input))) refit();
             const settled = settle();
-            if (input) fieldHeights.set(input, input.offsetHeight);
+            if (settled && input) fieldHeights.set(input, input.offsetHeight);
             if (!settled) later();
         };
         // Fit before the first paint: one pass per frame painted the menu at every in-between size (it jumped on each tab switch).

@@ -1,3 +1,32 @@
+function tavernBgmHeaderTool() {
+    return { id: "header:bgm", label: "BGM", icon: ({ size }) => React.createElement(Icon, { name: "music", size }) };
+}
+
+function saveTavernHeader(next, saved, mobile) {
+    const items = mobile ? mergeMobileHeaderItems(saved, next.items) : next.items;
+    // An explicit opt-out is distinct from a legacy list without a music preference.
+    const hideBgm = !items.includes("header:bgm") && saved.some(id => id === "header:bgm" || id === "header:bgm-off");
+    return displayPreferences.save({ headerItems: { display: next.display, items: hideBgm ? [...items, "header:bgm-off"] : items } });
+}
+
+function tavernDesktopHeaderTools() {
+    return [
+        { id: "header:stage", label: (globalThis.__dshTavernT?.("stageViews.9056a684") ?? "进入舞台"), icon: ({ size }) => React.createElement(Icon, { name: "stage", size }) },
+        { id: "header:sidebar", label: (globalThis.__dshTavernT?.("conversationHeader.openSidebar") ?? "打开右侧栏") }
+    ];
+}
+
+function desktopHeaderItem(id) {
+    return id === "header:stage" || id === "header:sidebar";
+}
+
+// Mobile edits must not remove desktop shortcuts from the shared preference.
+function mergeMobileHeaderItems(saved, next) {
+    const result = next.slice();
+    saved.forEach((id, index) => { if (desktopHeaderItem(id)) result.splice(index, 0, id); });
+    return result;
+}
+
 // Owns header interaction state and releases its observers/listeners on unmount.
 function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openWorldbooks }) {
         function tavernHeaderMenuButton(h, label, iconPath, disabled, onClick) {
@@ -88,7 +117,7 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             const mobile = useTavernMobileHeader();
             const configuredDisplay = header.display === "icon" ? "icon" : "icon-text";
             const display = mobile ? "icon" : configuredDisplay;
-            const items = header.items;
+            const items = header.items.filter(id => id !== "header:bgm-off" && (!mobile || !desktopHeaderItem(id)));
             const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
             const [folded, setFolded] = React.useState([]);
             // 手机上最多保留几个快捷入口（按标题行宽实测，见下方 effect）。
@@ -98,6 +127,32 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             const [dialog, setDialog] = React.useState(false);
             const closeDialog = React.useCallback(function () { setDialog(false); }, []);
             const host = React.useRef(null);
+            // The host mounts its expand action only while the panel is closed.
+            // Keep that action in its own React tree; delegate to it from this row only.
+            const wantsSidebar = items.includes("header:sidebar");
+            const refreshCapacity = React.useRef(null);
+            // One title-row subscription: host changes affect either mobile capacity
+            // or the desktop corner action. Ignore our own fold/measurement writes.
+            const watchRow = React.useCallback(function (changed) {
+                const node = host.current;
+                const row = (mobile || wantsSidebar) && node?.closest('[class*="_titleRow"]');
+                if (!row || typeof MutationObserver !== "function") return () => {};
+                const observer = new MutationObserver(function (records) {
+                    if (!records.some(record => !node.contains(record.target))) return;
+                    if (mobile) refreshCapacity.current?.();
+                    else changed();
+                });
+                const options = { childList: true, subtree: true };
+                if (!mobile) options.attributeFilter = ["disabled", "hidden", "aria-disabled", "aria-hidden"];
+                observer.observe(row, options);
+                return () => observer.disconnect();
+            }, [mobile, wantsSidebar]);
+            const expand = React.useSyncExternalStore(watchRow, function () {
+                if (!wantsSidebar) return null;
+                const row = host.current?.closest('[class*="_titleRow"]');
+                const action = row?.querySelector("[data-conversation-header-corner] button[data-sidebar-right-expand]:enabled");
+                return action && !action.closest("[hidden], [aria-hidden=true], [aria-disabled=true]") ? action : null;
+            });
             const widths = React.useRef(new Map());
             const measuredDisplay = React.useRef("");
             const entries = React.useMemo(function () {
@@ -105,20 +160,38 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 map.set("header:export", { id: "header:export", label: (globalThis.__dshTavernT?.("common.18889679") ?? "导出") });
                 map.set("dsh-tavern:status", { id: "dsh-tavern:status", label: (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态") });
                 catalog.forEach(entry => map.set(entry.id, entry));
+                map.set("header:bgm", tavernBgmHeaderTool());
+                for (const entry of tavernDesktopHeaderTools()) map.set(entry.id, entry);
+                if (expand) map.get("header:sidebar").shortcut = expand.getAttribute("aria-keyshortcuts");
                 return map;
-            }, [catalog]);
-            const visible = items.filter(id => id === "dsh-tavern:status" || id === "header:export" || entries.has(id) || !catalog.length);
+            }, [catalog, expand]);
+            // Mobile keeps its dedicated music slot (or the phone play menu).
+            const visible = items.filter(id => id === "dsh-tavern:status" || id === "header:export" ? true : id === "header:bgm" ? !mobile : id === "header:sidebar" ? !!expand : entries.has(id) || !catalog.length);
+            // BgmChat and GalStageToggle stay mounted to keep their subscriptions and
+            // collapse to :empty-hidden spans when unavailable; skip those empty slots
+            // for ordering, context-menu bounds, and folding gap math.
+            function shownVisible() {
+                const node = host.current;
+                if (!node) return visible;
+                const empty = new Set();
+                for (const slot of node.querySelectorAll("[data-header-item]")) {
+                    if (slot.childElementCount === 0) empty.add(slot.dataset.headerItem);
+                }
+                return empty.size ? visible.filter(id => !empty.has(id)) : visible;
+            }
             // 手机端只要顶栏存在「导出/⋯」入口且其支持合并，就把折叠的快捷入口与「顶栏设置…」统一并入 ⋯，
             // 彻底消除顶栏同时出现 ⋯ 和 ⋮ 两个“更多”按钮的问题；移除导出时再回退显示 ⋮ 兜底。
             const mergeMoreInExport = Boolean(mobile && visible.includes("header:export") && ExportAction && ExportAction.supportsMobileHeaderMerge === true);
             const titleOf = id => (entries.get(id) || {}).label || id.replace(/^[^:]+:/, "");
             function saveHeader(next) {
-                Promise.resolve(displayPreferences.save({ headerItems: next }))
+                Promise.resolve(saveTavernHeader(next, header.items, mobile))
                     .catch(error => tavernErrorHub.report((globalThis.__dshTavernT?.("conversationHeader.0bf3fa8e") ?? "保存顶栏设置"), error));
             }
             function move(id, delta) {
-                const index = items.indexOf(id), target = index + delta;
-                if (index < 0 || target < 0 || target >= items.length) return;
+                const shown = shownVisible();
+                const at = shown.indexOf(id);
+                const index = items.indexOf(id), target = at < 0 ? -1 : items.indexOf(shown[at + delta]);
+                if (index < 0 || target < 0) return;
                 const next = items.slice();
                 [next[index], next[target]] = [next[target], next[index]];
                 saveHeader({ display: configuredDisplay, items: next });
@@ -145,9 +218,10 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 if (measuredDisplay.current !== display) { widths.current.clear(); measuredDisplay.current = display; }
                 function measure() {
                     const buttons = Array.from(node.querySelectorAll("[data-header-item]"));
-                    buttons.forEach(button => { button.style.display = "inline-flex"; });
-                    for (const button of buttons) widths.current.set(button.dataset.headerItem, button.offsetWidth);
-                    buttons.forEach(button => { button.style.display = ""; });
+                    const activeButtons = buttons.filter(button => button.childElementCount > 0);
+                    activeButtons.forEach(button => { button.style.display = "inline-flex"; });
+                    for (const button of activeButtons) widths.current.set(button.dataset.headerItem, button.offsetWidth);
+                    activeButtons.forEach(button => { button.style.display = ""; });
                     const sample = node.appendChild(document.createElement("button"));
                     sample.className = "dsh-tavern-btn dsh-tavern-header-more-button";
                     const style = window.getComputedStyle(node);
@@ -157,16 +231,24 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                     // ⋯ appears only once something folds, so its width is reserved
                     // only then; the default bar looks exactly as it did before.
                     const available = tavernHeaderAvailableWidth(node);
-                    const next = tavernHeaderFold(visible, id => widths.current.get(id) || 0, available, { gap: gap, fixed: TAVERN_HEADER_NOT_FOLDED, moreWidth: moreWidth });
+                    const active = shownVisible();
+                    const next = tavernHeaderFold(active, id => widths.current.get(id) || 0, available, { gap: gap, fixed: TAVERN_HEADER_NOT_FOLDED, moreWidth: moreWidth });
                     setFolded(current => current.length === next.length && current.every((id, index) => id === next[index]) ? current : next);
                 }
+                const schedule = function () { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
                 measure();
-                if (typeof ResizeObserver !== "function") return undefined;
-                const observer = new ResizeObserver(function () { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); });
-                observer.observe(node);
-                const row = node.closest("[class*=\"_titleRow\"]");
-                if (row) observer.observe(row);
-                return function () { observer.disconnect(); cancelAnimationFrame(frame); };
+                const observer = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
+                if (observer) {
+                    observer.observe(node);
+                    const row = node.closest("[class*=\"_titleRow\"]");
+                    if (row) observer.observe(row);
+                }
+                const slotObserver = typeof MutationObserver === "function" ? new MutationObserver(schedule) : null;
+                if (slotObserver) {
+                    for (const slot of node.querySelectorAll("[data-header-item]")) slotObserver.observe(slot, { childList: true });
+                }
+                if (!observer && !slotObserver) return undefined;
+                return function () { observer?.disconnect(); slotObserver?.disconnect(); cancelAnimationFrame(frame); };
             }, [visible.join("|"), display, catalog, mobile, mobileLimit]);
             // 手机上按标题行宽算槽位：行宽减掉宿主自己的固定开销（见
             // tavernHeaderMobileChrome）与同行动态按钮（舞台/BGM、额外宿主 chip），
@@ -190,24 +272,16 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                         setMobileLimit(capacity);
                     });
                 }
+                refreshCapacity.current = syncCapacity;
                 syncCapacity();
                 const node = host.current;
                 const row = node && node.closest ? node.closest("[class*=\"_titleRow\"]") : null;
                 const resize = row && typeof ResizeObserver === "function" ? new ResizeObserver(syncCapacity) : null;
                 if (resize) resize.observe(row);
                 else window.addEventListener("resize", syncCapacity);
-                let observer = null;
-                if (row && typeof MutationObserver === "function") {
-                    observer = new MutationObserver(function (records) {
-                        for (const record of records) {
-                            if (!node.contains(record.target)) { syncCapacity(); return; }
-                        }
-                    });
-                    observer.observe(row, { childList: true, subtree: true });
-                }
                 return function () {
+                    refreshCapacity.current = null;
                     window.cancelAnimationFrame(frame);
-                    if (observer) observer.disconnect();
                     if (resize) resize.disconnect();
                     else window.removeEventListener("resize", syncCapacity);
                 };
@@ -232,17 +306,18 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
             function activate(id, node) {
                 setMore(null);
                 if (id === "header:export") return;
+                if (id === "header:sidebar") { expand?.click(); return; }
                 if (id === "dsh-tavern:status") { props.openStatus(owner); return; }
                 // 世界书按钮弹出快捷面板（「完整」再进右侧栏世界书库）。
                 if (id === "dsh-tavern:worldbooks" && node) { openWorldbooks(node, owner); return; }
                 openPage(props.ctx, id, owner);
             }
-            return { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate };
+            return { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, shownVisible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate };
         }
 
         function TavernHeaderItems(props) {
         const h = React.createElement;
-        const { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate } = useHeaderInteraction(props);
+        const { host, display, mobile, mobileLimit, mergeMoreInExport, items, visible, shownVisible, folded, entries, titleOf, context, more, dialog, closeDialog, setContext, setMore, setDialog, move, remove, activate } = useHeaderInteraction(props);
         const visibleHeaderIds = visible.filter(id => !folded.includes(id));
         const foldedEntries = folded.map(id => ({ id: id, label: titleOf(id) })).filter(entry => entry.id !== "header:export");
         const mergedShortcuts = mergeMoreInExport
@@ -255,7 +330,11 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
         function item(id) {
             const entry = entries.get(id) || { id: id, label: titleOf(id) };
             const label = entry.label || titleOf(id);
-            const content = id === "dsh-tavern:status"
+            const content = id === "header:bgm"
+            ? tavernStageBoundary(label, h(BgmChat, { key: props.sessionId, sessionId: props.sessionId }))
+            : id === "header:stage"
+            ? tavernStageBoundary(label, h(GalStageToggle, { key: props.sessionId, sessionId: props.sessionId }))
+            : id === "dsh-tavern:status"
             ? h(StatusAction, { sessionId: props.sessionId, sessions: props.sessions, open: props.openStatus })
             : id === "header:export"
             ? h(ExportAction, {
@@ -265,12 +344,13 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                 openStatus: props.openStatus,
                 renderSlot: props.renderSlot,
                 mobileHeader: mobile,
+                showBgm: items.includes("header:bgm"),
                 mergedShortcuts: mergedShortcuts,
                 visibleHeaderIds: visibleHeaderIds,
                 onActivateShortcut: mergeMoreInExport ? function (targetId, anchorNode) { activate(targetId, anchorNode || host.current); } : null,
                 onOpenHeaderSettings: mergeMoreInExport ? function () { setContext(null); setMore(null); setDialog(true); } : null
             })
-            : h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-page", title: label, "aria-label": label, onClick: function (event) { activate(id, event.currentTarget); } },
+            : h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-header-page", title: label, "aria-label": label, "aria-keyshortcuts": entry.shortcut, onClick: function (event) { activate(id, event.currentTarget); } },
                 tavernStartIcon(id, entry, 18),
                 h("span", { className: "dsh-tavern-header-action-label" }, label));
             return h("span", {
@@ -280,35 +360,24 @@ function createTavernHeaderFeature({ StatusAction, ExportAction, openPage, openW
                     onContextMenu: function (event) { event.preventDefault(); setMore(null); setContext({ id: id, x: event.clientX, y: event.clientY }); }
                 }, content);
         }
-        function renderHeaderPopup(node) {
-            if (!node) return null;
-            if (typeof portalHeaderMenu === "function") return portalHeaderMenu(node);
-            if (typeof document !== "undefined" && document.body && typeof require === "function") {
-                try {
-                    const dom = require("react-dom");
-                    if (dom && typeof dom.createPortal === "function") return dom.createPortal(node, document.body);
-                } catch (_) {}
-            }
-            return node;
-        }
         function moreMenuStyle(anchor) {
             const vw = (typeof document !== "undefined" && document.documentElement && document.documentElement.clientWidth) || (typeof window !== "undefined" ? window.innerWidth : 0) || 1024;
             const vh = (typeof window !== "undefined" ? window.innerHeight : 0) || 768;
             if (anchor && anchor.rect) {
-                const pos = typeof computeHeaderMenuPlacement === "function"
-                    ? computeHeaderMenuPlacement(anchor.rect, null, { width: vw, height: vh }, { defaultWidth: 180, align: "right" })
-                    : { top: Math.round(anchor.rect.bottom + 6), left: Math.max(12, Math.min(Math.round(anchor.rect.right - 180), vw - 192)), maxHeight: 360 };
+                const pos = computeHeaderMenuPlacement(anchor.rect, null, { width: vw, height: vh }, { defaultWidth: 180, align: "right" });
                 return { position: "fixed", left: pos.left + "px", top: pos.top + "px", right: "auto", bottom: "auto", zIndex: 9999, maxHeight: pos.maxHeight + "px", overflowY: "auto" };
             }
             return undefined;
         }
-        const morePopup = !mergeMoreInExport && more ? renderHeaderPopup(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup", role: "menu", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), style: moreMenuStyle(more) },
+        const morePopup = !mergeMoreInExport && more ? portalHeaderMenu(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup", role: "menu", "aria-label": (globalThis.__dshTavernT?.("conversationHeader.b5fc4c1a") ?? "更多快捷入口"), style: moreMenuStyle(more) },
             foldedEntries.map(entry => h("button", { key: entry.id, type: "button", role: "menuitem", onClick: function () { setMore(null); activate(entry.id, host.current); } }, tavernStartIcon(entry.id, entries.get(entry.id), 15), entry.label)),
             h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
             tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"), TAVERN_HEADER_GEAR_PATH, false, function () { setMore(null); setDialog(true); }))) : null;
-        const contextPopup = context ? renderHeaderPopup(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup dsh-tavern-header-context", role: "menu", style: { position: "fixed", left: Math.min(context.x, (window.innerWidth || 1024) - 190) + "px", top: Math.min(context.y, (window.innerHeight || 768) - 190) + "px", right: "auto", bottom: "auto", zIndex: 9999 } },
-            tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.c0d4e917") ?? "左移"), "M15 6l-6 6 6 6", items.indexOf(context.id) <= 0, function () { setContext(null); move(context.id, -1); }),
-            tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.c16f4a09") ?? "右移"), "M9 6l6 6-6 6", items.indexOf(context.id) >= items.length - 1, function () { setContext(null); move(context.id, 1); }),
+        const shownContext = context ? shownVisible() : visible;
+        const contextIndex = context ? shownContext.indexOf(context.id) : -1;
+        const contextPopup = context ? portalHeaderMenu(h("div", { className: "dsh-tavern-more-menu dsh-tavern-header-popup dsh-tavern-header-context", role: "menu", style: { position: "fixed", left: Math.min(context.x, (window.innerWidth || 1024) - 190) + "px", top: Math.min(context.y, (window.innerHeight || 768) - 190) + "px", right: "auto", bottom: "auto", zIndex: 9999 } },
+            tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.c0d4e917") ?? "左移"), "M15 6l-6 6 6 6", contextIndex <= 0, function () { setContext(null); move(context.id, -1); }),
+            tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.c16f4a09") ?? "右移"), "M9 6l6 6-6 6", contextIndex < 0 || contextIndex >= shownContext.length - 1, function () { setContext(null); move(context.id, 1); }),
             tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"), "M6 6l12 12M18 6L6 18", false, function () { setContext(null); remove(context.id); }),
             h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),
             tavernHeaderMenuButton(h, (globalThis.__dshTavernT?.("conversationHeader.8e071bf4") ?? "顶栏设置…"), TAVERN_HEADER_GEAR_PATH, false, function () { setContext(null); setDialog(true); }))) : null;

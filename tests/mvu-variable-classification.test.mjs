@@ -26,7 +26,7 @@ import {
   projectMvuBackgroundRequest
 } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
 import { checkMvuCard } from '../tavern-plugin/lib/domain/mvu-card-check.js'
-import { isMvuCodeEntry, isMvuUpdateEntry } from '../tavern-plugin/lib/domain/worldbook-mvu-entry.js'
+import { isCustomWorldbookEntry, isMvuCodeEntry, isMvuUpdateEntry } from '../tavern-plugin/lib/domain/worldbook-mvu-entry.js'
 import {
   mvuUpdateRulesFromWorldBook,
   prepareWorldBookRecall
@@ -623,6 +623,38 @@ test('[mvu_code] 世界书前缀在前台检索/注入与后台 mvuUpdateRules �
   })
   const bgRules = await playWb.mvuUpdateRules({ cardPath: 'cards/test.json', macroState: {} }, null, {})
   assert.deepEqual(bgRules, ['好感度随互动变化。'])
+})
+
+test('[dsht-*] 世界书前缀在前台检索/注入、虚拟资料与后台结算中 0 Token 屏蔽，同时不误伤普通 [tag] 条目', async () => {
+  assert.equal(isCustomWorldbookEntry({ comment: '[dsht-loot] 黑风谷掉落表' }), true)
+  assert.equal(isCustomWorldbookEntry({ comment: '02_[DSHT-event] 野外遭遇' }), true)
+  assert.equal(isCustomWorldbookEntry({ comment: '[人物] 林渊' }), false)
+  assert.equal(isCustomWorldbookEntry({ comment: '[地点] 黑风谷' }), false)
+  assert.equal(isCustomWorldbookEntry({ comment: '[custom-note] 普通笔记' }), false)
+  assert.equal(isCustomWorldbookEntry({ comment: '[mvu_code] 说明' }), false)
+
+  const worldBook = {
+    view: {
+      entries: [
+        { ref: 'c1', comment: '[人物] 林渊', content: '青云宗外门弟子。', enabled: true, constant: true, primaryKeys: [] },
+        { ref: 'c2', comment: '[dsht-loot] 黑风谷掉落表', content: 'when: true\n---\n妖狼掉落紫心草。', enabled: true, constant: true, primaryKeys: ['黑风谷'] },
+        { ref: 'c3', comment: '[dsht-recipe] 丹方表', content: '回气丹需聚气草。', enabled: true, constant: false, primaryKeys: ['炼丹'] }
+      ]
+    }
+  }
+
+  const fg = prepareWorldBookRecall({ worldBook, messages: [{ role: 'user', text: '在黑风谷炼丹' }], budget: 4000 })
+  const fgText = JSON.stringify(fg)
+  assert.match(fgText, /青云宗外门弟子/)
+  assert.doesNotMatch(fgText, /妖狼掉落紫心草/)
+  assert.doesNotMatch(fgText, /回气丹需聚气草/)
+
+  const virtualVisible = eligibleVirtualSourceEntries(worldBook, {})
+  assert.equal(virtualVisible.some(e => e.ref === 'c1'), true)
+  assert.equal(virtualVisible.some(e => e.ref === 'c2'), false)
+  assert.equal(virtualVisible.some(e => e.ref === 'c3'), false)
+
+  assert.deepEqual(mvuUpdateRulesFromWorldBook(worldBook), [])
 })
 
 test('card import 导入仅在 data.name 声明角色名的 Chara Card V3 JSON 时按 data.name 命名', async () => {

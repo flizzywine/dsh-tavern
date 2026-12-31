@@ -24,6 +24,7 @@ const VERSION_MESSAGE_FIELDS = Object.freeze([
   'bodyHostRegexApplied',
   'bodyPluginProjection',
   'foregroundToolResults',
+  'toolSettlementResults',
   'worldbookEntries',
   'tavernPluginData'
 ])
@@ -97,8 +98,10 @@ export function snapshotReplyVersion(message, { chat, guidance, existing } = {})
   return entry
 }
 
-function padArray(list, length, fill) {
-  const next = Array.isArray(list) ? list.slice() : []
+function alignArray(list, length, fill) {
+  // swipes is authoritative. Legacy rows may still contain a discarded
+  // version's data at the index the next reply will occupy.
+  const next = Array.isArray(list) ? clone(list.slice(0, length)) : []
   while (next.length < length) next.push(fill())
   return next
 }
@@ -114,11 +117,7 @@ function alignExistingVersions(originalAssistant, originalChat) {
     existingSwipes[currentIndex] = currentSource
   }
 
-  const versions = padArray(
-    Array.isArray(originalAssistant.replyVersions) ? clone(originalAssistant.replyVersions) : [],
-    count,
-    () => null
-  )
+  const versions = alignArray(originalAssistant.replyVersions, count, () => null)
   for (let i = 0; i < count; i++) {
     if (i === currentIndex) {
       versions[i] = snapshotReplyVersion(originalAssistant, {
@@ -134,22 +133,30 @@ function alignExistingVersions(originalAssistant, originalChat) {
   return { swipes: existingSwipes, versions, currentIndex }
 }
 
+function shiftBaseline(entry, drop) {
+  const baseline = entry?.mvuBaseline
+  if (!isPlainObject(baseline) || !Number.isSafeInteger(baseline.swipeId)) return
+  if (baseline.swipeId < drop) delete entry.mvuBaseline
+  else baseline.swipeId -= drop
+}
+
 function trimReplyVersions(message, maxVersions) {
   if (!Number.isSafeInteger(maxVersions) || maxVersions < 1) return
   if (!Array.isArray(message.swipes) || message.swipes.length <= maxVersions) return
   const drop = message.swipes.length - maxVersions
   message.swipes = message.swipes.slice(drop)
-  if (Array.isArray(message.replyVersions)) message.replyVersions = message.replyVersions.slice(drop)
+  if (Array.isArray(message.replyVersions)) {
+    message.replyVersions = message.replyVersions.slice(drop)
+    // Frozen settlement inputs live both on the active message and in
+    // archived versions. Never attach a mismatched baseline to a new slot.
+    for (const version of message.replyVersions) shiftBaseline(version, drop)
+  }
   if (Array.isArray(message.variables)) message.variables = message.variables.slice(drop)
   if (Array.isArray(message.variableEdits)) message.variableEdits = message.variableEdits.slice(drop)
   if (Array.isArray(message.narrativeDamper)) message.narrativeDamper = message.narrativeDamper.slice(drop)
   if (Array.isArray(message.damperState)) message.damperState = message.damperState.slice(drop)
   message.swipeId = Math.max(0, Math.min(message.swipes.length - 1, (Number(message.swipeId) || 0) - drop))
-  if (isPlainObject(message.mvuBaseline) && Number.isSafeInteger(Number(message.mvuBaseline.swipeId))) {
-    const shifted = Number(message.mvuBaseline.swipeId) - drop
-    if (shifted >= 0) message.mvuBaseline.swipeId = shifted
-    else delete message.mvuBaseline
-  }
+  shiftBaseline(message, drop)
 }
 
 /**
@@ -186,11 +193,7 @@ export function appendReplyVersion({
   replacement.replyVersions = [...versions, newVersionEntry]
 
   if (Array.isArray(originalAssistant.variables) || Array.isArray(regeneratedAssistant?.variables)) {
-    const existingVars = padArray(
-      Array.isArray(originalAssistant.variables) ? clone(originalAssistant.variables) : [],
-      priorCount,
-      () => ({})
-    )
+    const existingVars = alignArray(originalAssistant.variables, priorCount, () => ({}))
     const nextVar = Array.isArray(regeneratedAssistant?.variables)
       ? clone(regeneratedAssistant.variables[selectedNew] ?? {})
       : {}
@@ -198,16 +201,12 @@ export function appendReplyVersion({
   }
 
   if (Array.isArray(originalAssistant.variableEdits)) {
-    const existingEdits = padArray(clone(originalAssistant.variableEdits), priorCount, () => null)
+    const existingEdits = alignArray(originalAssistant.variableEdits, priorCount, () => null)
     replacement.variableEdits = [...existingEdits, null]
   }
 
   if (Array.isArray(originalAssistant.narrativeDamper) || Array.isArray(regeneratedAssistant?.narrativeDamper)) {
-    const existingDamper = padArray(
-      Array.isArray(originalAssistant.narrativeDamper) ? clone(originalAssistant.narrativeDamper) : [],
-      priorCount,
-      () => null
-    )
+    const existingDamper = alignArray(originalAssistant.narrativeDamper, priorCount, () => null)
     const nextDamper = Array.isArray(regeneratedAssistant?.narrativeDamper)
       ? clone(regeneratedAssistant.narrativeDamper[selectedNew] ?? regeneratedAssistant.narrativeDamper[0] ?? null)
       : null
@@ -215,11 +214,7 @@ export function appendReplyVersion({
   }
 
   if (Array.isArray(originalAssistant.damperState) || Array.isArray(regeneratedAssistant?.damperState)) {
-    const existingState = padArray(
-      Array.isArray(originalAssistant.damperState) ? clone(originalAssistant.damperState) : [],
-      priorCount,
-      () => null
-    )
+    const existingState = alignArray(originalAssistant.damperState, priorCount, () => null)
     const nextState = Array.isArray(regeneratedAssistant?.damperState)
       ? clone(regeneratedAssistant.damperState[selectedNew] ?? regeneratedAssistant.damperState[0] ?? null)
       : null

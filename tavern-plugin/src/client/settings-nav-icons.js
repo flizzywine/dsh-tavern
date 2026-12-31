@@ -1,9 +1,8 @@
-// 设置 navigation glyphs for the sections the settings shell has no icon for. The shell picks a row's icon from a closed
-// list of its own section ids and draws a gear for every other one, so 手机访问, 酒馆启动器, 语音后端, DSH Tavern, 配图 and
-// 酒馆插件 all looked alike. Until `settings.section` carries an icon, one stylesheet swaps the gear of the ids below for
-// their glyph. The shell lists the slot's entries sorted by `order` (a stable sort), so the stylesheet derives the same
-// list from the same entries and addresses each row by its position; ids not listed here keep the shell's icon.
+// Match the settings shell's stable section order in both host row layouts.
+// The section id is independent of locale, section title and dialog lifetime.
 const SETTINGS_NAV_ICONS = {
+    // 外观
+    "dream-skin": "M8 1.5a6.5 6.5 0 1 0 0 13c1.1 0 1.5-1.2.8-1.95a1.25 1.25 0 0 1 .9-2.12H11A3.5 3.5 0 0 0 14.5 7 6.2 6.2 0 0 0 8 1.5zM4.35 8.25h.1M5.65 5.15h.1M8.9 4.4H9M11.6 7h.1",
     // 手机访问: a phone.
     "pocket": "M5 1.75h6a1 1 0 0 1 1 1v10.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V2.75a1 1 0 0 1 1-1zM7 12.25h2",
     // 酒馆启动器: power — it installs, starts and switches the tavern.
@@ -51,57 +50,14 @@ function isOpaqueSettingsNavBg(value) {
 }
 
 function installSettingsNavMotion(doc) {
-    if (!doc || !doc.body || !doc.defaultView || typeof doc.querySelectorAll !== "function" || typeof attachDomSlidingIndicator !== "function") {
-        return function () {};
-    }
-    const view = doc.defaultView;
-    const Observer = view && view.MutationObserver;
-    if (!Observer) return function () {};
-    const lists = new Map();
-    const listSelector = '[data-shortcut-modal="settings"] nav [class*="_navList"]';
-    const activeSelector = 'button[aria-current="true"], button[aria-current="page"], button[aria-selected="true"], button[class*="_navCellActive"]';
-    let frame = 0, pendingAnimate = false;
-
-    function isIndicatorNode(node) {
-        return Boolean(node && node.nodeType === 1 && typeof node.hasAttribute === "function" && node.hasAttribute("data-dsh-host-tab-indicator"));
-    }
-    function isOwnIndicatorMutation(records) {
-        if (!records || !records.length) return false;
-        for (const record of records) {
-            if (record.type !== "childList") return false;
-            const touched = [...(record.addedNodes || []), ...(record.removedNodes || [])];
-            if (!touched.length || !touched.every(isIndicatorNode)) return false;
-        }
-        return true;
-    }
-    function apply() {
-        const allowAnimate = pendingAnimate;
-        pendingAnimate = false;
-        frame = 0;
-        for (const [list, entry] of Array.from(lists)) {
-            if (list.isConnected) continue;
-            entry.observer.disconnect();
-            entry.indicator.dispose();
-            lists.delete(list);
-        }
-        lists.forEach(function (entry) {
-            entry.indicator.update(allowAnimate);
-        });
-    }
-    function schedule(allowAnimate) {
-        if (allowAnimate) pendingAnimate = true;
-        if (frame) return;
-        frame = view.requestAnimationFrame ? view.requestAnimationFrame(apply) : view.setTimeout(apply, 0);
-    }
-    function watch(list) {
-        if (lists.has(list)) return;
-        const indicator = attachDomSlidingIndicator(list, {
-            doc: doc,
-            view: view,
+    return watchHostTabRows(doc, {
+        selector: '[data-shortcut-modal="settings"] nav [class*="_navList"]',
+        attributes: ["aria-current", "aria-selected", "class"],
+        ignoreSessions: true,
+        indicator: list => ({
             variant: "pill",
-            selector: activeSelector,
+            selector: 'button[aria-current="true"], button[aria-current="page"], button[aria-selected="true"], button[class*="_navCellActive"]',
             watchTheme: true,
-            getKey: function (btn) { return String(btn.textContent || "").trim() || btn; },
             resolveStyle: function (target, _container, win) {
                 const cs = win && typeof win.getComputedStyle === "function" ? win.getComputedStyle(target) : null;
                 const radius = cs && cs.borderRadius && cs.borderRadius !== "0px" ? cs.borderRadius : "10px";
@@ -116,78 +72,10 @@ function installSettingsNavMotion(doc) {
                 if (typeof triggerTransientEnter !== "function" || typeof list.closest !== "function") return;
                 const modal = list.closest('[data-shortcut-modal="settings"]');
                 const optionsEl = modal && typeof modal.querySelector === "function" ? modal.querySelector('[class*="_options"]') : null;
-                if (optionsEl) triggerTransientEnter(optionsEl, "data-dsh-settings-pane-enter", { doc: doc, view: view });
+                if (optionsEl) triggerTransientEnter(optionsEl, "data-dsh-settings-pane-enter", { doc, view: doc.defaultView });
             }
-        });
-        const observer = new Observer(function (records) {
-            if (isOwnIndicatorMutation(records)) return;
-            if (records.some(function (record) {
-                return record.type === "childList" || record.attributeName === "aria-current" || record.attributeName === "aria-selected" || record.attributeName === "class";
-            })) {
-                schedule(true);
-            }
-        });
-        observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-current", "aria-selected", "class"] });
-        lists.set(list, { observer: observer, indicator: indicator });
-        schedule(false);
-    }
-    function discover() {
-        for (const list of doc.querySelectorAll(listSelector)) watch(list);
-        schedule(false);
-    }
-    const settingsModalSelector = '[data-shortcut-modal="settings"]';
-    const ignoreSubtree = "[data-conversation-session], [data-chat-flow], [data-conversation-scroll], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-sidebar-drawer]";
-    const bodyObserver = new Observer(function (records) {
-        if (lists.size > 0) {
-            for (const list of lists.keys()) {
-                if (!list.isConnected) { schedule(false); break; }
-            }
-        }
-        const checkedTargets = new Set();
-        const ignoredTargets = new Set();
-        for (let i = 0; i < records.length; i++) {
-            const record = records[i];
-            if (record.type !== "childList" || !record.addedNodes || !record.addedNodes.length) continue;
-            const target = record.target;
-            if (target && target.nodeType === 1) {
-                if (ignoredTargets.has(target)) continue;
-                if (!checkedTargets.has(target)) {
-                    checkedTargets.add(target);
-                    if (typeof target.closest === "function" && target.closest(ignoreSubtree)) {
-                        ignoredTargets.add(target);
-                        continue;
-                    }
-                }
-            }
-            const added = record.addedNodes;
-            for (let j = 0; j < added.length; j++) {
-                const node = added[j];
-                if (!node || node.nodeType !== 1 || isIndicatorNode(node)) continue;
-                if ((node.matches && node.matches(settingsModalSelector))
-                    || (node.closest && node.closest(settingsModalSelector))
-                    || (node.querySelector && node.querySelector(settingsModalSelector))) {
-                    discover();
-                    return;
-                }
-            }
-        }
+        })
     });
-    bodyObserver.observe(doc.body, { childList: true, subtree: true });
-    discover();
-    return function () {
-        bodyObserver.disconnect();
-        lists.forEach(function (entry) {
-            entry.observer.disconnect();
-            entry.indicator.dispose();
-        });
-        lists.clear();
-        if (frame) {
-            if (view.cancelAnimationFrame) view.cancelAnimationFrame(frame);
-            else view.clearTimeout(frame);
-            frame = 0;
-        }
-        pendingAnimate = false;
-    };
 }
 
 function installSettingsNavIcons(slots, doc) {

@@ -446,6 +446,7 @@ function createConversationSettingsModule({
     }
 
     function TavernConversationSettingsTab(props) {
+        const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
         const owner = props.sessions.subagentAddress(props.sessionId)?.parentSessionId || props.sessionId;
         const mode = useTavernSessionMode(owner);
         const playable = isPlayMode(mode);
@@ -487,7 +488,9 @@ function createConversationSettingsModule({
             } catch (err) { setTemplateError(errorText(err)); }
             finally { setTemplateAction(""); }
         }
-        const page = children => h("div", { className: "fork-tab-scroll" }, h("div", { className: "ap-ui ap-stage dsh-session-settings", role: "region", "aria-label": (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置") }, children));
+        const title = (globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置");
+        const scrollRef = useDshPanelScroll(props.tab, owner);
+        const page = children => h("div", { className: "fork-tab-scroll", ref: scrollRef }, h("div", { className: "ap-ui ap-stage dsh-session-settings", role: "region", "aria-label": title }, children));
         if (!playable) return page(h(EmptyState, { text: (globalThis.__dshTavernT?.("conversationSettings.32432bb0") ?? "请选择一个游玩对话") }));
         const scopeKey = owner + (reloadKey ? ":r" + reloadKey : "");
         const template = h(packUi.Popover, { label: (globalThis.__dshTavernT?.("conversationSettings.06d0f38d") ?? "模板"), className: "dsh-session-template",
@@ -496,12 +499,15 @@ function createConversationSettingsModule({
             content: close => [
                 h(packUi.MenuItem, { key: "save", onClick: () => { close(); void saveAsDefaultTemplate(); } }, (globalThis.__dshTavernT?.("conversationSettings.95389733") ?? "保存目前设置为默认模板")),
                 h(packUi.MenuItem, { key: "restore", onClick: () => { close(); void restoreDefaultTemplate(); } }, (globalThis.__dshTavernT?.("conversationSettings.ffc741d2") ?? "恢复默认模板"))] });
+        const scope = (globalThis.__dshTavernT?.("conversationSettings.4a69040e") ?? "只影响这一局，改动自动保存");
+        const tip = help(title, (globalThis.__dshTavernT?.("conversationSettings.2897704a") ?? "已有对话和变量都会保留。切换预设、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。"));
+        const status = h("span", { className: "ap-save-state", role: "status", "data-state": saveState }, saveState === "saving" ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : saveState === "saved" ? (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") : "");
         return page(h(React.Fragment, null,
-            h("div", { className: "dsh-session-bar" },
-                h("span", { className: "dsh-session-scope" }, (globalThis.__dshTavernT?.("conversationSettings.4a69040e") ?? "只影响这一局，改动自动保存"),
-                    help((globalThis.__dshTavernT?.("common.4b2eeef3") ?? "本局设置"), (globalThis.__dshTavernT?.("conversationSettings.2897704a") ?? "已有对话和变量都会保留。切换预设、模型、结算或联网搜索后，下一次请求要重建缓存，耗时和费用会增加。"))),
-                h("span", { className: "ap-save-state", role: "status", "data-state": saveState }, saveState === "saving" ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : saveState === "saved" ? (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") : ""),
-                template),
+            desktop
+                ? h(DshPanelHeader, { inset: true, title, subtitle: scope, help: tip },
+                    h("div", { className: "dsh-session-bar" }, status, template))
+                : h("div", { className: "dsh-session-bar" },
+                    h("span", { className: "dsh-session-scope" }, scope, tip), status, template),
             templateError ? problemLine((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.adf41aa3", { p0: templateError }) : ("操作失败：" + templateError)))
                 : templateNotice ? h("p", { role: "status", className: "ap-notice dsh-session-notice" }, templateNotice) : null,
             h(SessionConfigSections, { key: scopeKey, sessionId: owner })));

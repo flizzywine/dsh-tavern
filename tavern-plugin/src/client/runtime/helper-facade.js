@@ -75,13 +75,13 @@
 				if (listeners[name]) listeners[name].delete(entry);
 				reportSubscriptions();
 			}
-			function listen(name, handler, position, once) {
+			function listen(name, handler, position, once, officialMvu = false) {
 				name = eventName(name);
 				if (typeof handler !== "function") throw new TypeError((globalThis.__dshTavernT?.("common.7d23103f") ?? "事件监听器必须是函数"));
 				let items = listeners[name] || (listeners[name] = new Set());
 				const scriptId = currentScript().id;
 				let entry = Array.from(items).find(function (item) { return item.scriptId === scriptId && item.handler === handler; });
-				if (!entry) entry = { scriptId: scriptId, handler: handler, once: once === true };
+				if (!entry) entry = { scriptId: scriptId, handler: handler, once: once === true, officialMvu: officialMvu };
 				if (position) items.delete(entry);
 				if (position === "first") listeners[name] = new Set([entry].concat(Array.from(items)));
 				else items.add(entry);
@@ -113,7 +113,7 @@
 				try { for (const entry of items) await invokeEventEntry(name, entry, args); }
 				finally { try { if (notification) notification.checked = previous; } catch (_) {} }
 			}
-			async function emitHostEvent(eventId, name, args, chatActivation) {
+			async function emitHostEvent(eventId, name, args, chatActivation, mvuExecution) {
 				name = eventName(name);
 				// A synthetic empty CHAT_CHANGED resets Official MVU's last-chat guard while
 				// keeping the real chatId; companion UIs must not treat it as leaving the chat.
@@ -124,8 +124,10 @@
 				});
 				for (const entry of items) {
 					if (eventId) post({ type: "dsh-tavern-helper-event-progress", eventId: eventId, scriptId: entry.scriptId, phase: "started" });
-					const listenerArgs = name === "CHAT_CHANGED" && entry.scriptId === "__lwb_task__" && chatActivation !== undefined
+					let listenerArgs = name === "CHAT_CHANGED" && entry.scriptId === "__lwb_task__" && chatActivation !== undefined
 						? args.concat(chatActivation) : args;
+					// Companion listeners keep the public MESSAGE_RECEIVED signature.
+					if (mvuExecution && entry.officialMvu) listenerArgs = args.concat(mvuExecution);
 					try { await invokeEventEntry(name, entry, listenerArgs); }
 					catch (error) {
 						if (error && typeof error === "object" && !error.dshTavernScriptId) error.dshTavernScriptId = entry.scriptId;
@@ -152,6 +154,7 @@
 				clearListener: function (handler) { clearMatching(function (_name, entry) { return entry.handler === handler; }); },
 				clearAll: function () { clearMatching(function () { return true; }); },
 				listen: listen, off: off, emit: eventEmit, emitHost: emitHostEvent,
+				listenOfficialMvu: (name, handler) => listen(name, handler, null, false, true),
 				names: function () { return Object.keys(listeners).filter(function (name) { return listeners[name] && listeners[name].size > 0; }); },
 				subscriptionsFor: function (scriptId) { return Object.keys(listeners).filter(function (name) { return listeners[name] && Array.from(listeners[name]).some(function (entry) { return entry.scriptId === scriptId; }); }); }
 			});

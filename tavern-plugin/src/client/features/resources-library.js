@@ -334,7 +334,7 @@
 				return h("li", Object.assign({ className: "ap-pack-row dsh-tavern-wblib-row dsh-tavern-script-row is-openable", onClick: open }, rowMenu.target),
 					rowMenu.layer,
 					h("span", { className: "ap-pack-title" },
-						h("button", { type: "button", className: "ap-pack-name", title: item.title, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: item.title }) : ("打开 " + item.title)),
+						h("button", { type: "button", className: "ap-pack-name", "data-dsh-list-key": props.listKey, title: item.title, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bb6cc13a", { p0: item.title }) : ("打开 " + item.title)),
 							"aria-keyshortcuts": rowMenu.trigger["aria-keyshortcuts"],
 							onClick: function (event) { event.stopPropagation(); props.onOpen(); } }, item.title),
 						isGlobalStyle ? h("span", { className: "dsh-tavern-script-badge is-global", title: (globalThis.__dshTavernT?.("resourcesLibrary.882a613e") ?? "当前设为全局默认文风参考") }, (globalThis.__dshTavernT?.("resourcesLibrary.6e11572b") ?? "全局文风")) : null,
@@ -470,6 +470,7 @@
 			}
 
 			function TavernResourcesTab(props) {
+				const listReturn = useDshListReturn();
 				const askConfirm = useTavernConfirm(props.sessionId || props.scope?.sessionId);
 				const [resources, setResources] = React.useState([]);
 				const [cards, setCards] = React.useState([]);
@@ -656,20 +657,19 @@
 					: !organization.visible.length ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("resourcesLibrary.cfae0a97") ?? "没有匹配的剧本") })
 					: h("ul", { className: "ap-pack-list dsh-tavern-wblib-list dsh-tavern-script-list", "aria-label": (globalThis.__dshTavernT?.("common.16d62386") ?? "剧本") }, organization.visible.map(function (item) {
 						return h(ScriptLibraryRow, {
-							key: item.path,
+							key: item.path, listKey: listReturn.keyFor(item.path),
 							item: item,
 							busy: busy,
-							onOpen: () => { setOpenedPath(item.path); setReading(false); },
-							onRead: () => { setOpenedPath(item.path); setReading(true); },
+							onOpen: () => { listReturn.remember(item.path); setOpenedPath(item.path); setReading(false); },
+							onRead: () => { listReturn.remember(item.path); setOpenedPath(item.path); setReading(true); },
 							onMention: props.appendMention ? () => props.appendMention("source", item.path, item.title) : null,
 							onRename: () => renameResource(item),
 							onDelete: () => deleteResource(item)
 						});
 					}));
-				return h("div", { className: "fork-tab-scroll dsh-tavern-wblib dsh-tavern-script-lib" },
+				return h("div", { className: "fork-tab-scroll dsh-tavern-wblib dsh-tavern-script-lib", ref: listReturn.ref },
 					h("div", { className: "ap-ui ap-library" },
-						h("header", { className: "ap-head" },
-							h("h2", null, (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库"), h(ScriptLibraryGuide))),
+						h(DshPanelHeader, { inset: true, title: (globalThis.__dshTavernT?.("resourcesLibrary.adba3022") ?? "剧本库"), help: h(ScriptLibraryGuide) }),
 						h("input", { ref: sourceInput, type: "file", style: { display: "none" },
 							onChange: function (event) { const file = event.target.files && event.target.files[0]; importSourceResource(file); event.target.value = ""; } }),
 						organization.toolbar(importButton),

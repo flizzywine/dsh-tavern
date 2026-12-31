@@ -62,6 +62,33 @@ const messages = [
 	{ role: 'assistant', turn: 9, text: '正文' }
 ]
 
+test('0.4.1 story flow separates admission, steering and queue, and keeps legacy echoes', async t => {
+	const p = page(t)
+	const pageData = { storyTranscript: transcript(messages), view: { mode: 'story' }, revision: 1 }
+	const data = p.context.createTavernStoryTranscriptDataModule({ rpc: async () => pageData })
+	const feature = p.context.createTavernStoryTranscriptFeature({ dataModule: data })
+	const legacy = [{ requestId: 'legacy', text: '旧版输入' }]
+	const admitting = [{ requestId: 'a', text: '入轮' }]
+	const steering = [{ id: 'b', source: { kind: 'user', rpcId: 'steer' }, content: [{ type: 'text', text: '插话' }] }]
+	const inbox = { queue: [{ requestId: 'q', text: '仍在排队' }], admitting, steering }
+	const render = (snapshot, props) => React.createElement(feature.StoryTranscriptFlow, {
+		sessionId: 's1', renderNative: () => null, useChat: selector => selector({ legacy: {} }),
+		useSession: selector => selector({ running: true, pendingSubmissions: legacy, ...snapshot }), ...props
+	})
+	const root = await mount(p, render({ inbox }, { admittingInputs: admitting, pendingInputs: steering }))
+	const texts = () => [...p.dom.window.document.querySelectorAll('.dsh-tavern-user-bubble')].map(row => row.textContent)
+	assert.deepEqual(texts(), ['行动', '入轮', '插话'])
+	const waiting = p.dom.window.document.querySelector('[data-story-transition="gen-waiting"]')
+	assert.ok(waiting)
+	const bubbles = p.dom.window.document.querySelectorAll('.dsh-tavern-user-bubble')
+	assert.ok(bubbles[1].compareDocumentPosition(waiting) & 4)
+	assert.ok(waiting.compareDocumentPosition(bubbles[2]) & 4)
+	await act(async () => root.render(render({ inbox: { ...inbox, admitting: [], steering: [] } })))
+	assert.deepEqual(texts(), ['行动'])
+	await act(async () => root.render(render({}, { pendingInputs: steering })))
+	assert.deepEqual(texts(), ['行动', '旧版输入'])
+})
+
 test('宿主先空闲时，落盘信号刷新故事并挡住迟到的旧读取', async t => {
 	const p = page(t)
 	const signals = createSessionSignalTransport()
@@ -333,7 +360,7 @@ test('没有子槽的原生条目继续使用独立的故事注册', async t => 
 	nativeEntries = [{ component: NativeFlow, inject, store, locale: 'chat' }]
 	notify()
 	const flow = registrations.find(entry => entry.options.name === 'conversation.chat.flow')
-	assert.equal(flow.options.priority, -1)
+	assert.equal(flow.options.priority, -1e-6)
 	assert.equal(flow.options.inject, inject)
 	assert.equal(flow.options.store, store)
 	assert.equal(flow.options.locale, 'chat')
@@ -344,8 +371,12 @@ test('没有子槽的原生条目继续使用独立的故事注册', async t => 
 test('游玩 → 卡片 → 游玩保留原生条目的子槽能力', async t => {
 	const p = page(t), { context } = p
 	context.useTavernSessionMode = sessionId => sessionId === 'card-session' ? 'card' : 'story'
+	context.TavernReasoningBox = () => null
+	const story = transcript(messages)
+	story.messages = story.messages.map(entry => entry.message?.role === 'assistant' && entry.message?.turn === 9
+		? { ...entry, nativeTurn: 9 } : entry)
 	const data = context.createTavernStoryTranscriptDataModule({ rpc: async () => ({
-		storyTranscript: transcript(messages), view: { mode: 'story' }, revision: 1
+		storyTranscript: story, view: { mode: 'story' }, revision: 1
 	}) })
 	const feature = context.createTavernStoryTranscriptFeature({ dataModule: data })
 	const NativeFlow = props => {
@@ -353,37 +384,67 @@ test('游玩 → 卡片 → 游玩保留原生条目的子槽能力', async t =>
 		return props.renderSlot('conversation.chat.node', { text: '卡片工作台对话' })
 	}
 	const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
-	const entry = { component: NativeFlow, children }
-	let entries = [entry], notify, dispose
+	const native = { component: NativeFlow, children }
+	let entries = [native], notify, dispose
 	feature.register({ ctx: { effect: run => { dispose = run() } }, slots: {
 		inject: (_key, contribute) => contribute(), entries: () => entries,
 		subscribe: (_key, listener) => { notify = listener; return () => {} },
-		register: () => assert.fail('已有的子槽不能重复注册')
+		register: (options, component) => {
+			const wrapper = { component, options: { priority: options.priority }, registrant: options.registrant }
+			if (options.inject !== undefined) wrapper.inject = options.inject
+			if (options.store !== undefined) wrapper.store = options.store
+			if (options.locale !== undefined) wrapper.locale = options.locale
+			entries.push(wrapper)
+			return () => {
+				const index = entries.indexOf(wrapper)
+				if (index >= 0) entries.splice(index, 1)
+			}
+		}
 	} })
-	assert.notEqual(entry.component, NativeFlow)
-	assert.equal(entry.children, children)
-	const flow = sessionId => React.createElement(entry.component, {
+	const activeEntry = () => entries.find(entry => entry.options?.priority === -1e-6) || entries[0]
+	assert.equal(native.component, NativeFlow)
+	assert.notEqual(activeEntry().component, NativeFlow)
+	assert.equal(activeEntry().children, children)
+	const turnTail = { closing: { finalNode: { messageId: 'm9' } } }
+	const turnTailSource = { subscribe: () => () => {}, getSnapshot: () => turnTail }
+	const flow = sessionId => React.createElement(activeEntry().component, {
 		sessionId,
 		// The host only supplies renderSlot to the entry declaring these children.
-		renderSlot: entry.children && ((name, owner) => {
-			assert.ok(entry.children[name])
-			return React.createElement('div', { 'data-native-node': '' }, owner.text)
+		renderSlot: activeEntry().children && ((name, owner, opts) => {
+			assert.ok(activeEntry().children[name])
+			return React.createElement('div', {
+				'data-native-node': '',
+				'data-native-kind': owner.node?.kind || (opts?.entryKey === 'turn-tail' ? 'turn-tail' : 'text')
+			}, owner.text || owner.node?.key || (opts?.entryKey === 'turn-tail' ? 'turn-tail' : ''))
 		}),
-		useChat: selector => selector({ legacy: {} }), useSession: selector => selector({ running: false })
+		useChat: selector => selector({
+			legacy: {}, order: ['n1'], nodes: new Map([['n1', { key: 'n1', kind: 'compaction' }]]),
+			timeline: { turns: new Map([[9, {
+				turn: 9, data: { source: name => name === 'turn-tail' ? turnTailSource : null }
+			}]]) }
+		}),
+		useSession: selector => selector({ running: false })
 	})
 	const root = await mount(p, flow('play-session'))
 	assert.match(p.dom.window.document.querySelector('main').textContent, /正文/)
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="compaction"]').textContent, 'n1')
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="turn-tail"]').textContent, 'turn-tail')
 	await act(async () => root.render(flow('card-session')))
 	assert.equal(p.dom.window.document.querySelector('[data-native-node]').textContent, '卡片工作台对话')
 	await act(async () => root.render(flow('play-session')))
 	assert.match(p.dom.window.document.querySelector('main').textContent, /正文/)
-	assert.equal(p.dom.window.document.querySelector('[data-native-node]'), null)
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="compaction"]').textContent, 'n1')
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="turn-tail"]').textContent, 'turn-tail')
 	const replacement = { component: NativeFlow, children }
 	entries = [replacement]
 	notify()
-	assert.equal(entry.component, NativeFlow)
-	assert.notEqual(replacement.component, NativeFlow)
+	assert.equal(native.component, NativeFlow)
+	assert.equal(replacement.component, NativeFlow)
+	const replacementEntry = activeEntry()
+	assert.notEqual(replacementEntry.component, NativeFlow)
+	assert.equal(replacementEntry.children, children)
 	dispose()
+	assert.equal(replacementEntry.children, undefined)
 	assert.equal(replacement.component, NativeFlow)
 })
 

@@ -59,7 +59,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   await page.goto('http://tavern.test/')
   if (beforeRender) await page.evaluate(beforeRender)
   let script = await browserReactScript()
-  script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'?modules.react:{});}};`
+  script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'?modules.react:name==='@deepseek-ai/dsh-client-ui-primitives'?{MarkdownText:({text})=>text}:{});}};`
   await page.addScriptTag({ content: script })
   let source = exposeModelSlotGroups ? await readClientSource() : await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   // the core's slot rows component, for a page that also mounts the stage's settings (they take it as an option)
@@ -115,8 +115,11 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
         testSignals.addEventListener(key, listener)
         return () => testSignals.removeEventListener(key, listener)
       } },
-      effect(run, label) { if (label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
-      (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
+      effect(run, label) {
+        // The shell marks desktop and touch layouts even for pages without a viewport hook.
+        if (label === section || label === 'dsh-tavern: ui controllers' || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
+          (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run()
+      },
       slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(_spec, Component) { Settings = Component } }
     }
     window.client.apply(host)

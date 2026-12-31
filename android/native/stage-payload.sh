@@ -9,6 +9,7 @@
 set -euo pipefail
 USR=$(realpath "$1"); SRC=$(realpath "$2"); DSH_HOME=$(realpath "$3"); OUT=$4; DEVICE_ROOT=$5
 HERE=$(cd -- "$(dirname -- "$0")" && pwd)
+REPO=$(cd -- "$HERE/../.." && pwd)
 STAGE="$OUT/stage"
 rm -rf "$STAGE"; mkdir -p "$STAGE/home"
 cp -a "$USR" "$STAGE/usr"
@@ -40,19 +41,60 @@ fi
 NM="$H/runtime/lib/node_modules"
 before=$(du -sm "$STAGE" | cut -f1)
 find "$NM" "$H/profiles" -mindepth 1 -maxdepth 6 -type d \
-  \( -name '*-darwin-*' -o -name '*-win32-*' -o -name '*-linux-x64*' -o -name '*-linux-arm64*' \
+  \( -name '*-darwin-*' -o -name '*-win32-*' -o -name '*-linux-x64*' -o -name '*-linux-arm64*' -o -name '*-linux-arm-*' \
      -o -name '*-linuxmusl-*' -o -name 'sherpa-onnx-linux-*' \) \
   ! -name 'dsh-win32-process' \
   -path '*node_modules*' -prune -exec rm -rf {} +
-# node-pty 的各平台 prebuild（酒馆关了终端，不会加载）。
+# node-pty 的各平台 prebuild 与 Windows conpty（酒馆关了终端，不会加载）。
 # libreoffice-kit 的 darwin/win32 frame-forwarding prebuild（目录名不含前导 -，需单独清理）。
-rm -rf "$NM/node-pty/prebuilds" "$NM/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds"
+rm -rf "$NM/node-pty/prebuilds" "$NM/node-pty/third_party/conpty" "$NM/@deepseek-ai/libreoffice-kit/frame-forwarding/prebuilds"
+# 兜底清理 src/tavern-plugin/node_modules 中已带入的非 Android 预编译包。
+if [ -d "$STAGE/src/tavern-plugin/node_modules" ]; then
+  find "$STAGE/src/tavern-plugin/node_modules" -mindepth 1 -maxdepth 6 -type d \
+    \( -name '*-darwin-*' -o -name '*-win32-*' -o -name '*-linux-x64*' -o -name '*-linux-arm64*' -o -name '*-linux-arm-*' \
+       -o -name '*-linuxmusl-*' -o -name 'sherpa-onnx-linux-*' \) \
+    ! -name 'dsh-win32-process' \
+    -path '*node_modules*' -prune -exec rm -rf {} +
+fi
 # Termux 包里与运行无关的部分。
 rm -rf "$STAGE/usr/include" "$STAGE/usr/share/doc" "$STAGE/usr/share/man" "$STAGE/usr/lib/node_modules/npm" "$STAGE/usr/lib/node_modules/corepack" "$STAGE/usr/lib/cmake" "$STAGE/usr/lib/pkgconfig"
 
 # 1b) 图片处理：sharp 没有 Android 预编译，换成官方 wasm 版（与 sharp 同版本，纯 wasm，跨架构）。
 SHARP_VERSION=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["version"])' "$NM/sharp/package.json")
 python3 "$HERE/fetch-npm-packages.py" "$NM" "@img/sharp-wasm32@$SHARP_VERSION"
+
+# 1c) 执行与 CLI/pack-runtime.sh 相同的运行时去重、启动优化与 esbuild 压缩（必须在 bionic 替身之前，避免压缩改写替身脚本）。
+if [ "${PAYLOAD_SKIP_RUNTIME_OPT:-0}" != 1 ] && [ -f "$REPO/bin/runtime-startup-optimization.mjs" ]; then
+  ESBUILD_PATH="$REPO/node_modules/esbuild/lib/main.js"
+  node --input-type=module - "$REPO/bin/runtime-startup-optimization.mjs" "$NM" "$H/profiles/tavern/node_modules" "$ESBUILD_PATH" "${PAYLOAD_SKIP_MINIFY:-0}" <<'JS'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+const [modPath, runtimeNodeModules, profileNodeModules, esbuildModulePath, skipMinify] = process.argv.slice(2)
+const opt = await import(pathToFileURL(modPath).href)
+const dedupe = opt.deduplicateRuntimePackages({ runtimeNodeModules })
+opt.patchAppBootResolutionCache({ runtimeNodeModules })
+opt.patchClientModulesOnDemand({ runtimeNodeModules })
+opt.patchZodLazyLocales({ runtimeNodeModules })
+opt.patchToolWebLazyTurndown({ runtimeNodeModules })
+opt.patchSessionProjectionCacheLazy({ runtimeNodeModules })
+opt.patchToolCordisLazyCatalog({ runtimeNodeModules })
+const extraDirs = [
+  path.join(profileNodeModules, 'dsh-better-sidebar', 'lib'),
+  path.join(profileNodeModules, 'dsh-pocket', 'lib'),
+].filter(dir => existsSync(dir))
+let minifyNote = 'skip'
+if (skipMinify !== '1' && existsSync(esbuildModulePath)) {
+  const summary = await opt.minifyRuntimePackages({
+    runtimeNodeModules,
+    extraDirs,
+    esbuildModulePath,
+  })
+  minifyNote = `minified=${summary?.minified || 0}`
+}
+console.log(`运行时优化完成：deduplicated=${dedupe.deduplicated}（${dedupe.groups} 组），${minifyNote}`)
+JS
+fi
 
 # 2) 换上 bionic 替身。
 for target in $(find "$H" -type d -path '*node_modules/node-addon-require-builtin' -not -path '*/.pnpm/*/node_modules/*/node_modules/*'); do
@@ -63,6 +105,7 @@ for target in $(find "$H" -type d -path '*node_modules/@deepseek-ai/node-addon-s
 done
 mkdir -p "$STAGE/usr/lib/dsh-android"
 cp -f "$HERE/shims/android-preload.cjs" "$STAGE/usr/lib/dsh-android/preload.cjs"
+cp -f "$HERE/shims/apk-integrity.cjs" "$STAGE/usr/lib/dsh-android/apk-integrity.cjs"
 # 源码热更新工具：放在 usr（只随 APK 更新），不受热更新替换 src 的影响。
 cp -f "$HERE/shims/source-update.mjs" "$STAGE/usr/lib/dsh-android/source-update.mjs"
 cp -f "$HERE/../../tavern-plugin/packages/dsh-tavern/lib/storage-compatibility.mjs" "$STAGE/usr/lib/dsh-android/storage-compatibility.mjs"
@@ -210,12 +253,23 @@ PNPM_VERSION=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["p
 PNPM_DIR=${PAYLOAD_PNPM_DIR:-$HOME/.cache/node/corepack/v1/pnpm/$PNPM_VERSION}
 [ -f "$PNPM_DIR/bin/pnpm.cjs" ] || { echo "找不到 pnpm $PNPM_VERSION（$PNPM_DIR），可用 PAYLOAD_PNPM_DIR 指定" >&2; exit 1; }
 cp -a "$PNPM_DIR" "$STAGE/usr/lib/dsh-android/pnpm"
+# 移除 pnpm 自带的非 Android 平台原生二进制（@reflink / fastlist.exe）。
+rm -rf "$STAGE/usr/lib/dsh-android/pnpm/dist/node_modules/@reflink" "$STAGE/usr/lib/dsh-android/pnpm/dist/vendor"
 pnpm_host() { node "$PNPM_DIR/bin/pnpm.cjs" "$@"; }
 PNPM_FLAGS=(--ignore-scripts --config.minimum-release-age=0 --config.package-import-method=copy --config.confirm-modules-purge=false
   --config.store-dir="${PAYLOAD_PNPM_STORE:-$(pnpm_host store path 2>/dev/null | xargs dirname)}" --reporter=append-only)
 # 2b) 根依赖（安装器自己要用，如 yaml）离线内置；平台参数与手机上更新时相同：sharp 只装 wasm 版。
 rm -rf "$STAGE/src/node_modules"
 ( cd "$STAGE/src" && pnpm_host install --prod --frozen-lockfile --os=android --cpu=arm64 --cpu=x64 --cpu=wasm32 "${PNPM_FLAGS[@]}" ) | tail -1
+# 兜底清理 src / tavern-plugin / agy-link 下的非 Android 预编译目录。
+for dir in "$STAGE/src/node_modules" "$STAGE/src/tavern-plugin/node_modules" "$STAGE/agy-link/node_modules"; do
+  [ -d "$dir" ] || continue
+  find "$dir" -mindepth 1 -maxdepth 6 -type d \
+    \( -name '*-darwin-*' -o -name '*-win32-*' -o -name '*-linux-x64*' -o -name '*-linux-arm64*' -o -name '*-linux-arm-*' \
+       -o -name '*-linuxmusl-*' -o -name 'sherpa-onnx-linux-*' \) \
+    ! -name 'dsh-win32-process' \
+    -path '*node_modules*' -prune -exec rm -rf {} +
+done
 # 2c) 预置 npm 元数据缓存：手机上更新时 pnpm 以 prefer-offline 解析，缓存命中就不联网，只为新增/变化的包取元数据。
 #     在临时副本里只做解析（--lockfile-only），不改载荷里的锁文件。
 META=$(mktemp -d)
@@ -226,17 +280,24 @@ ln -s "$STAGE/src" "$META/src"
 mkdir -p "$META/plugin/packages"
 cp "$STAGE/src/tavern-plugin/package.json" "$META/plugin/"; [ -f "$STAGE/src/tavern-plugin/pnpm-workspace.yaml" ] && cp "$STAGE/src/tavern-plugin/pnpm-workspace.yaml" "$META/plugin/"
 for d in "$STAGE"/src/tavern-plugin/packages/*/; do [ -f "$d/package.json" ] || continue; mkdir -p "$META/plugin/packages/$(basename "$d")"; cp "$d/package.json" "$META/plugin/packages/$(basename "$d")/"; done
-python3 - "$META/plugin/package.json" <<'PY'
-# 宿主 DSH 包在手机上链接到运行时，不需要元数据。
-import json, sys
-p = sys.argv[1]; doc = json.load(open(p))
-for field in ('dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'):
-    for name in list(doc.get(field, {})):
-        if name.startswith('@deepseek-ai/dsh'): doc[field].pop(name)
-json.dump(doc, open(p, 'w'), indent=2)
+python3 - "$META/plugin" <<'PY'
+# 宿主 DSH 包在手机上链接到运行时，且手机端不装 devDependencies，不需要对应元数据。
+import glob, json, os, sys
+root = sys.argv[1]
+manifests = [os.path.join(root, 'package.json')] + glob.glob(os.path.join(root, 'packages', '*', 'package.json'))
+for p in manifests:
+    if not os.path.isfile(p):
+        continue
+    doc = json.load(open(p, encoding='utf-8'))
+    doc.pop('devDependencies', None)
+    for field in ('dependencies', 'optionalDependencies', 'peerDependencies'):
+        for name in list(doc.get(field, {})):
+            if name.startswith('@deepseek-ai/dsh'):
+                doc[field].pop(name)
+    json.dump(doc, open(p, 'w', encoding='utf-8'), indent=2)
 PY
 for dir in "$META/home/.dsh-tavern/profiles/tavern" "$META/plugin"; do
-  ( cd "$dir" && pnpm_host install --lockfile-only --no-frozen-lockfile --config.cache-dir="$STAGE/pnpm-cache" \
+  ( cd "$dir" && pnpm_host install --prod --lockfile-only --no-frozen-lockfile --os=android --cpu=arm64 --cpu=x64 --cpu=wasm32 --config.cache-dir="$STAGE/pnpm-cache" \
       --config.registry=https://registry.npmmirror.com/ "${PNPM_FLAGS[@]}" 2>&1 | grep -E "^(Done|ERR)" ) || echo "警告：预置元数据（$dir）失败，手机上会联网获取" >&2
 done
 rm -rf "$META"
@@ -245,6 +306,8 @@ echo "pnpm $PNPM_VERSION；根依赖 $(du -sm "$STAGE/src/node_modules" | cut -f
 # 2d) 卡片 iframe 每次都加载的 CDN 资源（SillyTavern 兼容样式表）预置进用户数据的静态资源缓存：首次打开卡片不联网。
 #     属于用户数据，覆盖安装时只补缺失的条目。
 node "$HERE/seed-static-cache.mjs" "$STAGE/src" "$H/profile-data/tavern/data/cache/static-assets"
+# 2e) 载荷纯冗余裁剪：去重复字体、src 内同版本软链去重、清理全部 node_modules 非运行开发文件及 src/tavern-plugin .map/.d.ts。
+node "$HERE/prune-payload.mjs" --stage "$STAGE"
 
 # 2b) RUNPATH 改成 $ORIGIN：子进程即使被清空环境（模板 worker 只传 NODE_ENV）也能找到自己的 .so。
 python3 "$HERE/patch-runpath.py" '$ORIGIN/../lib' "$STAGE/usr/bin/node" >/dev/null

@@ -72,6 +72,23 @@ test('整本注入位置仅改全局默认，跟随项自动联动、单独覆�
   assert.equal(entryChannelField(page, 'b').props.value, 'tail')
 })
 
+test('整本注入位置保存期间保留焦点入口，重复点击不会再写入', async () => {
+  let finish
+  const write = new Promise(resolve => { finish = resolve })
+  const page = mountWorldBookDetail({ displayName: '测试书', channel: 'prefix', entries: [] }, { rpc: () => write })
+  const saving = channelButton(page, '注入尾部').props.onClick()
+  assert.equal(channelGroup(page).props['aria-busy'], true)
+  const head = channelButton(page, '注入头部')
+  assert.equal(head.props['aria-disabled'], true)
+  assert.equal(channelButton(page, '注入尾部').props.disabled, undefined)
+  head.props.onClick()
+  finish({})
+  await saving
+  assert.equal(page.calls.length, 1)
+  assert.equal(channelGroup(page).props['aria-busy'], undefined)
+  assert.equal(channelButton(page, '注入尾部').props['aria-checked'], true)
+})
+
 test('条目下拉仅提供跟随当前世界书全局设置与注入头部/注入尾部，清除覆盖传 null', async () => {
   const entries = [
     { ref: 'a', comment: '继承条目', title: '继承条目', content: '甲', enabled: true, constant: true, channel: 'prefix', channelInherited: true, primaryKeys: [], secondaryKeys: [] },
@@ -117,10 +134,18 @@ test('真实浏览器中可切换整本与常驻条目注入位置，非常驻�
   page.on('pageerror', error => pageErrors.push(error))
   await page.goto(String(chunk).trim())
 
-  const group = page.getByRole('group', { name: '整本注入位置' })
+  const group = page.getByRole('radiogroup', { name: '整本注入位置' })
   await group.waitFor()
-  assert.equal(await group.getByRole('button', { name: '自动', exact: true }).count(), 0)
-  await group.getByRole('button', { name: '注入尾部', exact: true }).click()
+  assert.equal(await group.getByRole('radio', { name: '自动', exact: true }).count(), 0)
+  const head = group.getByRole('radio', { name: '注入头部' })
+  const tail = group.getByRole('radio', { name: '注入尾部' })
+  assert.equal(await head.getAttribute('tabindex'), '0')
+  assert.equal(await tail.getAttribute('tabindex'), '-1')
+  await head.press('ArrowRight')
+  await group.locator('[aria-checked="true"]').waitFor()
+  await page.waitForFunction(() => !document.querySelector('.dsh-wbd-channel-seg[aria-busy]'))
+  assert.ok(await tail.evaluate(e => document.activeElement === e))
+  assert.equal(await tail.getAttribute('tabindex'), '0')
   await page.waitForFunction(() => document.querySelector('[aria-label="整本注入位置"] button[aria-pressed="true"]')?.textContent === '注入尾部')
 
   // 非常驻条目 Alice 不展示注入位置选择。
@@ -143,7 +168,7 @@ test('真实浏览器中可切换整本与常驻条目注入位置，非常驻�
   // 刷新页面重新读取真实服务端文档，验证整本全局与单条覆盖均已持久保存。
   await page.reload()
   await group.waitFor()
-  assert.equal(await group.getByRole('button', { name: '注入尾部', exact: true }).getAttribute('aria-pressed'), 'true')
+  assert.equal(await group.getByRole('radio', { name: '注入尾部', exact: true }).getAttribute('aria-pressed'), 'true')
   await page.locator('button.dsh-wbd-entry-main[title="角色库开头"]').click()
   assert.equal(await trigger.locator('.fork-inline-text').innerText(), '注入头部')
 

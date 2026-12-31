@@ -14,6 +14,23 @@ vm.runInContext(dataSource, context)
 vm.runInContext('globalThis.__storyData = { rows: tavernStoryTranscriptRows, streamRows: tavernStoryTranscriptStreamRows, pendingRows: tavernStoryTranscriptPendingRows }', context)
 const data = context.__storyData
 
+test('0.4.1 inbox reconciles local and projected inputs by request, preserving attachment-only messages', () => {
+	const projected = (id, type) => ({
+		id: 'msg-' + id, source: { kind: 'user', rpcId: id },
+		content: [{ type, attachment: { name: id } }]
+	})
+	const a = projected('a', 'image'), b = projected('b', 'file')
+	const rows = data.pendingRows([], [a, b, { requestId: 'a', text: 'local echo' }])
+	assert.deepEqual(Array.from(rows, row => [row.requestId, row.attachments[0].attachment.name]), [['a', 'a'], ['b', 'b']])
+	const committed = [{ role: 'user', requestId: 'a' }, { role: 'user', requestId: 'b' }]
+	assert.equal(data.pendingRows(committed, [a, b]), committed)
+	const remote = { ...a, source: { kind: 'user' } }
+	const remoteRows = data.pendingRows([], [remote, remote])
+	assert.equal(remoteRows.length, 1)
+	const saved = [{ role: 'user', message: remote }]
+	assert.equal(data.pendingRows(saved, [remote]), saved)
+})
+
 const story = (messages, revision = 3) => projectStoryTranscript({
 	chat: { messages }, from: 0, to: messages.length - 1, messageCount: messages.length, revision
 })

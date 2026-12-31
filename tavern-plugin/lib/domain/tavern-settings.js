@@ -108,7 +108,9 @@ export function headerItems(value) {
     if (typeof item !== 'string' || !HEADER_ITEM_PATTERN.test(item)) throw new Error('无效的顶栏设置')
     if (!items.includes(item)) items.push(item)
   }
-  return { display, items: items.slice(0, HEADER_ITEM_LIMIT) }
+  // The formerly fixed music control must not displace a saved shortcut at the limit.
+  let shortcuts = 0
+  return { display, items: items.filter(id => id === 'header:bgm' || id === 'header:bgm-off' || ++shortcuts <= HEADER_ITEM_LIMIT) }
 }
 
 // Stored documents are read leniently: an older or hand-edited value falls back

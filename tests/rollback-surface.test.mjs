@@ -224,3 +224,21 @@ test('an upgraded appended repair body maps its story turn to the administrative
   assert.equal(turns.get(1), 1)
   assert.equal(turns.get(2), 3)
 })
+
+test('rollback shadows every admitted input of the reply without crossing the prior round', () => {
+  const player = (seq, text) => ({
+    seq, type: 'user/message', surfaceOp: 'append',
+    data: { role: 'user', content: [{ type: 'text', text }], source: { kind: 'user' } }
+  })
+  const events = [
+    player(0, 'prior input'),
+    { seq: 1, type: 'assistant/message', data: { turn: 1, message: { source: modelSource() } } },
+    { seq: 2, type: 'turn/start', data: { turn: 2 } },
+    player(3, 'start'),
+    { seq: 4, type: 'tool/result', data: {} },
+    player(5, 'steer'),
+    { seq: 6, type: 'assistant/message', data: { turn: 2, step: 2, message: { source: modelSource() } } },
+    { seq: 7, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } }
+  ]
+  assert.deepEqual(locateRollbackSurface({ events, nodes: [0, 1, 3, 4, 5, 6] }).shadowedSeqs, [3, 4, 5, 6])
+})

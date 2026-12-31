@@ -1,6 +1,6 @@
 // Canonical DSH Tavern engine UI primitives, breakpoints & floating placement utility
 // (see docs/specs/ui-architecture.md §3.3 & §3.4).
-// All visual rules live under `@layer dsh.primitives` in tavern.css using --dsh-ui-* tokens.
+// Base rules use `@layer dsh.primitives`. Panel layout in panels.css shares --dsh-ui-* tokens.
 const DSH_VIEWPORT_PHONE_MAX = 767;
 const DSH_VIEWPORT_TABLET_MAX = 1023;
 const DSH_PHONE_MEDIA_QUERY = "(max-width: " + DSH_VIEWPORT_PHONE_MAX + "px)";
@@ -51,6 +51,111 @@ function placeFloating(anchor, size, view, options) {
     return { top: Math.round(top), left: Math.round(left), maxHeight, up };
 }
 
+// The host unmounts an inactive tab. Save a number with the tab (or with the
+// open Settings dialog), never a DOM reference or a persisted game preference.
+const tavernPanelOffsets = new WeakMap();
+function useDshPanelScroll(tab, sessionId, settingsPage) {
+    const detach = React.useRef(null);
+    return React.useCallback(node => {
+        detach.current?.();
+        detach.current = null;
+        if (!node) return;
+        const owner = settingsPage ? node.closest('[role="dialog"]') : tab;
+        if (!owner) return;
+        let pane = node;
+        if (settingsPage) {
+            // The host owns this scrollport and reuses it for other sections.
+            while (pane && pane !== owner && !/^(auto|scroll)$/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
+            if (!pane || pane === owner) return;
+        }
+        const saved = tavernPanelOffsets.get(owner);
+        const top = saved && saved.sessionId === sessionId ? saved.top : 0;
+        let last = top, stop = null;
+        if (saved || settingsPage) pane.scrollTop = top;
+        const content = settingsPage ? node : pane.firstElementChild;
+        if (top > 0 && content && typeof ResizeObserver === "function") {
+            // Options may arrive in several batches. Do not add the browser's
+            // own anchoring delta to the requested position, or chase the user.
+            const intent = ["pointerdown", "touchstart", "wheel", "keydown", "focusin"];
+            const anchor = content.style.overflowAnchor;
+            content.style.overflowAnchor = "none";
+            const observer = new ResizeObserver(() => {
+                if (stop && Math.abs(pane.scrollTop - top) > 1) pane.scrollTop = top;
+            });
+            const timer = setTimeout(() => stop?.(), 2000);
+            stop = () => {
+                clearTimeout(timer);
+                observer.disconnect();
+                content.style.overflowAnchor = anchor;
+                for (const type of intent) pane.removeEventListener(type, stop, true);
+                stop = null;
+            };
+            for (const type of intent) pane.addEventListener(type, stop, { capture: true, passive: true });
+            observer.observe(content);
+        }
+        // During unmount the host can remove a row before detaching this ref,
+        // clamping scrollTop. Keep the last visible offset, without rerenders.
+        function record() { if (!stop) last = pane.scrollTop; }
+        pane.addEventListener("scroll", record, { passive: true });
+        detach.current = () => {
+            pane.removeEventListener("scroll", record);
+            tavernPanelOffsets.set(owner, { sessionId, top: last });
+            stop?.();
+        };
+    }, [tab, sessionId, settingsPage]);
+}
+
+// A library swaps its scrollport for the detail page. Keep the return point
+// with this tab only. Match by resource identity, even if a refresh reorders it.
+function useDshListReturn(measure, columns) {
+    const desktop = useTavernDesktopUi();
+    const list = React.useRef(null), saved = React.useRef(null);
+    function revealFocus() {
+        const node = list.current, action = node?.ownerDocument.activeElement;
+        if (!action?.hasAttribute("data-dsh-list-key") || !node.contains(action)) return;
+        const bounds = node.getBoundingClientRect(), item = action.getBoundingClientRect();
+        if (item.bottom > bounds.bottom) node.scrollTop += item.bottom - bounds.bottom;
+        else if (item.top < bounds.top) node.scrollTop += item.top - bounds.top;
+    }
+    const ref = React.useCallback(node => {
+        measure?.(node);
+        list.current = node;
+        if (!node || !saved.current) return;
+        const { key, top } = saved.current;
+        saved.current = null;
+        node.scrollTop = top;
+        if (!node.closest("[data-dsh-desktop-ui]")) return;
+        const action = node.querySelector('[data-dsh-list-key="' + CSS.escape(key) + '"]');
+        if (!action || node.ownerDocument.activeElement !== node.ownerDocument.body) return;
+        action.focus({ preventScroll: true });
+        revealFocus();
+    }, [measure]);
+    // A resize while the detail was open can reflow the grid after its first
+    // measurement. Reveal the still-focused card in the resulting column count.
+    React.useLayoutEffect(revealFocus, [columns]);
+    function remember(key) {
+        if (list.current) saved.current = { key, top: list.current.scrollTop };
+    }
+    return { ref, remember, keyFor: key => desktop ? key : undefined };
+}
+
+// Keep file inputs and action buttons mounted across viewport changes. The
+// same title, disclosure and back affordance fit both sidebar and touch sizes.
+function DshPanelHeader({ title, subtitle, help, back, children, inset }) {
+    const h = React.createElement;
+    const heading = h("h2", { className: "dsh-ui-panel-title" }, title, help);
+    const label = back && back.label.replace(/^←\s*/, "");
+    return h(inset ? "header" : "div", { className: "dsh-ui-panel-head" + (inset ? " is-inset" : "") },
+        back ? h("button", {
+            // Release focus when the destination changes, before list restoration.
+            key: label, type: "button", className: "dsh-ui-panel-back", title: label, "aria-label": label,
+            disabled: back.disabled, onClick: back.onClick
+        }, dshCardIcon("chevLeft", 16)) : null,
+        subtitle ? h("div", { className: "dsh-ui-panel-heading" }, heading,
+            h("div", { className: "dsh-ui-panel-subtitle" }, subtitle)) : heading,
+        children);
+}
+
 function DshButton(props) {
     const h = React.createElement;
     const p = props || {};
@@ -58,6 +163,9 @@ function DshButton(props) {
     const size = p.size || "md";
     const cls = [
         "dsh-ui-btn",
+        // Panel skins and touch sizing still select the original class names.
+        p.panel ? "dsh-tavern-btn" : "",
+        p.panel && variant !== "secondary" ? variant : "",
         "is-" + variant,
         "is-" + size,
         p.loading ? "is-loading" : "",
@@ -69,6 +177,7 @@ function DshButton(props) {
         disabled: Boolean(p.disabled || p.loading),
         title: p.title,
         "aria-label": p.ariaLabel || p["aria-label"],
+        "aria-expanded": p["aria-expanded"],
         "aria-pressed": p.pressed != null ? Boolean(p.pressed) : p["aria-pressed"],
         onClick: p.onClick,
         ref: p.buttonRef,
@@ -579,6 +688,109 @@ function attachDomSlidingIndicator(container, options) {
     return { update: update, dispose: dispose };
 }
 
+// Host tabs can be replaced without a React unmount on our side. Watch only
+// their rows for selection changes and discover new rows in added subtrees.
+function watchHostTabRows(doc, { selector, attributes, indicator, layout, subscribe, ignoreSessions }) {
+    const view = doc?.defaultView, Observer = view?.MutationObserver;
+    if (!doc?.body || !Observer) return () => {};
+    const rows = new Map();
+    // data-sidebar-drawer is on the entire mobile shell, including its chat header.
+    const ignored = "[data-chat-flow], [data-conversation-scroll], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-sidebar-scrollport]"
+        + (ignoreSessions ? ", [data-conversation-session]" : "");
+    const isIndicator = node => node.nodeType === 1 && node.hasAttribute("data-dsh-host-tab-indicator");
+    let frame = 0, animate = false;
+    function release(entry) {
+        entry.observer.disconnect();
+        entry.indicator.dispose();
+    }
+    function update() {
+        frame = 0;
+        const allowAnimate = animate;
+        animate = false;
+        for (const [row, entry] of rows) {
+            if (row.isConnected) continue;
+            release(entry);
+            rows.delete(row);
+        }
+        if (!rows.size) return;
+        layout?.(rows.keys());
+        for (const entry of rows.values()) entry.indicator.update(allowAnimate);
+    }
+    function schedule(allowAnimate) {
+        if (allowAnimate) animate = true;
+        if (!frame) frame = view.requestAnimationFrame ? view.requestAnimationFrame(update) : view.setTimeout(update, 0);
+    }
+    function watch(row) {
+        if (rows.has(row) || !row.isConnected) return;
+        const slider = attachDomSlidingIndicator(row, indicator(row));
+        const observer = new Observer(records => {
+            // Ignore our own indicator insertions and theme class updates.
+            for (const record of records) {
+                if (isIndicator(record.target)) continue;
+                if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(isIndicator)) continue;
+                schedule(true);
+                break;
+            }
+        });
+        observer.observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: attributes });
+        rows.set(row, { observer, indicator: slider });
+        schedule(false);
+    }
+    const bodyObserver = new Observer(records => {
+        for (const row of rows.keys()) {
+            if (!row.isConnected) { schedule(false); break; }
+        }
+        // Streaming chat updates and sidebar redraws never require a document scan.
+        const skipped = new Map();
+        for (const { target, addedNodes } of records) {
+            if (!addedNodes.length) continue;
+            if (!skipped.has(target)) skipped.set(target, Boolean(target.closest(ignored)));
+            if (skipped.get(target)) continue;
+            for (const node of addedNodes) {
+                if (node.nodeType !== 1 || isIndicator(node)) continue;
+                if (node.matches(selector)) watch(node);
+                if (node.firstElementChild) for (const row of node.querySelectorAll(selector)) watch(row);
+            }
+        }
+    });
+    bodyObserver.observe(doc.body, { childList: true, subtree: true });
+    for (const row of doc.querySelectorAll(selector)) watch(row);
+    const unsubscribe = subscribe?.(() => schedule(false));
+    return function () {
+        unsubscribe?.();
+        bodyObserver.disconnect();
+        rows.forEach(release);
+        rows.clear();
+        if (frame) {
+            if (view.cancelAnimationFrame) view.cancelAnimationFrame(frame);
+            else view.clearTimeout(frame);
+        }
+    };
+}
+
+// Tabs and single-choice rows share one Tab stop. Use item positions for
+// keyboard focus so ids need not be CSS selectors and disabled items are skipped.
+function dshChoiceNavigation(count, selected, disabledAt, select, vertical = false) {
+    const enabled = [];
+    for (let i = 0; i < count; i++) if (!disabledAt(i)) enabled.push(i);
+    const stop = enabled.includes(selected) ? selected : enabled[0];
+    function onKeyDown(event) {
+        if (!enabled.length || event.defaultPrevented || event.nativeEvent?.isComposing) return;
+        const at = enabled.indexOf(stop);
+        let next;
+        if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = enabled.length - 1;
+        else if (event.key === "ArrowRight" || (vertical && event.key === "ArrowDown")) next = at + 1;
+        else if (event.key === "ArrowLeft" || (vertical && event.key === "ArrowUp")) next = at - 1;
+        else return;
+        event.preventDefault();
+        const index = enabled[(next + enabled.length) % enabled.length];
+        event.currentTarget.querySelectorAll(":scope > button")[index]?.focus();
+        if (index !== selected) select(index);
+    }
+    return { stop, onKeyDown };
+}
+
 function DshTabs(props) {
     const h = React.createElement;
     const p = props || {};
@@ -589,22 +801,8 @@ function DshTabs(props) {
         selector: 'button[aria-selected="true"]',
         deps: [items.length],
     });
-    function onKeyDown(event) {
-        if (!items.length) return;
-        const enabled = items.filter(item => !item.disabled);
-        if (!enabled.length) return;
-        const idx = enabled.findIndex(item => item.id === p.value);
-        let next = null;
-        if (event.key === "ArrowRight") next = enabled[(idx + 1 + enabled.length) % enabled.length];
-        else if (event.key === "ArrowLeft") next = enabled[(idx - 1 + enabled.length) % enabled.length];
-        else if (event.key === "Home") next = enabled[0];
-        else if (event.key === "End") next = enabled[enabled.length - 1];
-        if (!next) return;
-        event.preventDefault();
-        if (typeof p.onChange === "function") p.onChange(next.id);
-        const btn = listRef.current && listRef.current.querySelector('[data-dsh-tab="' + String(next.id).replace(/"/g, '\\"') + '"]');
-        if (btn && typeof btn.focus === "function") btn.focus();
-    }
+    const { stop, onKeyDown } = dshChoiceNavigation(items.length, items.findIndex(item => item.id === p.value),
+        i => items[i].disabled, i => p.onChange?.(items[i].id));
     const cls = ["dsh-ui-tabs", p.className || ""].filter(Boolean).join(" ");
     return h("div", {
         ref: listRef,
@@ -612,7 +810,7 @@ function DshTabs(props) {
         role: "tablist",
         "aria-label": p.label || p["aria-label"],
         onKeyDown,
-    }, sliding.element, items.map(item => {
+    }, sliding.element, items.map((item, index) => {
         const selected = item.id === p.value;
         return h("button", {
             key: item.id,
@@ -620,7 +818,7 @@ function DshTabs(props) {
             role: "tab",
             "data-dsh-tab": item.id,
             "aria-selected": selected,
-            tabIndex: selected ? 0 : -1,
+            tabIndex: index === stop ? 0 : -1,
             disabled: Boolean(item.disabled),
             className: "dsh-ui-tab" + (selected ? " is-active" : ""),
             onClick: () => { if (!item.disabled && typeof p.onChange === "function") p.onChange(item.id); },

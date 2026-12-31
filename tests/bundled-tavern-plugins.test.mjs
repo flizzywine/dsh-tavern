@@ -497,3 +497,30 @@ test('白手套随酒馆加载，升级保留单独停用标记与插件数据�
   assert.equal(install().action, 'skipped')
   assert.equal(existsSync(fresh.target), false)
 })
+
+test('已拆出为独立插件的旧纸上剧场内置副本在同步时自动清理，保留用户独立安装目录', t => {
+  const sourceRoot = fileURLToPath(new URL('..', import.meta.url))
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-paper-retired-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+  const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+  writeFileSync(path.join(profileDir, 'package.json'), '{}')
+
+  const target = path.join(dataRoot, 'plugins', 'dsh-tavern-paper-theater')
+  mkdirSync(target, { recursive: true })
+  writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name: 'dsh-tavern-paper-theater', version: '0.2.0' }))
+  writeFileSync(path.join(target, SOURCE_FILE), JSON.stringify({ kind: 'builtin', bundled: true }))
+
+  const retired = installBundledTavernPlugins({ sourceRoot, dataRoot, profileDir, packageName: 'dsh-tavern-paper-theater', logger: quiet })
+  assert.equal(retired.length, 1)
+  assert.equal(retired[0].action, 'retired')
+  assert.equal(existsSync(target), false)
+
+  // 用户通过 ZIP 独立安装（不含 builtin 标记）时必须原样保留。
+  mkdirSync(target, { recursive: true })
+  writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name: 'dsh-tavern-paper-theater', version: '0.2.0' }))
+  const kept = installBundledTavernPlugins({ sourceRoot, dataRoot, profileDir, packageName: 'dsh-tavern-paper-theater', logger: quiet })
+  assert.equal(kept.length, 0)
+  assert.equal(existsSync(target), true)
+})

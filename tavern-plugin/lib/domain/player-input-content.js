@@ -18,3 +18,14 @@ export function projectPlayerContent(content, text, { fallback = true } = {}) {
   if (!result.length && fallback) result.push({ type: 'text', text: '（玩家已更新酒馆运行状态）' })
   return result
 }
+
+/** New multi-input rounds mark their contiguous player rows explicitly.
+ * Older records continue to use the nearest player input. */
+export function storyRoundInputIndex(messages, replyIndex) {
+  const last = messages[replyIndex - 1]
+  const turn = messages[replyIndex]?.turn
+  let index = replyIndex - 1
+  if (last?.role !== 'user' || !turn || last.inputTurn !== turn) return index
+  while (messages[index - 1]?.role === 'user' && messages[index - 1].inputTurn === turn) index--
+  return index
+}

@@ -300,7 +300,7 @@ function createMockHostRuntime({ mode, dataRoot, version }) {
   }
 }
 
-for (const previewVersion of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']) {
+for (const previewVersion of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
   test(`cross-version .dshtransfer portable roundtrip (${previewVersion}): 0.3 export -> 0.4 sessionData.create/createFromData -> 0.4 export (no environment/change) -> strict 0.2/0.3 import`, async t => {
     const root = await mkdtemp(path.join(tmpdir(), 'dsh-040-xver-portable-'))
     t.after(() => rm(root, { recursive: true, force: true }))
@@ -398,7 +398,34 @@ const nativeVersion = process.env.DSH_BOOT_MODULE
   ? createRequire(process.env.DSH_BOOT_MODULE)('@deepseek-ai/dsh-app-boot/package.json').version
   : ''
 
-test('real DSH 0.4.0: dsh-app-boot loadOverlayPatches + composeEntries verifies cordis.patch.yml defaults, user overrides, auxiliary-model slot runtime, and 0.2/0.3 skip warnings', { ...native, skip: !isPreviewHost(nativeVersion) }, async t => {
+test('real DSH web presets keep Tavern as default with or without preset-cordis', native, async t => {
+  const host = createRequire(process.env.DSH_BOOT_MODULE)
+  const { composeEntries, loadOverlayPatches } = await import(pathToFileURL(process.env.DSH_BOOT_MODULE).href)
+  let webDir
+  try { webDir = path.dirname(host.resolve('@deepseek-ai/dsh-web-app/cordis.patch.yml')) }
+  catch (error) {
+    if (error.code === 'MODULE_NOT_FOUND') return t.skip('host lacks the web bundle')
+    throw error
+  }
+  const webPatches = host(path.join(webDir, 'package.json')).dsh.bundle.patch
+  const layers = [
+    host.resolve('@deepseek-ai/dsh-base/cordis.patch.yml'),
+    ...[webPatches].flat().map(file => path.join(webDir, file)),
+    TAVERN_PATCH_PATH,
+  ].map(file => loadOverlayPatches('dsh-tavern-test', file))
+  const rows = composeEntries(layers)
+  assert.equal(rows.find(row => row.id === 'agent-preset-registry').config.default, 'tavern')
+  for (const id of ['tavern', 'tavern-background']) {
+    const row = rows.find(row => row.id === 'preset-' + id)
+    assert.equal(row.config.id, id)
+    assert.notEqual(row.disabled, true)
+  }
+  for (const row of rows.filter(row => ['preset-ptc', 'preset-cordis'].includes(row.id))) {
+    assert.equal(row.disabled, true, row.id)
+  }
+})
+
+test('real DSH 0.4: dsh-app-boot loadOverlayPatches + composeEntries verifies cordis.patch.yml defaults, user overrides, auxiliary-model slot runtime, and 0.2/0.3 skip warnings', { ...native, skip: !isPreviewHost(nativeVersion) }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const bootRequire = createRequire(process.env.DSH_BOOT_MODULE)
   const { boot, composeEntries, loadOverlayPatches } = await import(bootUrl.href)

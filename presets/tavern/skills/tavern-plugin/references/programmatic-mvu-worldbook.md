@@ -29,6 +29,8 @@ export function apply(ctx) {
 - 正文提交后，宿主 MVU 结算收集工具和模型操作。可选的 `modulate` 可返回 `{ operations }` 调整整份模型建议，`tick` 根据更新后的 `state` 返回本次推进操作数组。随后计算 `derived`，再执行已有插件可用的手写 `derive`。写入交由宿主结算事务提交。`/force` 会跳过 `modulate` 和 `tick`，声明式派生仍会重算。结算可能重试，回调用提供的状态与 `seededRandom`（需要随机时），避开系统时钟、直接写盘或其他外部副作用。开局画面所需的值在初值里备齐。
 - 分段补交时，宿主把保留的模型原始提议和补交项合在一起，从本轮起点重新结算。`modulate` 可用 `getOperation('/路径')` 读取相关提议，独立字段的先后顺序可能随补交改变。模型增量与 `codeDeltas` 恰好抵消时也保留原始提议。如果 `modulate` 改变操作数量或路径顺序，校验失败时需要整批重交。只改 `move.from` 也算改变路径。
 - 程序管理路径会从普通后台变量结算的模型输入中过滤。前台正文的变量目录、值和更新提示另有可见性规则，需要展示的值按 `foregroundVisible` 控制，需隐藏的路径可用 `foregroundHidden`，程序更新提示可用 `hideCodeUpdatesFromForeground` 控制。变量计算与给模型的叙事资料分别设置。
+- `tick(ctx)` 可从 `ctx.toolSettlementResults ?? []` 读取本插件在当前正文版本已提交的[前台工具结果](plugin-api-cards.md)。每项为 `{ id, tool, requestId, callId, branchId, data }`。顺序与原生工具结果写入顺序相同。用宿主生成的 `id` 区分真实执行，`callId` 只用于关联原生工具记录。把规则结果作为本轮变量操作返回，重开和重投会读到同一批记录。
+- 未完成、取消或未采用的正文不会提交工具结果。重生成的结果绑定到新的正文版本，切回旧版本可读取它自己的记录。手动编辑正文会丢弃该版的工具结果，自动精修保留原有记录。旧存档没有此字段，可以继续正常结算。
 
 ### 可选：保存面板时同步派生值
 
@@ -72,5 +74,14 @@ ctx.tavern.registerWorldbookGate(({ stage, statData, entries }) => {
 ```
 
 启用后仍只作为世界书中的说明保存，详情里归到「程序管理」。标题标记本身不执行正文、注册控制器或声明变量所有权。原生游玩时，正文提示、`query_lorebook` 与后台变量更新提示都排除这类条目，闸门也不能把它送给模型。后台需要遵守的叙事判断写进 `[mvu_update]`，正文需要知道的事实写进合适的普通条目。
+
+## 插件自定义数据表 · `[dsht-*]` 与 `[tag]` 分组
+
+如果希望把随机事件表、掉落表、配方表、剧情 DAG 等结构化数据留在世界书里供作者可视化编辑，同时确保它们**绝不进入常规前后台召回与世界书 Skill（0 Token）**，可以把条目标题以 `[dsht-<类型>]` 开头（例如 `[dsht-event]`、`[dsht-loot]`、`[dsht-recipe]`）：
+
+- 宿主原生在前台召回、后台结算、世界书 Skill 派生与 `query_lorebook` 中过滤所有 `[dsht-*]` 条目；
+- 普通社区条目（如 `[人物]`、`[地点]`、`[设定]`）不受影响，照常参与召回；
+- 与只读的 `[mvu_code]` 不同，`[dsht-*]` 在世界书详情页保持**可编辑**，且仍允许插件通过 `registerWorldbookGate` 驱动其界面上的「程序开启 / 程序关闭」状态徽章，并由插件通过 `ctx.tavern.worldbook.listEntries(gameId)` 自行读取与解析；
+- 世界书详情页会自动按标题开头的 `[tag]` 归类折叠展示（内置标签如 `[world_event]` →「世界事件」、`[tool_module]` →「工具模块」、`[initvar]` →「初始变量」，其余自定义 `[dsht-*]` 或普通 `[tag]` 按原标签名成组）。
 
 在隔离新局中检查开局初值、一次结算后的派生值、闸门开启和关闭时的前台请求，以及后台请求是否只读到应有的更新规则。兼容卡的脚本处理范围见 [SillyTavern 人物卡兼容原理](https://github.com/flizzywine/dsh-tavern/wiki/SillyTavern人物卡兼容原理)。

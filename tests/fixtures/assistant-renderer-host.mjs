@@ -6,7 +6,9 @@ import { parse } from 'acorn'
 export async function assistantRendererHostScript(source) {
   source ??= await readFile(new URL('../../tavern-plugin/src/client/features/assistant-renderer.js', import.meta.url), 'utf8')
   const feature = parse(source, { ecmaVersion: 'latest' }).body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'createTavernAssistantRendererFeatureModule')
+  const reasoningBox = await readFile(new URL('../../tavern-plugin/src/client/ui/reasoning-box.js', import.meta.url), 'utf8')
   return `
+${reasoningBox}
 const noop = () => {};
 const liveTavernView = {getSnapshot: () => ({view: null})};
 const useLiveTavernView = () => ({view: null});

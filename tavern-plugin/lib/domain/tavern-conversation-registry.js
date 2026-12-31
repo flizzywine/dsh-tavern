@@ -368,7 +368,6 @@ export function createTavernConversationRegistry(options = {}) {
         rows.push(chatSummary(chat))
         return { ...index, chats: rows }
       }))
-      return chat
     } catch (error) {
       if (linked) {
         await store.updateLinks(function (value) {
@@ -381,6 +380,8 @@ export function createTavernConversationRegistry(options = {}) {
       if (chatWritten) await store.removeChat(chat.id).catch(function () {})
       throw error
     }
+    if (sessionId) options.onSessionBound?.(chat)
+    return chat
   }
 
   async function sync(chat, options = {}) {
@@ -625,6 +626,7 @@ export function createTavernConversationRegistry(options = {}) {
       return changed ? current : undefined
     })
     missing.delete(nextId)
+    options.onSessionBound?.(authoritative)
     return authoritative
   }
 

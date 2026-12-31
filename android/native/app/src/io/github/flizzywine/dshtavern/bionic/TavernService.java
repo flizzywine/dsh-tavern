@@ -250,6 +250,8 @@ public final class TavernService extends Service {
         LiveStatusController live = LiveStatusController.get(this);
         live.ensureChannel();
         live.setEnabled(prefs().getBoolean(SessionNotifier.PREF_LIVE_ENABLED, true));
+        // 启动时尽快执行 Java 侧 APK 直读与组件校验，供启动页与免责弹窗读取。
+        new Thread(() -> ApkIntegrity.verifyLocal(getApplicationContext()), "apk-integrity").start();
     }
 
     private int statIcon() {
@@ -499,11 +501,19 @@ public final class TavernService extends Service {
         }
     }
 
-    /** 处理 Node 服务端输出的 DSH_NATIVE_EVENT 单行事件，驱动按需唤醒锁、实时状态与会话提醒。 */
+    /** 处理 Node 服务端输出的 DSH_NATIVE_EVENT 单行事件，驱动按需唤醒锁、实时状态、会话提醒与双端 APK 校验汇总。 */
     private void handleNativeServerEvent(String jsonPayload) {
         try {
             JSONObject ev = new JSONObject(jsonPayload);
             String kind = ev.optString("kind", "");
+            if ("apk_integrity".equals(kind)) {
+                ApkIntegrity.Report merged = ApkIntegrity.mergeNodeEvent(ev);
+                log("双端安装包校验（Node 直读）："
+                        + (merged.nodeTampered
+                        ? "发现异常（" + String.join(", ", merged.reasons) + "）"
+                        : "签名与结构正常"));
+                return;
+            }
             String sid = ev.optString("sessionId", "");
             String title = ev.optString("title", "");
             int active = Math.max(0, ev.optInt("activeCount", activeTurnsCount));
@@ -693,7 +703,7 @@ public final class TavernService extends Service {
             File[] children = profile.listFiles();
             if (children != null) for (File child : children) if (!child.getName().equals("cordis.patch.yml")) deleteTree(child);
         }
-        status = upgrade ? status : "首次启动，正在解压（约 1.3 GB，通常二三十秒）";
+        status = upgrade ? status : "首次启动，正在解压程序文件（通常十余秒）";
         progress = 0;
         TarExtractor extractor = new TarExtractor(root, path -> !isProgram(path),
                 path -> (keepSource && path.startsWith("src/")) || (keepAgyLink && path.startsWith("agy-link/")));
@@ -1370,6 +1380,11 @@ public final class TavernService extends Service {
         }
         // 调试钩子：files/t/extra-env 里的 KEY=VALUE 追加进环境（验收用的固定输出模型、测试用的更新源）。
         env.putAll(extraEnv());
+        // 双端 APK 完整性校验路径（放在 extraEnv 之后，避免被外部配置覆盖；Node 侧仍会通过 /proc/<ppid>/maps 交叉核验）。
+        String apkPath = getApplicationInfo() != null ? getApplicationInfo().sourceDir : null;
+        if (apkPath != null && !apkPath.isEmpty()) {
+            env.put("DSH_ANDROID_APK_PATH", apkPath);
+        }
     }
 
     /** 为当前激活的 DSH 运行时槽位解析独立的 Node 编译缓存目录（位于程序区 runtimes/<id>/cache/，删槽位时随目录清理）。 */
@@ -1959,9 +1974,13 @@ public final class TavernService extends Service {
                     String agyPart = "dsh-agy-link v" + agyCur.optString("version") + (aRev.isEmpty() ? "" : " · " + aRev);
                     curPart = curPart.isEmpty() ? agyPart : curPart + "；" + agyPart;
                 }
+                String signerWarn = ApkIntegrity.currentReport().remoteMismatch
+                        ? "\n⚠ 当前安装包签名与官方发布版不一致，无法直接覆盖更新；请先通过「高级 → 救援存档」备份，再卸载前往官方发布页下载免费无广告正版。"
+                        : "";
                 updateMessage = "已是最新" + (curPart.isEmpty() ? "" : "（" + curPart + "）")
                         + (warning.isEmpty() ? "" : "\n" + warning)
-                        + extraNote;
+                        + extraNote
+                        + signerWarn;
             }
         } catch (Throwable t) {
             updateState = "error";
@@ -2023,12 +2042,16 @@ public final class TavernService extends Service {
 
     private boolean apkOffered(JSONObject feed) {
         try {
-            if (feed.optLong("versionCode") <= versionCode()) return false;
             String want = feed.optString("signer").replace(":", "").trim().toLowerCase(Locale.ROOT);
-            if (!want.isEmpty() && !want.equals(signerDigest())) {
-                log("新版安装包的签名与本机安装的不同（调试版与正式版不能互相覆盖），不提示");
-                return false;
+            String actual = signerDigest();
+            if (!want.isEmpty()) {
+                ApkIntegrity.recordRemoteSignerCheck(want, actual);
+                if (!want.equals(actual)) {
+                    log("新版安装包的签名与本机安装的不同（非官方签名或调试版不能直接覆盖安装），不提示覆盖更新");
+                    return false;
+                }
             }
+            if (feed.optLong("versionCode") <= versionCode()) return false;
             return true;
         } catch (Exception e) {
             return false;

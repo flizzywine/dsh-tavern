@@ -32,11 +32,17 @@
         function useTavernPlayerInputSubmitting(props) {
             const snapshot = () => tavernPlayerInputAdmissions.pending(props.sessionId);
             const local = React.useSyncExternalStore(tavernPlayerInputAdmissions.subscribe, snapshot, snapshot);
-            const accepted = props.useSession(state => Boolean(state?.pendingSubmissions?.length));
+            const accepted = props.useSession(state => state?.inbox
+                ? Boolean(state.inbox.latestLocalChat)
+                : Boolean(state?.pendingSubmissions?.length));
             return local || accepted;
         }
-        // The host's visible composer owns its own submit pipeline. Observe its
-        // existing request id and persist that player row independently of prompt/LLM.
+        function shouldPersistTavernPlayerInput(session) {
+            // Hosts with an editable queue stage text and attachments durably in
+            // the inbox. Tavern prepares the story row when the host claims it.
+            return typeof session?.updateQueue !== "function" && session?.getSnapshot?.()?.running !== true;
+        }
+        // Keep the legacy ordinary-send placeholder for recovery on older hosts.
         function installTavernPlayerInputPersistence(ctx, hostWindow) {
             hostWindow = hostWindow || window;
             if (typeof ctx?.sessions?.binding !== "function" || typeof ctx?.sessions?.list?.subscribe !== "function") return function () {};
@@ -49,6 +55,7 @@
                 function wrapped(input) {
                     const text = typeof input?.text === "string" ? input.text.trim() : "";
                     if (!text) return begin.call(session, input);
+                    const persist = shouldPersistTavernPlayerInput(session);
                     // The local send starts before the host acknowledges it or sets running.
                     const release = tavernPlayerInputAdmissions.begin(sessionId);
                     function retire() { pending.delete(retire); release(); }
@@ -60,13 +67,13 @@
                     if (handle?.requestId && typeof tavernSendMotion !== "undefined") {
                         try { tavernSendMotion.admit(sessionId, text, handle.requestId); } catch (_) {}
                     }
-                    if (handle?.requestId) Promise.resolve()
+                    if (handle?.requestId && persist) Promise.resolve()
                         .then(function () { return persistTavernPlayerInput(hostWindow, sessionId, text, handle.requestId); })
                         .catch(function (error) {
                             if (typeof tavernErrorHub !== "undefined") tavernErrorHub.report((globalThis.__dshTavernT?.("assistantRenderer.5148ac9d") ?? "保存玩家输入"), error);
                             else console.warn("dsh-tavern: 保存玩家输入失败", error);
                         });
-                    else retire();
+                    else if (!handle?.requestId) retire();
                     return handle;
                 }
                 originals.set(session, { begin: begin, wrapped: wrapped });
@@ -190,7 +197,10 @@
             }
             function storyChanged(sessionId) { tavernStoryInputChanged(hostWindow, sessionId); }
             function persistPlayerInput(sessionId, text, requestId) {
-                return persistTavernPlayerInput(hostWindow, sessionId, text, requestId);
+                const session = ctx.sessions.binding(sessionId)?.session;
+                return shouldPersistTavernPlayerInput(session)
+                    ? persistTavernPlayerInput(hostWindow, sessionId, text, requestId)
+                    : Promise.resolve();
             }
 			const pendingSend = new Map();
             const submitting = new Set();
@@ -315,8 +325,6 @@
                     submissionAccepted = true;
                     if (submitDraftText !== undefined && actualDraft() === submitDraftText) input.setDraft("");
                     consumePending();
-                    // The player row was saved before generation. Acceptance only adds
-                    // the assistant placeholder to that same story projection.
                     storyChanged(sessionId);
                 }
                 function submitTurn() {
@@ -361,13 +369,12 @@
                 submitting.add(sessionId);
                 const release = submitDraftText === undefined ? null : tavernPlayerInputAdmissions.begin(sessionId);
                 return Promise.resolve().then(function () {
-                    // Saving the player row is independent of Session/LLM acceptance.
                     if (submitDraftText !== undefined) return persistPlayerInput(sessionId, submitDraftText, submissionRequestId);
                 }).then(function () {
                     if (typeof flushTavernSessionFramesBeforeGenerate === "function") return flushTavernSessionFramesBeforeGenerate(sessionId);
                 }).then(submitTurn).catch(function (error) {
                     // Keep the same request id for a retry. appendPlayerInput is
-                    // idempotent, and a saved player row is never abandoned here.
+                    // idempotent on hosts that need a legacy placeholder.
                     if (!submissionAccepted && submitDraftText !== undefined) {
                         if (pendingEntry && pendingSend.get(sessionId) === pendingEntry) pendingEntry.at = Date.now();
                         else if (!pendingEntry) {
@@ -472,12 +479,13 @@
 					catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.f8dd25ca") ?? "分叉对话"), error); }
 					finally { setForking(false); }
 				}
-				async function edit() {
+				async function edit(event) {
+					const opener = event.currentTarget;
 					if (editBusy) return;
 					setEditBusy(true);
 					try {
 						const result = await rpc("getBodyEdit", { role: "user", turn, seq: data.seq }, props.sessionId);
-						window.dispatchEvent(new CustomEvent("dsh-tavern-open-body-edit", { detail: { sessionId: props.sessionId, edit: result.edit,
+						window.dispatchEvent(new CustomEvent("dsh-tavern-open-body-edit", { detail: { sessionId: props.sessionId, opener, edit: result.edit,
 							texts: result.edit.parts.filter(function (part) { return part.kind === "text"; }).map(function (part) { return part.text; }) } }));
 					} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.98e056db") ?? "编辑输入"), error); }
 					finally { setEditBusy(false); }
@@ -803,82 +811,6 @@
 				return collected;
 			}
 
-			function tavernReasoningAutoScroll(active, text) {
-				if (typeof React.useRef !== "function") return null;
-				const detailsRef = React.useRef(null);
-				const preRef = React.useRef(null);
-				const stateRef = React.useRef({
-					pinned: true,
-					prevActive: Boolean(active),
-					lastTop: 0,
-					programmaticTop: null,
-					rafId: 0
-				});
-				const useEffectHook = typeof React.useLayoutEffect === "function" ? React.useLayoutEffect : React.useEffect;
-				const syncToBottom = React.useCallback(function () {
-					const pre = preRef.current;
-					const details = detailsRef.current;
-					if (!pre || !active || !stateRef.current.pinned) return;
-					if (details && details.open === false) return;
-					const floor = Math.max(0, pre.scrollHeight - pre.clientHeight);
-					if (floor <= 0) {
-						stateRef.current.lastTop = pre.scrollTop;
-						return;
-					}
-					if (floor - pre.scrollTop > 1) {
-						pre.scrollTop = pre.scrollHeight;
-						stateRef.current.programmaticTop = pre.scrollTop;
-						stateRef.current.lastTop = pre.scrollTop;
-					}
-				}, [active]);
-				useEffectHook(function () {
-					const state = stateRef.current;
-					if (active && !state.prevActive) state.pinned = true;
-					state.prevActive = Boolean(active);
-					if (!text) return;
-					if (typeof requestAnimationFrame !== "function") {
-						syncToBottom();
-						return;
-					}
-					if (state.rafId) return;
-					state.rafId = requestAnimationFrame(function () {
-						state.rafId = 0;
-						syncToBottom();
-					});
-				}, [active, text, syncToBottom]);
-				React.useEffect(function () {
-					return function () {
-						const state = stateRef.current;
-						if (state.rafId && typeof cancelAnimationFrame === "function") {
-							cancelAnimationFrame(state.rafId);
-							state.rafId = 0;
-						}
-					};
-				}, []);
-				const onScroll = React.useCallback(function (event) {
-					const el = event && event.currentTarget;
-					if (!el) return;
-					const state = stateRef.current;
-					const top = el.scrollTop;
-					const floor = Math.max(0, el.scrollHeight - el.clientHeight);
-					if (floor - top <= 16) {
-						state.pinned = true;
-					} else if (state.programmaticTop !== null && Math.abs(top - state.programmaticTop) <= 1) {
-						// Ignore async scroll event emitted by syncToBottom when newer chunks grew scrollHeight.
-					} else if (top < state.lastTop - 1 || state.programmaticTop === null) {
-						state.pinned = false;
-					}
-					state.programmaticTop = null;
-					state.lastTop = top;
-				}, []);
-				const onToggle = React.useCallback(function (event) {
-					if (event && event.currentTarget && event.currentTarget.open && active && stateRef.current.pinned) {
-						syncToBottom();
-					}
-				}, [active, syncToBottom]);
-				return { detailsRef: detailsRef, preRef: preRef, onScroll: onScroll, onToggle: onToggle };
-			}
-
 			function TavernTurnReasoning(props) {
 				let blocks = tavernTurnReasoningBlocks(props.turn);
 				if (!blocks.length && Array.isArray(props.fallbackBlocks)) {
@@ -887,23 +819,11 @@
 					});
 				}
 				const live = blocks.length > 0 && tavernTurnReasoningIsLive(props.turn, props.fallbackBlocks, props.streaming === true);
-				const rawText = blocks.map(function (block) { return String(block.text || ""); }).join("\n\n");
-				const text = typeof formatTavernReasoningText === "function"
-					? formatTavernReasoningText(rawText, { view: props.reasoningView, depth: props.depth })
-					: rawText;
-				const scroll = tavernReasoningAutoScroll(live, text);
-				if (!blocks.length || !text) return null;
-				return React.createElement("details", {
-					ref: scroll ? scroll.detailsRef : undefined,
-					className: "dsh-tavern-assistant-reasoning dsh-tavern-stream-reasoning",
-					open: live,
-					onToggle: scroll ? scroll.onToggle : undefined
-				},
-					React.createElement("summary", null, live ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")),
-					React.createElement("pre", {
-						ref: scroll ? scroll.preRef : undefined,
-						onScroll: scroll ? scroll.onScroll : undefined
-					}, text));
+				if (!blocks.length) return null;
+				return React.createElement(TavernReasoningBox, {
+					wholeTurn: true, live, reasoningView: props.reasoningView, depth: props.depth,
+					text: blocks.map(block => String(block.text || "")).join("\n\n")
+				});
 			}
 
 			function tavernIsLastReasoningStep(turn, nodeData) {
@@ -951,34 +871,13 @@
 				});
 			}
 
-			function TavernReasoningBlock(props) {
-				const live = Boolean(props && props.live);
-				const rawText = String(props && props.text || "");
-				const text = typeof formatTavernReasoningText === "function"
-					? formatTavernReasoningText(rawText, { view: props && props.reasoningView, depth: props && props.depth })
-					: rawText;
-				const scroll = tavernReasoningAutoScroll(live, text);
-				if (!text) return null;
-				return React.createElement("details", {
-					ref: scroll ? scroll.detailsRef : undefined,
-					className: "dsh-tavern-assistant-reasoning",
-					open: live,
-					onToggle: scroll ? scroll.onToggle : undefined
-				},
-					React.createElement("summary", null, live ? (globalThis.__dshTavernT?.("common.29653ff3") ?? "思考中…") : (globalThis.__dshTavernT?.("common.bcc347f5") ?? "思考过程")),
-					React.createElement("pre", {
-						ref: scroll ? scroll.preRef : undefined,
-						onScroll: scroll ? scroll.onScroll : undefined
-					}, text));
-			}
-
 			// Third-party plugins: use the public tavernUi API (docs/plugin-api.md), never patch this file; its structure changes freely.
 			function TavernReasoningSeat(props) {
 				const blocks = (Array.isArray(props.blocks) ? props.blocks : []).filter(function (block) { return block && block.kind === "reasoning"; });
 				if (!blocks.length) return null;
 				return React.createElement("div", { className: "dsh-tavern-assistant" }, blocks.map(function (block, index) {
 					const live = props.streaming && index === blocks.length - 1;
-					return React.createElement(TavernReasoningBlock, { key: index, live: live, text: String(block.text || ""),
+					return React.createElement(TavernReasoningBox, { key: index, live: live, text: String(block.text || ""),
 						...(props.reasoningView ? { reasoningView: props.reasoningView, depth: props.depth } : {}) });
 				}));
 			}
@@ -1208,8 +1107,12 @@
                     lines: bubbleCastLines(projection && projection.body) }, tavernBody) : tavernBody;
                 const refusalNotice = settled && !sessionTransitioning ? tavernModelRefusalNotice((data.blocks || []).filter(block => block && block.kind === "text").map(block => String(block.text || "")).join("\n")) : "";
                 const refusalNode = refusalNotice ? React.createElement("div", { className: "dsh-tavern-refusal-notice", role: "note" }, refusalNotice) : null;
-				// Plugin media without a found anchor goes after the text.
-				const trailingMedia = pluginMedia.items.filter(function (item) { return !(pluginText && pluginText.placed.has(item.id)); });
+				// Plugin media without a found anchor goes after the text; anchored inline cards wait for their anchor during streaming.
+				const trailingMedia = pluginMedia.items.filter(function (item) {
+					if (pluginText && pluginText.placed.has(item.id)) return false;
+					if (streamingMedia && item.kind && item.kind.indexOf("/") > 0 && !item.attachment && item.anchor) return false;
+					return true;
+				});
 				const pluginMediaNode = trailingMedia.length ? React.createElement("div", { className: "dsh-tavern-plugin-media-list" }, trailingMedia.map(function (item) {
 					return React.createElement(TavernPluginMediaItem, { key: item.id, item: item, sessionId: props.sessionId, turn: storyTurn });
 				})) : null;

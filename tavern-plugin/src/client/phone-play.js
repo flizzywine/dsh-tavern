@@ -146,7 +146,7 @@ function PhonePlayMoreItems(props) {
         // 舞台、卡片舞台、BGM 与插件顶栏工具：仅在顶栏未显示时作为菜单行展示。
         stage && !headerVisible.galStage ? tavernStageBoundary((globalThis.__dshTavernT?.("common.a0bb5df1") ?? "舞台按钮"), h(GalStageToggle, { key: "stage:" + props.sessionId, sessionId: props.sessionId })) : null,
         !headerVisible.cardStage ? h(CardStageToggle, { sessionId: props.sessionId }) : null,
-        stage && !headerVisible.bgm ? tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), h(BgmChat, { key: "bgm:" + props.sessionId, sessionId: props.sessionId, menu: true })) : null,
+        stage && props.showBgm !== false && !headerVisible.bgm ? tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), h(BgmChat, { key: "bgm:" + props.sessionId, sessionId: props.sessionId, menu: true })) : null,
         !headerVisible.pluginTools ? h(TavernPluginHeaderTools, { sessionId: props.sessionId, menu: true }) : null,
         !headerVisible.fullscreen ? h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "fullscreen", onClick: function () { window.dispatchEvent(new CustomEvent("dsh-tavern-play-chrome", { detail: "toggle" })); } },
             phoneModIcon(full ? "exitFullscreen" : "fullscreen"), full ? (globalThis.__dshTavernT?.("common.a170c537") ?? "退出全屏") : (globalThis.__dshTavernT?.("common.93c44f6b") ?? "全屏")) : null,

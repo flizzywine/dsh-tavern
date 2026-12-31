@@ -737,3 +737,25 @@ test('预设从系统装配到请求沿用角色和玩家信息，本轮聊天�
   preset.back.entries[0].content = '首条={{firstIncludedMessageId}} 当前={{lastMessageId}}'
   assert.equal((await prepare(1, '再来')).back.text, '首条=2 当前=3')
 })
+
+test('游玩首步生成前校验原生轮次不落后于可见楼层', async () => {
+  const seen = []
+  const strategy = createNativePlayOrchestrationStrategy({
+    modeFor: async () => 'story', filterMessages: messages => messages, resolvePreset: async () => null,
+    visibleTools: async () => [], controlledToolNames: new Set(),
+    assertTurnAlignment: async input => {
+      seen.push({ sessionId: input.sessionId, turn: input.turn, maxTurn: input.chat?.messages?.reduce((max, row) => Math.max(max, Number(row.turn) || 0), 0) })
+      throw Object.assign(new Error('会话轮次错位，本轮已取消'), { code: 'TAVERN_TURN_OUT_OF_ORDER' })
+    },
+    prepareTurn: async ({ userText }) => ({ frame: { userInput: { projectedText: userText } } }),
+    appendFrame: ({ messages }) => ({ messages, receipt: {} }), recordFrame() {}
+  })
+  const chat = { mode: 'story', backgroundTasks: {}, messages: [
+    { role: 'assistant', turn: 1, text: '开场' }, { role: 'assistant', turn: 7, text: '旧回复' }
+  ] }
+  const messages = [userMessage('继续')]
+  await assert.rejects(() => strategy.prepareStep({
+    sessionId: 'game', chat, payload: { turn: 2, step: 1, messages }, decision: { kind: 'enter', messages }
+  }), /会话轮次错位/)
+  assert.deepEqual(seen, [{ sessionId: 'game', turn: 2, maxTurn: 7 }])
+})

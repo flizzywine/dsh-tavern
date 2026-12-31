@@ -3434,16 +3434,16 @@ window.__ModuleLoader__.load({
 		function markComposerCards() {
 			try {
 				const anchors = findVisibleComposerAnchors();
-				let changed = false;
+				let found = false;
 				for (const anchor of anchors) {
 					const card = nearestComposerCard(anchor);
 					if (card === null) continue;
+					found = true;
 					if (card.getAttribute(COMPOSER_CARD_ATTR) !== "1") {
 						card.setAttribute(COMPOSER_CARD_ATTR, "1");
-						changed = true;
 					}
 				}
-				return changed;
+				return found;
 			} catch { return false; }
 		}
 		let composerMarkerStarted = false;
@@ -3452,9 +3452,19 @@ window.__ModuleLoader__.load({
 			if (composerMarkerStarted) return composerMarkerDispose;
 			composerMarkerStarted = true;
 			let marked = false;
-			const run = () => { try { if (markComposerCards()) marked = true; } catch {} };
+			let disposed = false, probed = false;
+			let timer = null, mo = null;
+			// The host mounts the session after skin activation. Reuse the first
+			// composer pass instead of diagnosing an empty frame as broken CSS.
+			const run = (lastTry = false) => {
+				if (disposed) return;
+				if (markComposerCards()) marked = true;
+				if (!probed && (marked || lastTry)) {
+					probed = true;
+					warnOnMaterialSelectorDrift();
+				}
+			};
 			run();
-			const timers = [];
 			// dsh-desktop mounts the conversation much later than the web host
 			// (issue #50 follow-up): the first paint often has no textarea yet,
 			// so a single mark-on-boot pass misses it. Poll cheaply until the
@@ -3465,12 +3475,10 @@ window.__ModuleLoader__.load({
 			// is never reset) instead of idling out the full 30 tries.
 			if (!marked && typeof setInterval === "function" && typeof clearInterval === "function") {
 				let tries = 0;
-				const timer = setInterval(() => {
-					run();
-					tries += 1;
-					if (marked || tries > 30) { try { clearInterval(timer); } catch {} }
+				timer = setInterval(() => {
+					run(++tries > 30);
+					if (marked || tries > 30) clearInterval(timer);
 				}, 800);
-				timers.push(timer);
 			}
 			if (typeof MutationObserver === "function") {
 				try {
@@ -3482,7 +3490,7 @@ window.__ModuleLoader__.load({
 					// when nodes were ADDED (a re-render that could carry a fresh,
 					// untagged composer) — attribute tweaks and text streaming
 					// cannot produce a new input.
-					const mo = new MutationObserver((records) => {
+					mo = new MutationObserver((records) => {
 						if (scheduled) return;
 						let relevant = false;
 						for (const r of records) {
@@ -3507,15 +3515,15 @@ window.__ModuleLoader__.load({
 					// injected before <body> parses (IIFE guard note at EOF), so
 					// observing body throws there and the marker silently dies.
 					mo.observe(document.documentElement, { childList: true, subtree: true });
-					// Adversarial-review F4: the marker outlives the boot path —
-					// hand back a teardown so the unload effect can stop polling
-					// and disconnect the observer instead of leaking them.
-					composerMarkerDispose = () => {
-						for (const t of timers) { try { clearInterval(t); } catch {} }
-						try { mo.disconnect(); } catch {}
-					};
 				} catch {}
 			}
+			composerMarkerDispose = () => {
+				disposed = true;
+				if (timer !== null) clearInterval(timer);
+				mo?.disconnect();
+				composerMarkerStarted = false;
+				composerMarkerDispose = null;
+			};
 			return composerMarkerDispose;
 		}
 		function ensureMaterialStyle() {
@@ -3808,16 +3816,16 @@ window.__ModuleLoader__.load({
 				"  background: transparent !important;",
 				"}",
 				"@media (max-width: 1023px) and (pointer: coarse) {",
-				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
-				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-ds-dark-theme]:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
-				"  html:root[data-ds-dark-theme]:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
+				"  html:root:not([data-dsh-skin]) body:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root:not([data-dsh-skin]) body[data-ds-dark-theme]:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root[data-ds-dark-theme]:not([data-dsh-skin]) body:not([data-dsh-wallpaper-active]) [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
 				"    background-color: var(--dsh-dream-skin-composer-base, var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff))) !important;",
 				"  }",
-				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-dsh-wallpaper-active] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
-				"  html:root:not(:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"])) body[data-ds-dark-theme][data-dsh-wallpaper-active] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
+				"  html:root:not([data-dsh-skin]) body[data-dsh-wallpaper-active] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]),",
+				"  html:root:not([data-dsh-skin]) body[data-ds-dark-theme][data-dsh-wallpaper-active] [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
 				"    background: transparent !important;",
 				"  }",
-				"  html:root:has(style[data-plugin-css=\"dsh-dream-skin/interface-skin\"]) body [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
+				"  html:root[data-dsh-skin] body [data-mobile-nav=\"frame\"] [data-phase] header:has([class*=\"_headerLeading\"]) {",
 				"    background-color: var(--dsw-alias-bg-base, var(--dsw-alias-bg-layer-1, #fff)) !important;",
 				"  }",
 				"}"
@@ -3832,7 +3840,6 @@ window.__ModuleLoader__.load({
 			el.textContent = [...parts, BLOOM_APPEARANCE_CSS].join("\n");
 			(document.head || document.body).appendChild(el);
 			materialStyleEl = el;
-			warnOnMaterialSelectorDrift();
 			return el;
 		}
 
@@ -3884,7 +3891,9 @@ window.__ModuleLoader__.load({
 			// Frame 1 may not have painted the workbench/settings surfaces yet, so
 			// defer one frame; keep it cheap and fully guarded.
 			if (typeof document.querySelector !== "function") return;
+			const style = materialStyleEl;
 			const check = () => {
+				if (!style || materialStyleEl !== style) return;
 				try {
 					const missed = MATERIAL_SELECTOR_PROBES.filter((sel) => {
 						try { return document.querySelector(sel) === null; } catch { return true; }
@@ -7827,50 +7836,3 @@ return FontPicker;
 		return module.exports;
 	}
 });
-
-/* [调色板/绘画板 (Lucide palette classic)] settings nav 齿轮替换 — 与 dsh-memory/dsh-achievements 同款图标库方案 */
-/* Blue-team B4: this IIFE sits OUTSIDE the loader's downgrade path — a throw
- * here would surface as "entries did not activate" and take down the web
- * shell. It is cosmetic, so ANY failure is swallowed: head/body may not exist
- * yet (script injected before <body> parses), MutationObserver may be
- * unavailable in stripped webviews. */
-;(function () {
-  try {
-  var MARKER = "data-dsh-dream-skin-nav"
-  var mask = "%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'24'%20height%3D'24'%20viewBox%3D'0%200%2024%2024'%20fill%3D'none'%20stroke%3D'black'%20stroke-width%3D'2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Ccircle%20cx%3D%2213.5%22%20cy%3D%226.5%22%20r%3D%221.05%22%2F%3E%3Ccircle%20cx%3D%2217.5%22%20cy%3D%2210.5%22%20r%3D%221.05%22%2F%3E%3Ccircle%20cx%3D%228.5%22%20cy%3D%227.5%22%20r%3D%221.05%22%2F%3E%3Ccircle%20cx%3D%226.5%22%20cy%3D%2212.5%22%20r%3D%221.05%22%2F%3E%3Cpath%20d%3D'M12%202C6.5%202%202%206.5%202%2012s4.5%2010%2010%2010c.926%200%201.648-.746%201.648-1.688%200-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64%201.64%200%200%201%201.668-1.668h1.996c3.051%200%205.555-2.503%205.555-5.554C21.965%206.012%2017.461%202%2012%202z'%2F%3E%3C%2Fsvg%3E"
-  var css = "[" + MARKER + "] > svg:first-child{display:none}" +
-    // New settings shells wrap the fallback gear in a slot container. Both
-    // legacy icon decorators already draw a replacement on the button.
-    ":is([" + MARKER + "],[data-dsh-market-nav-icon]) > span[class$='_navIcon'][aria-hidden='true']{display:none}" +
-    "[" + MARKER + "]::before{content:\"\";flex:none;width:16px;height:16px;background:currentColor;" +
-    "-webkit-mask:url(\"data:image/svg+xml," + mask + "\") center/contain no-repeat;" +
-    "mask:url(\"data:image/svg+xml," + mask + "\") center/contain no-repeat}"
-  var style = document.createElement("style")
-  style.id = "dsh-dream-skin-nav-icon"
-  style.textContent = css
-  ;(document.head || document.body).append(style)
-  if (document.body) {
-    var syncScheduled = false
-    var sync = function () {
-      syncScheduled = false
-      try {
-        if (!document.querySelector("[role=\"dialog\"]")) return
-        for (var b of document.querySelectorAll("[role=\"dialog\"] nav button")) {
-          var label = (b.textContent || "").trim()
-          var mm = label === "皮肤" || label === "Theme" || label.indexOf("Theme") !== -1
-          if (mm) { if (!b.hasAttribute(MARKER)) b.setAttribute(MARKER, "") }
-          else if (b.hasAttribute(MARKER)) b.removeAttribute(MARKER)
-        }
-      } catch {}
-    }
-    sync()
-    var mo = new MutationObserver(function () {
-      if (syncScheduled || !document.querySelector("[role=\"dialog\"]")) return
-      syncScheduled = true
-      if (typeof requestAnimationFrame === "function") requestAnimationFrame(sync)
-      else setTimeout(sync, 16)
-    })
-    mo.observe(document.body, { subtree: true, childList: true, characterData: true })
-  }
-  } catch {}
-})()

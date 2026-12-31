@@ -9,7 +9,8 @@ import {chromium} from 'playwright'
 
 const read=file=>readFileSync(new URL('../tavern-plugin/src/client/modules/'+file,import.meta.url),'utf8')
 const start=read('sidebar-start.js'),compat=read('session-compat.js')
-const phone=start.slice(start.indexOf('const TAVERN_PHONE_PANEL_QUERY ='))
+const primitives=read('../ui/primitives.js')
+const phone=primitives.slice(0, primitives.indexOf('function placeFloating(')) + start.slice(start.indexOf('const TAVERN_PHONE_PANEL_QUERY ='))
 const mainSession=compat.slice(compat.indexOf('function mainSessionId('),compat.indexOf('// Native sessions'))
 assert.ok(phone.includes('function registerTavernPhonePanel(') && mainSession.includes('function tavernMainSessionId('))
 
@@ -83,4 +84,40 @@ test('a desktop window narrowed to 375px without a reload folds the open panel, 
   await page.waitForTimeout(300)
   assert.equal(await page.$('[data-sidebar-right-open]'),null,'the panel the player closed stays closed')
   assert.deepEqual(errors,[])
+})
+test('APK 只预备当前会话的空面板，预备不写返回记录也不重置搜索', async t => {
+  const browser = await chromium.launch({headless:true})
+  t.after(() => browser.close())
+  const page = await browser.newPage({viewport:{width:390,height:844}})
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setContent(html)
+  await page.addScriptTag({content: mainSession + '\n' + phone + '\n' + host})
+  await page.waitForFunction(() => window.onScreenReady && !document.querySelector('[data-sidebar-right-open]'))
+  await page.evaluate(() => {
+    window.ReactDOM = {flushSync: run => run()}
+    window.__dshNativeRight = () => true
+    panelEl.dataset.sidebarRightSession = 's-1'
+    panelEl.innerHTML = '<div data-dockkit-empty></div>'
+    window.changes = []
+    panel.actionsFor = id => ({
+      setExpanded(session, value) {
+        changes.push([id, session, value, panelEl.dataset.dshNativeRight])
+        if (value) {
+          panelEl.innerHTML = '<div data-dockkit-pane><div data-dockkit-pane-body><input value="保留搜索"></div></div>'
+          window.openPanel()
+        } else window.closePanel()
+      },
+    })
+    window.beforeWarm = history.length
+    window.dispatchEvent(new Event('dsh-native-right-ready'))
+  })
+  await page.waitForFunction(() => window.changes.length === 2)
+  await page.evaluate(() => window.dispatchEvent(new Event('dsh-native-right-ready')))
+  await page.waitForTimeout(550)
+  assert.deepEqual(await page.evaluate(() => changes), [['s-1','s-1',true,'warm'],['s-1','s-1',false,'warm']])
+  assert.equal(await page.evaluate(() => history.length === beforeWarm), true)
+  assert.equal(await page.locator('[data-sidebar-right-open],[data-dsh-native-right]').count(), 0)
+  assert.equal(await page.locator('[data-dockkit-pane-body] input').inputValue(), '保留搜索')
+  assert.deepEqual(errors, [])
 })

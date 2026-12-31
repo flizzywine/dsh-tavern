@@ -909,11 +909,10 @@ function createTransferFeatureModule() {
 		const exportInfo = buildExportProgressInfo()
 
 		return h("div", { className: "dsh-tavern-transfer" },
-			h("div", { className: "dsh-tavern-status-head dsh-tavern-transfer-head" },
-				h("div", null,
-					h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("transfer.408b2790") ?? "导出与导入")),
-					h("div", { className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("transfer.9e372366") ?? "把选中的板块打成一个 .dshtransfer，换台机器再整包读回来"))
-				),
+			h(DshPanelHeader, {
+				title: (globalThis.__dshTavernT?.("transfer.408b2790") ?? "导出与导入"),
+				subtitle: (globalThis.__dshTavernT?.("transfer.9e372366") ?? "把选中的板块打成一个 .dshtransfer，换台机器再整包读回来")
+			},
 				h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || loadingCatalog, onClick: function () { void refresh() } }, loadingCatalog ? (globalThis.__dshTavernT?.("common.300ee3de") ?? "加载中…") : (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))
 			),
 			h("div", { className: "dsh-tavern-transfer-modes" }, modeButton("export", (globalThis.__dshTavernT?.("common.18889679") ?? "导出")), modeButton("import", (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入"))),

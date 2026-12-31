@@ -8,6 +8,7 @@ import ReactDOM from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 
+const PORTAL_SOURCE = readFileSync(new URL('../tavern-plugin/src/client/ui/header-menu-portal.js', import.meta.url), 'utf8')
 const MENU_SOURCE = readFileSync(new URL('../tavern-plugin/src/client/features/subagent-header-menu.js', import.meta.url), 'utf8')
 const SESSION_COMPAT_SOURCE = readFileSync(new URL('../tavern-plugin/src/client/modules/session-compat.js', import.meta.url), 'utf8')
 
@@ -110,8 +111,8 @@ function createHarness(options = {}) {
   }
 
   vm.runInNewContext(
-    SESSION_COMPAT_SOURCE + '\n' + MENU_SOURCE + '\n'
-      + 'globalThis.__exports = { hasNativeSubagentHeaderEntry, shouldShowTavernSubagentHeaderMenu, readSubagentCatalogView, computeSubagentMenuPlacement, TavernSubagentHeaderMenu };',
+    SESSION_COMPAT_SOURCE + '\n' + PORTAL_SOURCE + '\n' + MENU_SOURCE + '\n'
+      + 'globalThis.__exports = { hasNativeSubagentHeaderEntry, shouldShowTavernSubagentHeaderMenu, readSubagentCatalogView, computeHeaderMenuPlacement, TavernSubagentHeaderMenu };',
     sandbox,
   )
 
@@ -406,17 +407,17 @@ test('portal fixed positioning, viewport clamping, resize/scroll updates, inside
     Object.defineProperty(doc.documentElement, 'clientWidth', { configurable: true, value: 1200 })
 
     // Pure placement math checks (left-aligned, right-edge clamped, narrow viewport)
-    const { computeSubagentMenuPlacement } = h.exports
+    const { computeHeaderMenuPlacement } = h.exports
     assert.deepEqual(
-      { ...computeSubagentMenuPlacement({ top: 8, bottom: 36, left: 48, right: 140 }, { width: 296, height: 180 }, { width: 1200, height: 800 }) },
+      { ...computeHeaderMenuPlacement({ top: 8, bottom: 36, left: 48, right: 140 }, { width: 296, height: 180 }, { width: 1200, height: 800 }) },
       { top: 42, left: 48, maxHeight: 360, side: 'down' },
     )
     assert.deepEqual(
-      { ...computeSubagentMenuPlacement({ top: 8, bottom: 36, left: 1080, right: 1180 }, { width: 296, height: 180 }, { width: 1200, height: 800 }) },
+      { ...computeHeaderMenuPlacement({ top: 8, bottom: 36, left: 1080, right: 1180 }, { width: 296, height: 180 }, { width: 1200, height: 800 }) },
       { top: 42, left: 884, maxHeight: 360, side: 'down' },
     )
     assert.deepEqual(
-      { ...computeSubagentMenuPlacement({ top: 8, bottom: 36, left: 200, right: 260 }, { width: 296, height: 180 }, { width: 320, height: 640 }) },
+      { ...computeHeaderMenuPlacement({ top: 8, bottom: 36, left: 200, right: 260 }, { width: 296, height: 180 }, { width: 320, height: 640 }) },
       { top: 42, left: 12, maxHeight: 360, side: 'down' },
     )
 

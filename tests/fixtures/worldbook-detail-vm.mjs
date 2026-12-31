@@ -2,13 +2,14 @@
 // components (rows, the entry editor, 内容) and the windowed lists expand in place, shared components stay elements, so a test
 // reads props and calls handlers the way a click would.
 import vm from './client-vm.mjs'
+import { clientControls } from './native-controls.mjs'
 import { readClientSource } from '../helpers/runtime-artifacts.mjs'
 
 const source = await readClientSource()
 const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to))
 const code = slice('function worldBookEntryLamp(', 'function createWorldBookLibraryFeatureModule(') + '\n' +
   slice('const WORLD_BOOK_CHANNEL_OPTIONS', 'function WorldBookLibraryTab(') +
-  '\n({ WorldBookDetail, WorldBookEntryRow, WorldBookEntryEditor, WorldBookEntryText })'
+  '\n({ WorldBookDetail, WorldBookEntryGroupSection, WorldBookEntryRow, WorldBookEntryEditor, WorldBookEntryText })'
 
 // rpc / setError: replace the page's RPC and the 世界书编辑 error setter (usePersistentError) for failure tests.
 export function mountWorldBookDetail(view, { open = true, props: extra = {}, rpc, setError } = {}) {
@@ -34,14 +35,16 @@ export function mountWorldBookDetail(view, { open = true, props: extra = {}, rpc
     useEffect() {},
     useDeferredValue: value => value
   }
+  const { Segmented } = clientControls(React)
   const page = vm.runInNewContext(code, {
+    Segmented,
     React, Set, Promise, JSON, setTimeout,
     packUi, useListReorder, InlineGrid: named.InlineGrid, InlineRow: named.InlineRow, InlineField: named.InlineField, Switch: named.Switch,
     EmptyState: named.EmptyState, PanelLoading: named.PanelLoading, WorldBookAddMenu: named.WorldBookAddMenu, HelpTip: named.HelpTip,
     useTavernConfirm: () => async () => true, usePersistentError: () => ['', setError || (() => {})], notifyTavernDataChanged() {},
     rpc: async (method, args) => { calls.push([method, args]); return rpc ? rpc(method, args) : {} }
   })
-  const own = new Set([page.WorldBookEntryRow, page.WorldBookEntryEditor, page.WorldBookEntryText])
+  const own = new Set([Segmented, page.WorldBookEntryGroupSection, page.WorldBookEntryRow, page.WorldBookEntryEditor, page.WorldBookEntryText])
   const expand = node => {
     if (Array.isArray(node)) return node.map(expand)
     if (!node || typeof node !== 'object') return node

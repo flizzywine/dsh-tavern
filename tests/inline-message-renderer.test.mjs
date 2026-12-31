@@ -17,21 +17,11 @@ async function loadClient(fetch) {
 
 const client = await loadClient()
 
-test('Helper Host 在共享沙箱全部脚本完成初始化后才开放事件', async () => {
-  const windowListeners = new Map()
-  const frames = []
-  const readySessions = []
-  const hostWindow = {
-    crypto: { randomUUID() { return 'init-token' } },
-    setTimeout,
-    clearTimeout,
-    addEventListener(name, handler) { windowListeners.set(name, handler) },
-    removeEventListener(name) { windowListeners.delete(name) }
-  }
-  const root = { isConnected: true, appendChild() {}, remove() {} }
-  const hostDocument = {
-    body: { appendChild() {} },
-    documentElement: { appendChild() {} },
+function helperDocument(frames) {
+  const root = { isConnected: true, childNodes: [], appendChild() {}, remove() {} }
+  return {
+    body: { childNodes: [], appendChild() {} },
+    documentElement: { childNodes: [], appendChild() {} },
     createElement(tag) {
       if (tag === 'div') return root
       if (tag !== 'iframe') return { appendChild() {}, remove() {} }
@@ -45,6 +35,20 @@ test('Helper Host 在共享沙箱全部脚本完成初始化后才开放事件',
       return frame
     }
   }
+}
+
+test('Helper Host 在共享沙箱全部脚本完成初始化后才开放事件', async () => {
+  const windowListeners = new Map()
+  const frames = []
+  const readySessions = []
+  const hostWindow = {
+    crypto: { randomUUID() { return 'init-token' } },
+    setTimeout,
+    clearTimeout,
+    addEventListener(name, handler) { windowListeners.set(name, handler) },
+    removeEventListener(name) { windowListeners.delete(name) }
+  }
+  const hostDocument = helperDocument(frames)
   const runtime = client.createTavernHelperScriptRuntime({
     window: hostWindow,
     document: hostDocument,
@@ -356,23 +360,7 @@ test('Host acknowledgements confirm liveness without imposing a total event dead
     addEventListener(name, handler) { windowListeners.set(name, handler) },
     removeEventListener(name) { windowListeners.delete(name) }
   }
-  const root = { isConnected: true, appendChild() {}, remove() {} }
-  const hostDocument = {
-    body: { appendChild() {} },
-    documentElement: { appendChild() {} },
-    createElement(tag) {
-      if (tag === 'div') return root
-      if (tag !== 'iframe') return { appendChild() {}, remove() {} }
-      const frame = {
-        contentWindow: { messages: [], postMessage(message) { this.messages.push(message) } },
-        listeners: {},
-        addEventListener(name, handler) { this.listeners[name] = handler },
-        remove() {}
-      }
-      frames.push(frame)
-      return frame
-    }
-  }
+  const hostDocument = helperDocument(frames)
   const runtime = client.createTavernHelperScriptRuntime({
     window: hostWindow,
     document: hostDocument,

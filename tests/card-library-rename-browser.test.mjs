@@ -35,6 +35,103 @@ async function openCardDetail(page, cardPath) {
   }, cardPath)
 }
 
+test('桌面人物卡库按侧栏可用宽度排列，空搜索和跨断点不丢列数或输入', async t => {
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(5000)
+  const cards = ['Alice', 'Bob', 'Caroline'.repeat(10), 'David'].map((name, i) => ({ path: 'cards/' + name + '.json', name, tags: [], hasImage: i < 2 }))
+  const { promise: thumbnail, resolve: decode } = Promise.withResolvers()
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body class="dsh-tavern-shell-active"><main data-sidebar-right-panel style="width:431px;height:800px"></main>' })
+    if (method === 'card-image') {
+      if (route.request().url().includes('Bob')) return route.fulfill({ status: 404 })
+      await thumbnail
+      return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="100"></svg>' })
+    }
+    return route.fulfill({ json: { ok: true, ...({ listCards: { cards }, getCardOrganization: { tags: [] } }[method]) } })
+  })
+  await openCardDetail(page)
+  const css = await Promise.all(['tavern', 'theme', 'panels'].map(name => readFile(new URL('../tavern-plugin/lib/client-assets/' + name + '.css', import.meta.url), 'utf8')))
+  await page.addStyleTag({ content: css.join('\n') })
+  await page.getByRole('heading', { name: '人物卡库', level: 2 }).waitFor()
+  const grid = page.locator('.dsh-tavern-card-grid')
+  const columns = n => page.waitForFunction(n => document.querySelector('.dsh-tavern-card-grid')?.style.getPropertyValue('--dsh-tavern-card-grid-cols') === String(n), n)
+  await columns(3)
+  const tiles = grid.locator('.dsh-tavern-card-grid-open')
+  const geometry = () => tiles.evaluateAll(nodes => nodes.map(el => {
+    const { x, y, height } = el.getBoundingClientRect()
+    const cover = el.querySelector('.dsh-tavern-card-media')
+    return { x, y, height, ratio: cover.offsetWidth / cover.offsetHeight }
+  }))
+  await tiles.nth(1).locator('.is-placeholder').waitFor()
+  const before = await geometry()
+  assert.equal(before.length, 4)
+  assert.ok(before[0].x < before[1].x && before[1].x < before[2].x && before[3].y > before[2].y)
+  assert.ok(before.every(box => Math.abs(box.ratio - 0.75) < 0.01 && Math.abs(box.height - before[0].height) < 0.05))
+  await tiles.nth(2).focus()
+  decode()
+  await tiles.first().locator('img').evaluate(img => img.decode())
+  assert.deepEqual(await geometry(), before, '图片下载完成不重排')
+  assert.ok(await tiles.nth(2).evaluate(el => document.activeElement === el))
+  await page.getByRole('button', { name: '每行少一张' }).click()
+  await columns(2)
+  await page.getByRole('button', { name: '每行多一张' }).click()
+  await columns(3)
+  const search = page.getByRole('searchbox')
+  await search.fill('no-results')
+  await grid.waitFor({ state: 'hidden' })
+  await page.locator('.dsh-tavern-card-columns').getByText('3', { exact: true }).waitFor()
+  const heading = await page.getByRole('heading', { name: '人物卡库', level: 2 }).elementHandle()
+  for (const width of [1023, 1440]) {
+    await page.setViewportSize({ width, height: 800 })
+    await page.waitForFunction(desktop => document.documentElement.hasAttribute('data-dsh-desktop-ui') === desktop, width === 1440)
+    assert.ok(await heading.evaluate(node => node.isConnected))
+    assert.equal(await page.getByRole('heading', { name: '人物卡库', level: 2 }).count(), 1)
+  }
+  assert.equal(await search.inputValue(), 'no-results')
+  await search.fill('')
+  await page.locator('main').evaluate(el => { el.style.width = '300px' })
+  await columns(2)
+  assert.ok(await grid.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.locator('main').evaluate(el => { el.style.width = '700px' })
+  await columns(3)
+})
+
+test('人物卡详情期间拖窄侧栏，返回后仍能看见并操作原来聚焦的卡', async t => {
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 } })
+  page.setDefaultTimeout(5000)
+  const cards = Array.from({ length: 60 }, (_, i) => ({ path: 'cards/' + i + '.json', name: '角色 ' + i, tags: [] }))
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body class="dsh-tavern-shell-active"><main data-sidebar-right-panel style="width:431px;height:710px"></main>' })
+    const args = route.request().postDataJSON() || {}
+    return route.fulfill({ json: { ok: true, cards, tags: [], card: cards.find(c => c.path === (args.path || args.cardPath)) } })
+  })
+  await openCardDetail(page)
+  for (const file of ['tavern', 'theme', 'panels']) {
+    await page.addStyleTag({ content: await readFile(new URL('../tavern-plugin/lib/client-assets/' + file + '.css', import.meta.url), 'utf8') })
+  }
+  const columns = n => page.waitForFunction(n => document.querySelector('.dsh-ui-card-grid')?.style.getPropertyValue('--dsh-tavern-card-grid-cols') === String(n), n)
+  await columns(3)
+  const target = page.locator('.dsh-tavern-card-grid-open').nth(44)
+  const key = await target.getAttribute('data-dsh-list-key')
+  await target.press('Enter')
+  const back = page.getByRole('button', { name: '返回人物卡库' })
+  await back.waitFor()
+  await page.locator('main').evaluate(el => { el.style.width = '300px' })
+  await back.click()
+  await columns(2)
+  assert.equal(await page.locator(':focus').getAttribute('data-dsh-list-key'), key)
+  assert.ok(await target.evaluate(el => {
+    const list = el.closest('.dsh-tavern-resource-body'), frame = list.getBoundingClientRect(), card = el.getBoundingClientRect()
+    return list.scrollTop > 0 && card.top >= frame.top - 1 && card.bottom <= frame.bottom + 1
+  }))
+})
+
 test('人物卡库单标签排除可以切回包含，清空后不沿用排除', async t => {
   const browser = await chromium.launch(browserOptions)
   t.after(() => browser.close())

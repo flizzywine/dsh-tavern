@@ -11,6 +11,32 @@ import { recallAssetPacks } from '../tavern-plugin/packages/dsh-tavern-stage/lib
 import { initialAssetPackStage } from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-asset-pack-tools.js'
 import { prepareAssetPackDirector, buildAssetPackRequest, nameModSections, nameModCommands, createAssetPackTransaction, runAssetPackDirector, validateAssetPackRecord, readAssetPackRecord, assetPackStateAt } from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-asset-pack-director.js'
 import {figureActorKey} from '../tavern-plugin/lib/domain/figure-catalogue.js'
+import { reconcileItems } from '../tavern-plugin/lib/domain/item-settlement.js'
+
+test('多人背包只结算前后都能唯一确定持有人的物品编号', () => {
+  const inventory = { source: 'mvu', path: '/inventory', fields: { owner: '/owner', id: '/id', name: '/name', count: '/count' } }
+  const key = { name: '钥匙', id: 'key', owner: 'A', count: 1 }
+  const other = { ...key, id: 'other', owner: 'B' }
+  const gain = { ...key, count: 3 }
+  function settle(before, after, inventoryId) {
+    const payload = { action: 'gain', name: key.name, inventoryId, binding: JSON.stringify(inventory) }
+    return reconcileItems({ bindings: { inventory }, performances: [{ id: 'p', revision: 1, payload }],
+      beforeRevision: 1, afterRevision: 2, before: { inventory: before }, after: { inventory: after } })[0]
+  }
+  const shared = { ...other, id: key.id }
+  assert.equal(settle([key, shared], [gain, shared], key.id).reason, 'display-only')
+  assert.equal(settle([key], [shared], key.id).reason, 'display-only')
+  assert.equal(settle([key, other], [gain, other]).reason, 'display-only')
+  const missing = settle([key, other], [gain, other], 'missing-id')
+  assert.equal(missing.action, 'remove')
+  assert.equal(missing.reason, 'no-change')
+  const emptyMissing = settle([], [], 'missing-id')
+  assert.equal(emptyMissing.action, 'remove')
+  assert.equal(emptyMissing.reason, 'no-change')
+  const result = settle([key, other], [gain, { ...other, count: 8 }], key.id)
+  assert.equal(result.reason, 'settled-count')
+  assert.equal(result.payload.count, 2)
+})
 
 const ACTOR = figureActorKey({packId:PACK_ID,figureId:FIGURE_ID})
 const TALL = figureActorKey({packId:PACK_ID,figureId:OTHER_FIGURE_ID})

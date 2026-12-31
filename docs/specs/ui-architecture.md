@@ -100,10 +100,39 @@
 
 ### 3.3 统一组件原语与 Overlay 协议
 
-将 `tavern-plugin/src/client/ui/` 扩建为引擎唯一原语库，并通过 `ctx.tavernUi.components` 完整暴露给所有插件，逐步淘汰编译期复制粘贴的 `tavern-plugin/shared/plugin-workbench.css`：
+#### 开发面板时从哪里复用
+
+引擎的布局和导航组件在 [ui/primitives.js](../../tavern-plugin/src/client/ui/primitives.js)，表单控件在 [inline-field.js](../../tavern-plugin/src/client/inline-field.js)。插件通过 [`ctx.tavernUi.components`](../../tavern-plugin/src/client/features/plugin-extensions.js) 取用已公开的组件，例如内部的 `DshButton` 对外叫 `Button`。下表也包含引擎内部专用的组件。
+
+| 用户操作 | 复用入口 | 页面负责的内容 |
+| --- | --- | --- |
+| 搜索资料 | `SearchBox` 配合 `panel: true` | 传入 `label`、`value`、`onChange`。已有外框用 `bare`，宿主输入框用 `as`。桌面按 Esc 先清空非空搜索，输入法组词期间保留原行为。 |
+| 执行面板操作 | `DshButton` 配合 `panel: true` | 主操作、危险操作分别指定 `variant: "primary"` 和 `"danger"`。默认类型为 `button`，提交表单显式传 `type: "submit"`。兼容皮肤的类名由组件生成。 |
+| 切换一项设置 | `Switch` | 折叠行的独立开关用 `compact`，已有 `label` 用 `bare`。快捷开关只提交开关值，编辑器的未保存内容保留在原行。 |
+| 切换页面或选择一个值 | `DshTabs` 切页，`Segmented` 选值 | 提供选项和当前值。两者共用键盘导航，跳过禁用项。选值后需要等待保存时可传 `busy`，让焦点停在原控件。 |
+| 拖动和精确输入 | `Slider`、`InlineField`、`ResetButton` | 实时预览用 `onChange`。只在松手或按键时保存的字段用 `onCommit`，需要取消拖动时放弃草稿则加 `commitOnCancel: false`。参见[模组外观](../../tavern-plugin/src/client/widget-settings-ui.js)。 |
+
+顶栏菜单用 [`portalHeaderMenu` 和 `computeHeaderMenuPlacement`](../../tavern-plugin/src/client/ui/header-menu-portal.js) 避开宿主裁剪。普通锚点浮层用 `placeFloating`。会话和设置页的宿主标签高亮由 `watchHostTabRows` 跟踪。单步和整轮思考共用 [`TavernReasoningBox`](../../tavern-plugin/src/client/ui/reasoning-box.js)，各视图负责取出对应文本。
+
+改公共控件时，先选一个能保存并重新打开的操作，在桌面窄栏和触屏视口各走一遍。除了正常保存，也检查取消、保存失败后重试、焦点、长文本和弹窗中的点击范围。[面板浏览器测试](../../tests/desktop-ui-browser.test.mjs)和[素材包浏览器测试](../../tests/asset-pack-other-kind-browser.test.mjs)提供了可复用的场景。
+
+#### 后续统一方向
+
+继续收敛引擎与插件的重复样式，逐步减少编译期复制 `tavern-plugin/shared/plugin-workbench.css` 的场景。以下为目标范围，插件实际可用的接口以当前版本的导出为准。
 
 - **统一 Overlay 协议**：`Modal`（含 `LargeModal`）、`ConfirmDialog`、`Sheet / Drawer`、`Popover / Menu` 共用唯一 `OverlayManager`（统一 Portal 容器、栈式 `Escape` 关闭、遮罩点击、焦点陷阱与焦点归还）与唯一视口防溢出定位函数 `placeFloating()`。
 - **统一基础原语**：`Button`（Primary / Secondary / Ghost / Danger）、`IconButton`、`Input / Textarea / Select`、`Switch / Slider / Segmented / SearchBox`、`FieldRow / SettingsSection`、`Tabs`、`Icon`（单一图标注册表）、`Toast / Banner / ErrorCenter`、`Card / Badge / EmptyState / Spinner`。
+
+#### 面板、列表与触屏适配
+
+用户从资料库进入详情，再返回找下一条时，应当能在原位置继续操作。现有实现把这一过程分到几个共用入口。
+
+- [`DshPanelHeader`](../../tavern-plugin/src/client/ui/primitives.js) 组合返回、标题、说明、帮助和操作区。面板间距、按钮高度和键盘焦点样式由 [`panels.css`](../../tavern-plugin/lib/client-assets/panels.css) 统一提供。窄栏操作区可以换行，栏宽取自面板本身。
+- 列表切换到详情时，用 `useDshListReturn` 记录滚动位置和资源标识。为可聚焦的入口设置稳定的 `data-dsh-list-key`，排序后仍可找到原条目。桌面返回时恢复键盘焦点，触屏返回时保留位置，避免唤起软键盘。
+- 切换标签或设置分区时，`useDshPanelScroll` 按标签或当前设置对话框保存位置，同时核对会话。内容分批加载时可以补足滚动距离，用户主动滚动后停止恢复。位置只存在当前界面中。
+- [`host-theme.js`](../../tavern-plugin/src/client/modules/host-theme.js) 在桌面宽度下设置 `data-dsh-desktop-ui`，排除主指针为粗指针的设备和带 `DshTavernNative` 的移动宿主。结构选择用 `useTavernDesktopUi()`，样式使用同一个标记。触屏复用标题、搜索、开关和列表逻辑，保留原有抽屉、网格与点击范围。
+
+纸上剧场的独立试读页也需要当前书页的颜色。构建脚本 [`paperReadingTokens()`](../../bin/lib/paper-worker.mjs) 只从 `tavern.css` 的两个 `/* @paper-reading-tokens */` 标记之间提取 `dsh.tokens.paper`，避免将侧栏与宿主样式带入试读页。
 
 ### 3.4 统一响应式断点与插件/宿主边界
 
@@ -111,7 +140,7 @@
   - `phone`：`< 768px`
   - `tablet`：`768px – 1023px`
   - `desktop`：`>= 1024px`
-  - 宽度决定布局形态，`pointer: coarse` 仅决定触控热区与手势增强。
+  - 宽度决定视口档位，`pointer: coarse` 保留触控热区和手势，宽屏触摸设备也沿用触屏控件。
 - **插件可选接入原则**：引擎通过 `ctx.tavernUi` 与 `tavernUi.components` + `--dsh-ui-*` 提供统一接入能力，鼓励外部插件复用以获得一致的换肤体验，但暂不对插件内部 UI 施加门禁约束。
 - **宿主适配层收敛**：对宿主 DOM 的 `MutationObserver` 和混淆类名适配收口至 `tavern-plugin/src/client/host/`，业务组件不直接耦合宿主内部结构。
 

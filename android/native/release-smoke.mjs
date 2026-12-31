@@ -65,8 +65,8 @@ await step('首次启动：解压 → 服务就绪（关掉「直接进入酒馆
   while (Date.now() < end) {
     const s = screen()
     const texts = s.map(n => n.text)
-    // 首次进入会弹「预览说明」：关掉它
-    const notice = s.find(n => /^(Continue|继续|我知道了)$/.test(n.text))
+    // 首次进入会弹「免费开源/免责声明」与「预览说明」：确认后继续
+    const notice = s.find(n => n.enabled && /^(Continue|继续|我知道了|我已知晓.*|I Understand.*)$/.test(n.text))
     if (notice) { adb('shell', 'input', 'tap', String(Math.round(notice.x)), String(Math.round(notice.y))); await sleep(1500); continue }
     if (texts.some(t => /^(设置|Settings|Session log|游玩|卡片)$/.test(t)) && !texts.includes('进入酒馆') && !texts.includes('酒馆 · Beta')) { seen = 'tavern'; break }
     await sleep(2000)

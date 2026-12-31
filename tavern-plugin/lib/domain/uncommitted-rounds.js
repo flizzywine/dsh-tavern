@@ -1,6 +1,6 @@
 import { sessionEventAt, sessionScanState } from './session-events.js'
 import { assistantResultForTurn } from './session-turn-result.js'
-import { inputEventForTurn, isFailedTurnEnd } from './session-turn-input.js'
+import { inputEventForTurn, playerInputsForTurn, isFailedTurnEnd } from './session-turn-input.js'
 import { roundAnchor } from './round-anchor.js'
 
 function contentText(message) {
@@ -33,14 +33,15 @@ export function uncommittedRounds(session, header = {}) {
     if (skipped.has(turn)) continue
     if (turn <= latest) break
     if (isFailedTurnEnd(entry.reasonKind)) continue
-    const inputEvent = inputEventForTurn(session, turn), input = inputEvent?.data
+    const inputEvent = inputEventForTurn(session, turn)
+    const [input, ...additionalUserInputs] = playerInputsForTurn(session, turn)
     if (!input || input.source?.kind !== 'user') continue
     const reply = assistantResultForTurn(session, turn)
     // The reply must still be what the model sees: a rolled-back round is tombstoned.
     // 投影/修复写回会把正文换成新的 seq，位置变了但正文还在面上，就算仍然可见。
     if (!reply || reply.text === '') continue
     if (!nodes.has(Number(reply.event.seq)) && !surfaceShowsText(session, nodes, reply.text)) continue
-    rounds.push({ turn, requestId: String(input.source.rpcId ?? '').trim(), userText: contentText(input), userContent: input.content || [], assistantText: reply.text, nativeAnchor: roundAnchor(turn, inputEvent, reply.event) })
+    rounds.push({ turn, requestId: String(input.source.rpcId ?? '').trim(), userText: contentText(input), userContent: input.content || [], additionalUserInputs, assistantText: reply.text, nativeAnchor: roundAnchor(turn, inputEvent, reply.event) })
   }
   return rounds.sort((left, right) => left.turn - right.turn)
 }

@@ -1246,6 +1246,33 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
       touch-action: pan-y pinch-zoom;
     }
 
+    /* Keep the guide groups independently composited. Android WebView can
+       otherwise reuse tiles from the conversation as the hidden dock appears. */
+    html[data-dsh-native-webview] [data-sidebar-right-panel="fullscreen"]:is([data-dsh-native-right="show"], [data-sidebar-right-open])
+      .dsh-tavern-start > section {
+      transform: translateZ(0);
+    }
+    /* Android slides the WebView itself. Keep the dock in one fixed pose
+       throughout the stroke without invalidating the conversation tree. */
+    html body [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"][data-dsh-native-right="show"] {
+      z-index: 40;
+      background: var(--fk-s-base-bgSolid, Canvas) !important;
+    }
+    html body [data-mobile-nav="frame"][data-sidebar-collapsed] [data-sidebar-right-panel="fullscreen"][data-dsh-native-right="show"]
+      :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+      transform: translateX(0px) !important;
+      transition: none !important;
+      visibility: visible !important;
+    }
+    html body [data-mobile-nav="frame"][data-sidebar-collapsed] [data-sidebar-right-panel="fullscreen"]:is([data-dsh-native-right="hide"], [data-dsh-native-right="warm"])
+      :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+      transition: none !important;
+      transform: translateX(100%) !important;
+    }
+    html body [data-mobile-nav="frame"] [data-sidebar-right-panel="fullscreen"]:is([data-dsh-native-right="hide"], [data-dsh-native-right="warm"]) {
+      opacity: 0 !important;
+    }
+
     @media (prefers-reduced-motion: reduce) {
       [data-mobile-nav="frame"] { --mobile-drawer-duration: 0s; }
     }
@@ -1332,7 +1359,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   }
   /* 壁纸可见时（dsh-dream-skin 挂 body[data-dsh-wallpaper-active]），移动端顶栏透明融入壁纸；
      取消 _scrollBody 的负 margin-top 上钻，使滚动正文在顶栏下沿被自然裁切，避免滚过透明顶栏背后透字。 */
-  html:not(:has(style[data-plugin-css="dsh-dream-skin/interface-skin"])) body[data-dsh-wallpaper-active] [data-mobile-nav="frame"] [data-phase] [class*="_scrollBody"] {
+  html:not([data-dsh-skin]) body[data-dsh-wallpaper-active] [data-mobile-nav="frame"] [data-phase] [class*="_scrollBody"] {
     margin-top: 0 !important;
     padding-top: 0 !important;
   }
@@ -2037,10 +2064,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   @media (orientation: landscape) {
     [data-phase] [class*="_card"]:has(textarea, [data-composer-input]) [class*="_row"]:has([class*="_trailing"]) > [class*="_trailing"] [data-seat-root] > [data-seat-panel] {
       position: fixed !important;
-      left: 16px !important;
-      right: 16px !important;
-      bottom: 12px !important;
-      top: auto !important;
+      inset: auto 16px 12px !important;
       transform: none !important;
       margin: 0 auto !important;
       max-width: min(100%, 420px) !important;
@@ -2319,10 +2343,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
   }
   [data-mobile-nav="frame"] [data-phase] header:has([class*="_headerLeading"]) [data-mobile-nav="files"] {
     position: absolute !important;
-    right: 8px !important;
-    left: auto !important;
-    top: auto !important;
-    bottom: auto !important;
+    inset: auto 8px auto auto !important;
     z-index: 2 !important;
     width: 36px !important;
     height: 36px !important;
@@ -2388,8 +2409,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     width: auto !important;
     min-width: 0 !important;
     max-width: 100px !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    overflow: auto hidden !important;
     text-overflow: clip !important;
     white-space: nowrap !important;
     text-align: left !important;
@@ -2403,8 +2423,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     flex: 0 1 auto !important;
     min-width: 0 !important;
     max-width: 80px !important;
-    overflow-x: hidden !important;
-    overflow-y: hidden !important;
+    overflow: hidden !important;
     text-overflow: ellipsis !important;
     white-space: nowrap !important;
     text-align: left !important;
@@ -3179,8 +3198,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
     min-width: 0;
     flex-direction: row !important;
     flex-wrap: nowrap !important;
-    overflow-x: auto !important;
-    overflow-y: hidden !important;
+    overflow: auto hidden !important;
     gap: 6px;
     margin-right: 42px;
     scrollbar-width: thin;
@@ -3795,8 +3813,7 @@ var LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND touch-pr
        test: tests/question-fullscreen.test.ts
     */
     [data-mobile-nav="frame"] [class*="Mbwy4a_card"]:not([class*="Mbwy4a_cardMinimized"]) {
-      overflow-x: hidden !important;
-      overflow-y: auto !important;
+      overflow: hidden auto !important;
       overscroll-behavior: contain;
       touch-action: pan-y pinch-zoom;
       scrollbar-width: none;
@@ -4706,20 +4723,17 @@ var MISC_CSS = `@media (max-width: 1023px) and (pointer: coarse) {
    以前按一台机器量出来的 -8 / -12 / -16 负上移（及 max(-12px, -inset) 夹取）全部撤掉：
    它在 inset 为 0 的容器里是 0，在 inset 真实的设备上却会把标题拉进状态栏。 */
 
-/* 原生温控轻量降载态：设备达到温热以上时关闭高耗 GPU 模糊并收紧过渡动画。 */
+/* 温控降载时额外关闭平滑滚动。 */
 html[data-dsh-thermal="light"] *,
 html[data-dsh-thermal="light"] *::before,
 html[data-dsh-thermal="light"] *::after {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
   scroll-behavior: auto !important;
 }
 
-/* 原生 APK WebView 默认关闭高耗 GPU 模糊（覆盖 DSH 0.3 primitives/dockkit 等新增 blur 层），
-   避免常温下弹层/抽屉/遮罩逐帧重采样背景导致掉帧；同时为抽屉菜单提供不透明底色兜底。 */
-html[data-dsh-native-webview="1"] *,
-html[data-dsh-native-webview="1"] *::before,
-html[data-dsh-native-webview="1"] *::after {
+/* 温控降载与原生 WebView 都关闭弹层、抽屉、遮罩的逐帧背景采样。 */
+html:is([data-dsh-thermal="light"], [data-dsh-native-webview="1"]) *,
+html:is([data-dsh-thermal="light"], [data-dsh-native-webview="1"]) *::before,
+html:is([data-dsh-thermal="light"], [data-dsh-native-webview="1"]) *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
@@ -5600,10 +5614,9 @@ function createImageLightboxZoomTask() {
     pan = null;
   };
   const onPointerDown = (event) => {
-    if (event.pointerType === "mouse") return;
+    if (event.pointerType === "mouse" || dismissTimer !== 0) return;
     stopInertia();
     clearTransition();
-    clearDismissTimer();
     if (root !== null && dismissDrag === null) root.style.opacity = "";
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size >= 2) {
@@ -5897,7 +5910,7 @@ function drawerProgress(width, dx, start, side) {
   return side === 1 ? Math.max(0, Math.min(1, value)) : Math.min(0, Math.max(-1, value)) + 0;
 }
 function beginPhoneDrawerFollow(frame, side, rtl) {
-  const center = frame.querySelector(':scope > [class*="_centerCol"]');
+  const center = side === 1 ? frame.querySelector(':scope > [class*="_centerCol"]') : null;
   const left = side === 1 ? getDrawer() : null;
   const right = side === -1 ? getRightDrawer() : null;
   const panes = left ? [left] : Array.from(right?.querySelectorAll(DOCKED) ?? []);
@@ -5911,7 +5924,7 @@ function beginPhoneDrawerFollow(frame, side, rtl) {
       if (center !== null) {
         center.style.transform = `translateX(${direction * width * progress}vw)`;
       }
-      const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * width}vw`;
+      const offset = side === 1 ? `${direction * (progress - 1) * 100}%` : `${direction * (1 + progress) * 100}%`;
       for (const pane of panes) pane.style.setProperty("transform", `translateX(${offset})`, "important");
     },
     release() {
@@ -6223,7 +6236,8 @@ function applyFollow(ctx, dx, dy) {
   if (phone === null && typeof followEngaged === "object") releaseFollowStyles();
   if (strokeMode === "files") {
     if (phone !== null && !lockDrawerOpen && followDrawer !== null) {
-      followPhoneDrawer(phone, drawerProgress(width, travel, lockFilesOpen ? -1 : 0, -1), -1);
+      const filesWidth = Math.max(1, window.innerWidth);
+      followPhoneDrawer(phone, drawerProgress(filesWidth, travel, lockFilesOpen ? -1 : 0, -1), -1);
     }
     return;
   }
@@ -6488,6 +6502,13 @@ function tryLock(event, direction) {
   }
   if (strokeMode === "files") {
     lockFilesOpen = filesPanelOpen();
+    const native = window.__dshNativeRight;
+    if (strokePhone && !rtl && !lockDrawerOpen && dx > 0 === lockFilesOpen && native?.(lockFilesOpen, isReducedMotion())) {
+      releaseTextFocus();
+      if (event.target instanceof Element) markStrokeConsumed(event.target);
+      reset();
+      return false;
+    }
     if (lockDrawerOpen) startFollow();
     else {
       strokeRtl = rtl;

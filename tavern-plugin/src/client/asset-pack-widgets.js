@@ -80,11 +80,10 @@ function HintLine({text,action,onAction,compact,link,label}) {
 // `fit` (a select-like trigger): the menu starts at the trigger's left edge and is at least as wide as the trigger;
 // `limit` is the tallest the menu grows before it scrolls.
 function popoverPlace(anchor,size,view,fit=false) {
-  const gap=4,edge=8,below=view.height-anchor.bottom-gap-edge,above=anchor.top-gap-edge,up=size.height>below&&above>below;
-  const maxHeight=Math.max(0,Math.floor(up?above:below)),height=Math.min(size.height,maxHeight),width=fit?Math.max(size.width,anchor.width):size.width;
-  const top=up?Math.max(edge,anchor.top-gap-height):Math.max(edge,Math.min(anchor.bottom+gap,view.height-edge-height));
-  const left=Math.max(edge,Math.min(fit?anchor.left:anchor.right-width,view.width-edge-width));
-  return {top:Math.round(top),left:Math.round(left),maxHeight,up,...(fit?{minWidth:Math.round(Math.min(anchor.width,view.width-2*edge))}:{})};
+  const edge=8, width=fit?Math.max(size.width,anchor.width):size.width;
+  const place=placeFloating(anchor,{width,height:size.height},view,{edge,alignEnd:!fit});
+  if(fit)place.minWidth=Math.round(Math.min(anchor.width,Math.max(0,view.width-2*edge)));
+  return place;
 }
 // A floating menu is re-placed whenever its box resizes (操作 → 复制到…'s pack list, a list loading behind its spinner).
 // ResizeObserver runs after layout and before paint, so the new place shows in the same frame; no MutationObserver

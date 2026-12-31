@@ -864,7 +864,8 @@ function applyFollow(ctx: ClientContext, dx: number, dy: number): void {
   if (phone === null && typeof followEngaged === 'object') releaseFollowStyles()
   if (strokeMode === 'files') {
     if (phone !== null && !lockDrawerOpen && followDrawer !== null) {
-      followPhoneDrawer(phone, drawerProgress(width, travel, lockFilesOpen ? -1 : 0, -1), -1)
+      const filesWidth = Math.max(1, window.innerWidth)
+      followPhoneDrawer(phone, drawerProgress(filesWidth, travel, lockFilesOpen ? -1 : 0, -1), -1)
     }
     return
   }
@@ -1271,6 +1272,16 @@ function tryLock(event: PointerEvent, direction: () => boolean): boolean {
   }
   if (strokeMode === 'files') {
     lockFilesOpen = filesPanelOpen()
+    // Like the session drawer, yield only after the shared web guards have
+    // accepted the stroke. The native root already owns the raw touch stream.
+    const native = (window as Window & { __dshNativeRight?: (closing: boolean, reduced: boolean) => boolean }).__dshNativeRight
+    if (strokePhone && !rtl && !lockDrawerOpen && (dx > 0) === lockFilesOpen &&
+      native?.(lockFilesOpen, isReducedMotion())) {
+      releaseTextFocus()
+      if (event.target instanceof Element) markStrokeConsumed(event.target)
+      reset()
+      return false
+    }
     if (lockDrawerOpen) startFollow()
     else {
       strokeRtl = rtl

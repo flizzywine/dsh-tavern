@@ -43,7 +43,13 @@ The deterministic host build applies these adaptations:
   initial update are committed to the chat variable scope, which upstream's
   chat-variable cleanup keeps until a floor carries the snapshot.
 
-It does not otherwise patch MVU parsing, validation or variable calculation.
+- collects private execution records for the Host's settlement JSON Patch.
+  The recorder keeps the command identities and arguments parsed from that patch
+  before the callbacks, then records plain numeric set and delta writes before
+  update callbacks can change their results. The Host can use these writes to
+  confirm an ordered sequence that returns a scalar to its original value.
+
+The transform preserves MVU parsing, validation and variable calculation.
 The sandbox-local uniqueness change is valid because the Host enforces exactly
 one official MVU core per chat sandbox; the readiness barrier only restores the
 shared-page registration order before official chat initialization starts.

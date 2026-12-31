@@ -114,6 +114,7 @@ export async function assembleClientSource() {
   const featureCss = await readCss('theme.css')
     + await readFile(path.join(root, 'tavern-plugin/lib/client-assets/layered-sprite.css'), 'utf8').then(value => value.replace(/\r\n?/g, '\n')).then(value => '\n' + value)
     + '\n' + await readFile(path.join(root, 'tavern-plugin/lib/client-assets/mod-config.css'), 'utf8').then(value => value.replace(/\r\n?/g, '\n'))
+    + '\n' + await readCss('panels.css')
   // Keep the plugin theme at its original cascade position between shared rules; split on
   // the marker before minifying so comment stripping cannot erase the join point.
   const featureParts = await Promise.all(featureCss.split('/* @stage-theme-slot */').map((part, index) => minifiedCss(part, 'theme-part-' + index + '.css')))

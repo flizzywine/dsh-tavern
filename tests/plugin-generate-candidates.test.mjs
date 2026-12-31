@@ -147,6 +147,7 @@ test('candidateGenerator.generateTransient 复用原生 candidateAgent 历史与
   // 确认复用了原生 candidateAgent 持久会话与模型配置，并启用 ephemeralTurn
   assert.equal(calls.length, 1)
   assert.equal(calls[0].task, 'candidate')
+  assert.equal(Object.hasOwn(calls[0], 'temperature'), false)
   assert.equal(calls[0].persistent, true)
   assert.equal(calls[0].persistentSessionId, 'background-resident-1')
   assert.equal(calls[0].ephemeralTurn, true)

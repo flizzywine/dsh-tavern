@@ -25,6 +25,7 @@ test('header owns popup dismissal, saves configured display and releases listene
     tavernHeaderMobileFold: () => [], tavernHeaderMobileCapacity: () => 3,
     displayPreferences: { save: async value => saved.push(value) }, tavernErrorHub: { report: assert.fail },
   })
+  vm.runInContext(portalSource, context)
   vm.runInContext(source, context)
   const { HeaderItems } = context.createTavernHeaderFeature({ StatusAction: () => React.createElement('button', null, '状态'), ExportAction: () => null })
   const root = createRoot(dom.window.document.querySelector('main'))
@@ -341,4 +342,261 @@ test('tavernHeaderMobileCapacity reclaims ⋮ slot when merged into ⋯ (reserve
   assert.equal(capacity(5, 60, { limit: 3, reserveMore: false }), 1)
   // 宽屏 200px => 4 格，受上限 3 约束
   assert.equal(capacity(5, 200, { limit: 3, reserveMore: false }), 3)
+})
+
+// Exercise the registered utility slots together: rendering only HeaderItems would
+// miss the old fixed stage button and duplicate controls in the host corner.
+test('桌面顶栏：舞台和打开右侧栏独立选用，原入口不重复', async t => {
+  const { chromium } = await import('playwright')
+  const { browserReactScript } = await import('./fixtures/browser-react.mjs')
+  const read = file => readFile(new URL('../tavern-plugin/' + file, import.meta.url), 'utf8')
+  const settings = await read('src/client/features/settings.js')
+  const controls = await read('src/client/features/play-controls.js')
+  const player = await read('src/client/bgm-player.js')
+  const browser = await chromium.launch({ headless: true, channel: process.env.TAVERN_BROWSER_CHANNEL })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setContent('<body class="dsh-tavern-shell-active"><main></main></body>')
+  await page.addStyleTag({ content: await read('lib/client-assets/tavern.css') })
+  await page.addStyleTag({ content: await read('lib/client-assets/theme.css') })
+  await page.addScriptTag({ content: `(() => {
+    ${await browserReactScript()}
+    const React = modules.react, ReactDOM = modules['react-dom'], h = React.createElement
+    const noop = () => {}, empty = () => ({}), listeners = new Set()
+    const DSH_PHONE_MEDIA_QUERY = '(max-width: 767px)'
+    ${(await read('src/client/tab-icons.js')).split('function registerTab(')[0]}
+    ${sidebarStartSource.slice(0, sidebarStartSource.indexOf('function TavernStartCards('))}
+    ${portalSource}
+    ${source}
+    ${settings.slice(settings.indexOf('function HeaderItemsSettings('), settings.indexOf('function useCandidatePreferences('))}
+    ${await read('packages/dsh-tavern-stage/src/client/views.cjs')}
+    let prefs = { headerItems: { display: 'icon-text', items: ['header:export'] }, viewTabs: { items: ['chat'] } }
+    let music = { sessionId: 'sample', available: false, enabled: true }, generation = 0
+    const bgmListeners = new Set()
+    const bgmPlayer = { get: () => music, subscribe(fn) { bgmListeners.add(fn); return () => bgmListeners.delete(fn) } }
+    ${player.slice(player.indexOf('function useBgm()'), player.indexOf('// the track label with the BGM chip'))}
+    window.setMusic = (name, available = true) => {
+      music = { ...music, available, current: name ? { name } : null }
+      ReactDOM.flushSync(() => bgmListeners.forEach(fn => fn()))
+    }
+    window.reopen = (name, available = true) => {
+      music = { ...music, available, current: name ? { name } : null }
+      generation++
+      window.show(available)
+    }
+    const displayPreferences = {
+      snapshot: () => prefs, subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn) },
+      async save(patch) { prefs = { ...prefs, ...patch }; listeners.forEach(fn => fn()) }
+    }
+    window.savedHeader = () => prefs.headerItems
+    window.setHeader = next => displayPreferences.save({ headerItems: next })
+    window.attachWorldbooks = () => tavernHeaderCatalog.attach({ guide: () => [{ kind: 'dsh-tavern:worldbooks', title: () => '世界书' }], subscribe: () => noop })
+    const trace = window.trace = [], sessionId = 'sample'
+    const store = value => ({ subscribe: () => noop, get: () => value })
+    const Icon = () => h('svg', { width: 16, height: 16 })
+    const { Toggle: GalStageToggle } = createStageViews({ React, ReactDOM, window, document, Icon,
+      navigation: { galActive: store(null), galStageAvailable: store(true), galEnter: id => trace.push('stage:' + id) },
+      useBubbles: () => ({ cardPath: 'sample', config: { stage: { enabled: window.available } } }) })
+    const tavernStageBoundary = (_, child) => child, tavernViewTabItems = tabs => tabs.items, TavernViewTabsSettings = () => null
+    const phoneModIcon = noop, TavernImmersiveAction = noop, tavernNativeReader = { subscribe: () => noop, available: () => false, theater: () => false }
+    const usePhoneWidth = () => false, usePhonePlay = usePhoneWidth, tavernBottomPanel = { tabs: usePhoneWidth }
+    const tavernUiExtensions = { startGroups: () => [], attachCandidateRunner: noop }, tavernPanelRegistry = { onPin: noop }
+    const createTurnHistoryProjection = empty, createConversationSettingsModule = empty, createPlayInteractionPanels = empty
+    const createPlayInteractionFlow = () => ({ candidates: {}, guide: {}, regeneration: {} })
+    const createBackgroundSuppressionPoller = noop, createTavernFrameSlashExecutor = noop, installTavernAssetLaunchers = noop
+    const useTavernSessionMode = () => 'play', isPlayMode = () => true, registerTab = noop, rpc = noop, liveTavernView = {}
+    const coordinationView = noop, tavernCoordination = {}, useLiveTavernView = noop, notifyTavernDataChanged = noop
+    const openSidebarTab = noop, packUi = {}, backgroundModelLabel = noop, compactionRuns = {}, useCompactionState = noop
+    const compactionProgressTitle = noop, TurnReceiptButton = noop, LatestReplyActions = noop, TurnMenu = noop
+    ${controls.slice(0, controls.indexOf('const assistantRendererFeature ='))}
+    const utilities = new Map(), slots = {
+      inject: (name, run) => name === 'conversation.session.header.utilities' && run(),
+      register: ({ id }, component) => utilities.set(id, component)
+    }
+    const ctx = { sessions: { subagentAddress: noop }, get: noop, effect: run => run(), slots }
+    playControlsFeature.register({ ctx, slots })
+    const root = modules['react-dom/client'].createRoot(document.querySelector('main'))
+    const render = window.show = (available = true, collapsed = true) => {
+      window.available = available
+      ReactDOM.flushSync(() => root.render(h(React.Fragment, { key: generation },
+        h('header', null, h('div', { className: 'host_titleRow' },
+          h('div', { className: 'host_headerUtilities' }, h('div', { 'data-slot': 'conversation.session.header.utilities' },
+            ['dsh-tavern-header-items', 'dsh-fork-bgm-player', 'dsh-fork-gal-stage-toggle'].map(id => utilities.has(id) &&
+              h('div', { key: id, 'data-slot-item': id }, h(utilities.get(id), { sessionId }))))),
+          h('div', { 'data-conversation-header-corner': '' }, collapsed && h('button', {
+            'data-sidebar-right-expand': true, onClick: () => trace.push('side:' + sessionId)
+          }, '打开右侧栏')))),
+        h(HeaderItemsSettings, { collapsible: false }))))
+    }
+    render()
+  })()` })
+  assert.deepEqual(errors, [])
+  const header = page.locator('header'), custom = header.locator('.dsh-tavern-header-items')
+  const visible = scope => scope.locator('button:visible')
+  const chip = label => page.locator('.dsh-tavern-header-chip').filter({ hasText: label })
+  const stage = chip('进入舞台'), side = chip('打开右侧栏')
+  const expectButtons = async (hasStage, hasSide, fixedSide) => {
+    const count = 1 + Number(hasStage) + Number(hasSide)
+    assert.equal(await custom.locator('.dsh-tavern-export-action:visible').count(), 1)
+    assert.equal(await visible(custom).count(), count, '自定义区只显示 ⋯ 和已选且可用的入口')
+    assert.equal(await header.locator('[data-conversation-header-corner] button:visible').count(), Number(fixedSide))
+    assert.equal(await visible(header).count(), count + Number(fixedSide), '固定区与自定义区合计没有多余入口')
+  }
+  await t.test('默认仅 ⋯ 与原右栏键，不显示舞台', async () => {
+    await expectButtons(false, false, true)
+    await header.locator('[data-sidebar-right-expand]').click()
+    assert.deepEqual(await page.evaluate(() => trace.splice(0)), ['side:sample'])
+  })
+  assert.deepEqual(await Promise.all([stage.count(), side.count()]), [1, 1], '进入舞台、打开右侧栏应各有一个可选项')
+  for (const option of [stage, side]) assert.equal(await option.getAttribute('aria-pressed'), 'false')
+  await page.getByRole('radio', { name: /只显示图标/ }).click()
+  const press = async (index, action) => {
+    await visible(custom).nth(index).click()
+    assert.deepEqual(await page.evaluate(() => trace.splice(0)), [action + ':sample'])
+  }
+  await stage.click()
+  await expectButtons(true, false, true)
+  await press(1, 'stage')
+  await side.click()
+  await expectButtons(true, true, false)
+  assert.deepEqual(await visible(custom).allInnerTexts(), ['⋯', '', ''], '纯图标不显示按钮文字')
+  for (const option of [stage, side]) assert.equal(await option.getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(await page.evaluate(() => trace), [], '勾选不自动打开')
+  await press(1, 'stage')
+  await press(2, 'side')
+  await page.evaluate(() => window.show(false, true))
+  await expectButtons(false, true, false)
+  await press(1, 'side')
+  await page.evaluate(() => window.show(true, false))
+  await expectButtons(true, false, false)
+  await page.evaluate(() => window.show())
+  await stage.click()
+  await expectButtons(false, true, false)
+  await press(1, 'side')
+  await side.click()
+  await expectButtons(false, false, true)
+  await t.test('旧配置默认显示 BGM，取消后重开仍隐藏，重新勾选显示当前曲名', async () => {
+    const option = chip('BGM'), music = header.locator('.fork-bgm-chip')
+    await page.evaluate(() => reopen('第一首'))
+    assert.deepEqual(await music.allInnerTexts(), ['第一首'])
+    assert.equal(await option.count(), 1, '顶栏设置应有一个 BGM 选项')
+    assert.equal(await option.getAttribute('aria-pressed'), 'true')
+    await option.click()
+    await expectButtons(false, false, true)
+    await page.evaluate(() => reopen('第二首'))
+    assert.equal(await option.getAttribute('aria-pressed'), 'false')
+    await expectButtons(false, false, true)
+    await option.press('Space')
+    assert.deepEqual(await music.allInnerTexts(), ['第二首'])
+    await page.evaluate(() => reopen(null))
+    assert.equal(await music.getAttribute('aria-label'), 'BGM')
+    await page.evaluate(() => reopen(null, false))
+    await expectButtons(false, false, true)
+  })
+  await t.test('已选 BGM 属于顶栏工具', async () => {
+    const row = page.locator('.dsh-tavern-header-list-row').filter({ hasText: 'BGM' })
+    assert.equal(await row.locator('small').innerText(), '顶栏工具')
+  })
+  const menu = direction => page.getByRole('menuitem', { name: direction })
+  const context = id => custom.locator(`[data-header-item="header:${id}"]`).click({ button: 'right' })
+  await t.test('右栏展开时一次右移跨过隐藏入口，保留其位置', async () => {
+    await page.evaluate(() => reopen('第一首'))
+    await side.click()
+    await stage.click()
+    await page.evaluate(() => show(true, false))
+    await context('bgm')
+    await menu('右移').click()
+    assert.deepEqual((await page.evaluate(() => savedHeader())).items,
+      ['header:export', 'header:stage', 'header:sidebar', 'header:bgm'])
+  })
+  for (const enabled of [true, false]) {
+    await t.test(`曲名${enabled ? '开启' : '关闭'}时恢复默认，重开后仍显示当前曲名`, async () => {
+      if (await chip('BGM').getAttribute('aria-pressed') !== String(enabled)) await chip('BGM').click()
+      await page.getByRole('button', { name: '恢复默认', exact: true }).click()
+      await page.evaluate(() => reopen('第二首'))
+      assert.deepEqual(await header.locator('.fork-bgm-chip').allInnerTexts(), ['第二首'])
+      assert.deepEqual(await custom.locator('[data-header-item]').evaluateAll(nodes => nodes.map(n => n.dataset.headerItem)), ['header:export', 'header:bgm'])
+    })
+  }
+  await t.test('桌面无 BGM 时右键导出禁用右移', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.evaluate(() => setHeader({ display: 'icon-text', items: ['header:export', 'header:bgm'] }))
+    await page.evaluate(() => reopen(null, false))
+    assert.equal(await custom.locator('[data-header-item="header:bgm"]').evaluate(node => node.childElementCount), 0)
+    await context('export')
+    assert.equal(await menu('左移').isDisabled(), true)
+    assert.equal(await menu('右移').isDisabled(), true)
+    await page.keyboard.press('Escape')
+  })
+  await t.test('桌面左右移跨过空舞台与空 BGM 槽位，保留其配置顺序', async () => {
+    await page.evaluate(() => setHeader({ display: 'icon-text', items: ['header:export', 'header:stage', 'header:bgm', 'header:sidebar'] }))
+    await page.evaluate(() => { reopen(null, false); show(false, true) })
+    await context('export')
+    assert.equal(await menu('左移').isDisabled(), true)
+    assert.equal(await menu('右移').isDisabled(), false)
+    await menu('右移').click()
+    assert.deepEqual((await page.evaluate(() => savedHeader())).items,
+      ['header:sidebar', 'header:stage', 'header:bgm', 'header:export'])
+    await context('export')
+    assert.equal(await menu('右移').isDisabled(), true)
+    assert.equal(await menu('左移').isDisabled(), false)
+    await menu('左移').click()
+    assert.deepEqual((await page.evaluate(() => savedHeader())).items,
+      ['header:export', 'header:stage', 'header:bgm', 'header:sidebar'])
+  })
+  await t.test('桌面窄宽下空舞台与空 BGM 槽位不额外扣除间距导致提前折叠', async () => {
+    await page.evaluate(() => { window._detachWorldbooks = attachWorldbooks() })
+    try {
+      await page.evaluate(() => setHeader({ display: 'icon-text', items: ['header:export', 'header:stage', 'header:bgm', 'dsh-tavern:worldbooks'] }))
+      await page.evaluate(() => { reopen(null, false); show(false, false) })
+      await page.evaluate(() => {
+        const row = document.querySelector('.host_titleRow')
+        row.style.display = 'flex'
+        row.style.width = ''
+      })
+      await page.waitForFunction(() => {
+        const wb = document.querySelector('[data-header-item="dsh-tavern:worldbooks"]')
+        return Boolean(wb && wb.offsetWidth > 0 && !wb.classList.contains('is-folded'))
+      })
+      const fitWidth = await page.evaluate(() => {
+        const row = document.querySelector('.host_titleRow')
+        const items = document.querySelector('.dsh-tavern-header-items')
+        const exp = items.querySelector('[data-header-item="header:export"]')
+        const wb = items.querySelector('[data-header-item="dsh-tavern:worldbooks"]')
+        const gap = parseFloat(window.getComputedStyle(items).columnGap || window.getComputedStyle(items).gap) || 0
+        const needed = exp.offsetWidth + wb.offsetWidth + gap
+        row.style.width = needed + 'px'
+        return { needed, gap, expWidth: exp.offsetWidth, wbWidth: wb.offsetWidth }
+      })
+      assert.ok(fitWidth.gap > 0 && fitWidth.wbWidth > 0, '预期顶栏条目宽度与间距非零以验证空槽位不扣 gap')
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      assert.equal(await custom.locator('[data-header-item="dsh-tavern:worldbooks"]').evaluate(node => node.classList.contains('is-folded')), false)
+      assert.equal(await custom.locator('.dsh-tavern-header-more-button').count(), 0)
+      // 动态出现 BGM 按钮后，不重挂载顶栏、无需 items 变化即可原位重算并触发折叠；清空后自动展开
+      await page.evaluate(() => setMusic('第一首', true))
+      await page.waitForFunction(() => document.querySelector('[data-header-item="dsh-tavern:worldbooks"]')?.classList.contains('is-folded') === true)
+      await page.evaluate(() => setMusic(null, false))
+      await page.waitForFunction(() => document.querySelector('[data-header-item="dsh-tavern:worldbooks"]')?.classList.contains('is-folded') === false)
+    } finally {
+      await page.evaluate(() => {
+        window._detachWorldbooks?.()
+        window._detachWorldbooks = null
+        const row = document.querySelector('.host_titleRow')
+        if (row) { row.style.width = ''; row.style.display = '' }
+      })
+      await page.evaluate(() => setHeader({ display: 'icon-text', items: ['header:export', 'header:bgm'] }))
+    }
+  })
+  await t.test('手机仅有导出时不能与隐藏的曲名交换', async () => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.evaluate(() => reopen('第二首'))
+    if (await chip('BGM').getAttribute('aria-pressed') === 'false') await chip('BGM').click()
+    assert.equal(await custom.locator('[data-header-item]').count(), 1)
+    await context('export')
+    assert.equal(await menu('右移').isDisabled(), true)
+  })
+  assert.deepEqual(await page.evaluate(() => trace), [])
+  assert.deepEqual(errors, [])
 })

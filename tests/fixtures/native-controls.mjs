@@ -9,7 +9,7 @@ const read = path => readFileSync(new URL('../../tavern-plugin/src/client/' + pa
 const SHARED = ['InlineGrid', 'InlineRow', 'SearchBox', 'PanelBoundary', 'EmptyState', 'Switch', 'Segmented', 'TextArea', 'InlineAdd', 'PanelLoading']
 
 export function clientControls(React) {
-  const shared = new Function('React', read('inline-field.js') + '\n' + read('panel-loading.cjs') + '\nreturn {' + SHARED.join(',') + '}')(React)
+  const shared = new Function('React', read('ui/primitives.js') + '\n' + read('inline-field.js') + '\n' + read('panel-loading.cjs') + '\nreturn {' + SHARED.join(',') + '}')(React)
   const h = React.createElement
   function InlineField(props) {
     // text / number: a labelled native input that commits as it is typed.

@@ -64,17 +64,17 @@ os.makedirs(os.path.join(res, 'values-night'), exist_ok=True)
 open(os.path.join(res, 'values/colors.xml'), 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
     f'    <color name="ic_launcher_background">{BG}</color>\n'
-    '    <color name="tavern_background">#faf9f5</color>\n</resources>\n')
+    '    <color name="tavern_background">#f7f8fa</color>\n</resources>\n')
 open(os.path.join(res, 'values-night/colors.xml'), 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-    '    <color name="tavern_background">#181715</color>\n</resources>\n')
+    '    <color name="tavern_background">#121316</color>\n</resources>\n')
 open(os.path.join(res, 'values/styles.xml'), 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-    '    <!-- 与酒馆本体一致的米白底；状态栏、导航栏透明且用深色图标，打开时也不闪白。 -->\n'
+    '    <!-- 与 DSH 0.3.0 单色极简浅色一致；状态栏、导航栏透明且用深色图标。 -->\n'
     '    <style name="Tavern" parent="@android:style/Theme.Material.Light.NoActionBar">\n'
     '        <item name="android:windowBackground">@color/tavern_background</item>\n'
-    '        <item name="android:colorAccent">#c27d5d</item>\n'
-    '        <item name="android:colorPrimary">#faf9f5</item>\n'
+    '        <item name="android:colorAccent">#141414</item>\n'
+    '        <item name="android:colorPrimary">#f7f8fa</item>\n'
     '        <item name="android:statusBarColor">@android:color/transparent</item>\n'
     '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
     '        <item name="android:windowLightStatusBar">true</item>\n'
@@ -85,11 +85,11 @@ open(os.path.join(res, 'values/styles.xml'), 'w').write(
     '    </style>\n</resources>\n')
 open(os.path.join(res, 'values-night/styles.xml'), 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
-    '    <!-- 跟随系统深色模式：冷启动即使用与酒馆「暖陶土 · 深色」一致的暖暗底色，避免夜间打开闪白。 -->\n'
+    '    <!-- 跟随系统深色模式：冷启动即使用 DSH 0.3.0 单色极简暗底，避免夜间打开闪白。 -->\n'
     '    <style name="Tavern" parent="@android:style/Theme.Material.NoActionBar">\n'
     '        <item name="android:windowBackground">@color/tavern_background</item>\n'
-    '        <item name="android:colorAccent">#d4896c</item>\n'
-    '        <item name="android:colorPrimary">#181715</item>\n'
+    '        <item name="android:colorAccent">#f2f4f8</item>\n'
+    '        <item name="android:colorPrimary">#121316</item>\n'
     '        <item name="android:statusBarColor">@android:color/transparent</item>\n'
     '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
     '        <item name="android:windowLightStatusBar">false</item>\n'

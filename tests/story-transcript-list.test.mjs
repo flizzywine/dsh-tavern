@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { inlineFieldScript } from './fixtures/browser-react.mjs'
 import { withStyleReferenceProtocol } from './helpers/style-reference-source.mjs'
 import vm from 'node:vm'
 import React, { act } from 'react'
@@ -13,14 +14,16 @@ import { pruneSupersededTailPlayerInputs } from '../tavern-plugin/lib/domain/rol
 
 const dataSource = await readFile(new URL('../tavern-plugin/src/client/features/story-transcript-data.js', import.meta.url), 'utf8').then(withStyleReferenceProtocol)
 const refreshSource = await readFile(new URL('../tavern-plugin/src/client/modules/session-refresh-controller.js', import.meta.url), 'utf8')
+const reasoningBoxSource = await readFile(new URL('../tavern-plugin/src/client/ui/reasoning-box.js', import.meta.url), 'utf8')
 const listSource = await readFile(new URL('../tavern-plugin/src/client/features/story-transcript-list.js', import.meta.url), 'utf8')
 const messageFrameSource = await readFile(new URL('../tavern-plugin/src/client/ui/message-frame.js', import.meta.url), 'utf8')
 const messageFrameProjectionSlice = messageFrameSource.slice(
 	messageFrameSource.indexOf('function htmlPartHasPresentation('),
-	messageFrameSource.indexOf('function TavernAssistantReasoningBox(')
+	messageFrameSource.indexOf('function renderTavernAssistantBlocks(')
 )
 const deletionSource = await readFile(new URL('../tavern-plugin/src/client/features/message-deletion.js', import.meta.url), 'utf8')
 const playControlsSource = await readFile(new URL('../tavern-plugin/src/client/features/play-controls.js', import.meta.url), 'utf8')
+const controls = await inlineFieldScript()
 const turnActionsSource = await readFile(new URL('../tavern-plugin/src/client/turn-actions.js', import.meta.url), 'utf8')
 
 // 一个页面 DOM + 两个 @include 片段共用同一个 factory 作用域（data 先、list 后）。
@@ -58,7 +61,7 @@ function createPage(t, extra) {
 		vm.runInContext(deletionSource, context)
 		vm.runInContext('globalThis.__storyMessageDeletion = messageDeletionFeature', context)
 	}
-	vm.runInContext(listSource, context)
+	vm.runInContext(reasoningBoxSource + listSource, context)
 	return { dom, context, roots }
 }
 
@@ -113,9 +116,10 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 		{ role: 'assistant', turn: 19, text: '最新正文' },
 		{ role: 'user', text: '玩家输入' }
 	])
-	const menus = vm.runInContext(turnActionsSource.slice(turnActionsSource.indexOf('function usePopover('), turnActionsSource.indexOf('function ReceiptButton('))
+	page.context.ReactDOM = { createPortal }
+	const menus = vm.runInContext(controls + '\n'
 		+ turnActionsSource.slice(turnActionsSource.indexOf('function TurnMenu('), turnActionsSource.indexOf('const compactionRuns'))
-		+ '\n({ TurnMenu, LatestReplyActions })', page.context)
+		+ '\n({ LatestReplyActions })', page.context)
 	const rollback = vm.runInContext(playControlsSource.slice(
 		playControlsSource.indexOf('function TavernRollbackToTurnButton('),
 		playControlsSource.indexOf('const bodyEditPanel =')
@@ -125,7 +129,6 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 			Illustrate: props => button('配图', props.turn),
 			Receipt: props => button('变量结算', props.storyTurn),
 			Latest: menus.LatestReplyActions,
-			Menu: menus.TurnMenu,
 			RollbackTo: rollback,
 			IllustrationDraft: () => null, PluginActions: () => null
 		}
@@ -140,7 +143,7 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 	assert.equal(action(duplicate, '回退到这一轮'), null)
 	assert.equal(action(historical, '配图').textContent, '12')
 	assert.equal(action(historical, '变量结算').textContent, '12')
-	assert.ok(action(historical, '更多'))
+	assert.equal(action(historical, '更多'), null, '历史楼层的编辑已有独立按钮')
 	assert.ok(action(latest, '更多'))
 	assert.equal(action(latest, '回退到这一轮'), null)
 	await act(async () => action(historical, '回退到这一轮').click())
@@ -148,18 +151,89 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 	assert.deepEqual(calls[1], { method: 'rollbackToTurn', turn: 12, messageUid: 'story-12', sessionId: 'game' })
 	let openedEdit
 	page.dom.window.addEventListener('dsh-tavern-open-body-edit', event => { openedEdit = event.detail }, { once: true })
-	await act(async () => action(historical, '更多').click())
-	const oldMenu = document.querySelector('.fork-turn-menu')
-	assert.equal(oldMenu.querySelector('[aria-label="回退本轮"]'), null)
-	await act(async () => oldMenu.querySelector('[role="menuitem"]').click())
+	await act(async () => action(historical, '编辑正文').click())
+	assert.equal(document.querySelector('.fork-turn-menu'), null)
 	assert.deepEqual(calls[2], { method: 'getBodyEdit', role: 'assistant', messageIndex: 2, revision: 7, messageUid: 'story-12', text: '可回退的正文', sessionId: 'game' })
 	assert.equal(openedEdit.texts[0], '可回退的正文')
 	await act(async () => action(latest, '更多').click())
 	const latestMenu = Array.from(document.querySelectorAll('.fork-turn-menu')).find(menu => menu.querySelector('[aria-label="回退本轮"]'))
 	assert.equal(latestMenu?.querySelector('[role="menuitem"]')?.textContent, '编辑正文')
+	assert.equal(document.activeElement, latestMenu.querySelector('[role="menuitem"]'))
+	const escape = isComposing => document.activeElement.dispatchEvent(new page.dom.window.KeyboardEvent('keydown',
+		{ key: 'Escape', bubbles: true, cancelable: true, isComposing }))
+	await act(async () => escape(true))
+	assert.ok(latestMenu.isConnected, '输入法的 Escape 不关闭菜单')
+	await act(async () => escape(false))
+	assert.equal(document.activeElement, action(latest, '更多'))
+	assert.equal(latestMenu.isConnected, false)
 })
 
-
+test('故事和原生楼层共用正文版本导航，按消息提交并保护忙碌和失败状态', async t => {
+	const calls = [], events = [], errors = []
+	let finish
+	let view = { mode: 'story', latestReplyVersion: { count: 3, swipeId: 1, turn: 19, messageUid: 'uid:19' } }
+	const page = createPage(t, {
+		useLiveTavernView: () => ({ view }),
+		rpc: (method, args, sessionId) => {
+			calls.push({ method, ...args, sessionId })
+			return new Promise((resolve, reject) => { finish = { resolve, reject } })
+		},
+		liveTavernView: {
+			setView(id, value) { events.push(['view', id, value]) },
+			invalidate(id) { events.push(['invalidate', id]) }
+		},
+		tavernStoryInputChanged: (_, id) => events.push(['changed', id]),
+		tavernErrorHub: { report(label, error) { errors.push([label, error.message]) }, resolve() {} }
+	})
+	const doc = page.dom.window.document
+	page.dom.window.addEventListener('dsh-tavern-story-mutated', e => events.push(['mutated', e.detail.sessionId]))
+	const saved = story([
+		{ role: 'assistant', turn: 10, text: '上一轮', messageUid: 'uid:10' },
+		{ role: 'assistant', turn: 19, text: '当前轮', messageUid: 'uid:19' }
+	])
+	const feature = page.context.createTavernStoryTranscriptFeature({})
+	const list = () => React.createElement(feature.StoryTranscriptList, { sessionId: 'story', transcript: saved, view })
+	const root = await mount(page, list())
+	const nav = () => doc.querySelector('.dsh-tavern-reply-version-nav')
+	const arrows = () => [...nav().querySelectorAll('button')]
+	const disabled = () => arrows().map(button => button.disabled)
+	assert.equal(doc.querySelectorAll('.dsh-tavern-reply-version-nav').length, 1)
+	assert.equal(nav().closest('[data-story-row]').dataset.rowKey, 'turn:19')
+	assert.equal(nav().getAttribute('aria-label'), '正文版本 2/3')
+	assert.deepEqual(arrows().map(button => button.title), ['上一版正文', '下一版正文'])
+	await act(async () => arrows()[1].click())
+	assert.deepEqual(disabled(), [true, true])
+	await act(async () => arrows()[0].click())
+	assert.deepEqual(calls, [{ method: 'switchReplyVersion', sessionId: 'story', swipeId: 2, turn: 19, messageUid: 'uid:19' }])
+	await act(async () => finish.resolve({ view: 'v3' }))
+	assert.deepEqual(events, [['view','story','v3'], ['mutated','story'], ['invalidate','story'], ['changed','story']])
+	view = { ...view, regenInProgress: true }
+	await act(async () => root.render(list()))
+	assert.deepEqual(disabled(), [true, true])
+	const native = vm.runInContext(turnActionsSource.slice(turnActionsSource.indexOf('function LatestReplyVersionNav('),
+		turnActionsSource.indexOf('function LatestReplyActions(')) + '\nLatestReplyVersionNav', page.context)
+	const render = () => act(async () => root.render(React.createElement(native, { sessionId: 'host' })))
+	await render()
+	assert.deepEqual(disabled(), [true, true])
+	view.regenInProgress = false
+	view.latestReplyVersion.swipeId = 0
+	await render()
+	assert.deepEqual(disabled(), [true, false])
+	events.length = 0
+	await act(async () => arrows()[1].click())
+	assert.deepEqual(calls[1], { method: 'switchReplyVersion', sessionId: 'host', swipeId: 1, turn: 19, messageUid: 'uid:19' })
+	await act(async () => finish.reject(new Error('无法切换')))
+	assert.deepEqual(errors, [['切换正文版本', '无法切换']])
+	assert.deepEqual(events, [['invalidate','host'], ['changed','host']])
+	assert.equal(nav().textContent, '1/3')
+	assert.deepEqual(disabled(), [true, false])
+	view.latestReplyVersion.swipeId = 2
+	await render()
+	assert.deepEqual(disabled(), [false, true])
+	view.latestReplyVersion.count = 1
+	await render()
+	assert.equal(nav(), null)
+})
 
 test('故事楼层保留受信任脚本层、开场脚本挂载、正文下方状态栏与长历史旧楼层投影回退', async t => {
 	const receivedOptions = []
@@ -798,7 +872,14 @@ test('重生成中途收到未提交的中间版本 transcript 时不提前清�
 
 test('长会话追加流式正文时只解析一次新正文，不重扫已提交历史或重估屏外楼层', async t => {
 	class ObserverStub { observe() {} unobserve() {} disconnect() {} }
-	const page = createPage(t, { IntersectionObserver: ObserverStub, ResizeObserver: ObserverStub })
+	let historyElements = 0
+	const page = createPage(t, {
+		IntersectionObserver: ObserverStub, ResizeObserver: ObserverStub,
+		React: { ...React, createElement(type, props, ...children) {
+			if (props?.row && props.row.legacyTurn < 102 && props.transcript) historyElements++
+			return React.createElement(type, props, ...children)
+		} }
+	})
 	const feature = page.context.createTavernStoryTranscriptFeature({})
 	const messages = Array.from({ length: 101 }, (_, i) => ({ role: 'assistant', turn: i + 1, text: '正文' + i }))
 	messages.push({ role: 'assistant', turn: 102, placeholder: true, text: '' })
@@ -820,7 +901,8 @@ test('长会话追加流式正文时只解析一次新正文，不重扫已提�
 	const chunk = text => ({ turn: 102, blocks: [{ kind: 'text', text }] })
 	const root = await mount(page, element(chunk('开头')))
 	assert.ok(scans > 0 && estimates >= 99)
-	scans = estimates = joins = 0
+	assert.ok(historyElements >= 99)
+	scans = estimates = joins = historyElements = 0
 	const next = chunk('开头，第二段')
 	await act(async () => root.render(element(next)))
 	assert.deepEqual({ scans, estimates, joins }, { scans: 0, estimates: 0, joins: 1 })
@@ -828,6 +910,10 @@ test('长会话追加流式正文时只解析一次新正文，不重扫已提�
 	await act(async () => root.render(element(next)))
 	assert.match(page.dom.window.document.querySelector('main').textContent, /开头，第二段，第三段/)
 	assert.deepEqual({ scans, estimates, joins }, { scans: 0, estimates: 0, joins: 2 })
+	assert.equal(historyElements, 0, '流式追加不重新创建历史行元素')
+	historyElements = 0
+	await act(async () => root.render(React.cloneElement(element(next), { showPlayProcess: true })))
+	assert.ok(historyElements > 0, '修改显示偏好仍会更新已挂载的历史行')
 })
 
 test('跟尾态或发送新消息滚到底部后，楼层窗口 restore 不得把滚动条拉回上一轮', async t => {

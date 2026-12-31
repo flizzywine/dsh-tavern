@@ -16,7 +16,7 @@ final class DrawerChannel extends TavernPageChannel {
             drawer.update(event);
             if (!attached) {
                 attached = true;
-                send("attached", null, 0, 4, null);
+                send("attached", null, 0, 5, null);
             }
         } else if (attached) {
             drawer.receive(type, event);

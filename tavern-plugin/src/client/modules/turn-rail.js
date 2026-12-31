@@ -104,6 +104,31 @@ function createStoryFloorRail(root, options) {
 	let scope = findScope();
 	const hiddenAttribute = railHiddenAttribute;
 	const compactAttribute = "data-compact";
+	const anchoredAttribute = "data-anchored";
+	function resolveAnchor(targetScope) {
+		if (!targetScope || typeof targetScope.closest !== "function" || isEmbeddedScope(targetScope)) return null;
+		const content = targetScope.closest("[data-conversation-content]");
+		if (!content || content === targetScope || content.isConnected === false) return null;
+		if (host && typeof host.getComputedStyle === "function") {
+			const pos = host.getComputedStyle(content).position;
+			if (!pos || pos === "static") return null;
+		}
+		return content;
+	}
+	function mountRail(box, targetScope) {
+		const anchor = resolveAnchor(targetScope);
+		const parent = anchor || (doc && doc.body) || null;
+		if (!box || !parent) return false;
+		if (box.parentNode !== parent) parent.appendChild(box);
+		if (anchor) {
+			box.setAttribute(anchoredAttribute, "");
+			box.style.right = "";
+			box.style.top = "";
+			return true;
+		}
+		box.removeAttribute(anchoredAttribute);
+		return false;
+	}
 	const label = (options && options.label) || (globalThis.__dshTavernT?.("turnRail.b16e688a") ?? "楼层跳转");
 	const jumpLabel = (options && options.jumpLabel) || (globalThis.__dshTavernT?.("turnRail.3590664d") ?? "跳到第 {floor} 楼");
 	const undoLabel = (options && options.undoLabel) || (globalThis.__dshTavernT?.("turnRail.95147e6f") ?? "回到刚才");
@@ -111,13 +136,14 @@ function createStoryFloorRail(root, options) {
 	// 手指移动超过这个距离就是「滑」不是「点」（触屏常见 8–10px）。
 	const tapSlop = (options && options.tapSlop) || 8;
 	// 紧凑版最多画几根刻度：14 根 × 18px ≈ 252px，手机上不会长成一列可滚动的东西。
-	const compactTicks = (options && options.compactTicks) || 14;
+	const compactTicks = Math.max(2, Math.trunc(options?.compactTicks) || 14);
 	const flashMs = 700, undoMs = 1800;
 	// 窄屏要点两下才跳：第一下只是「选定这一层」，这个窗口内再点同一下才真的跳。
 	// 1500ms 留够阅读「再点一下 · 第 N 楼」并落第二指的时间，不再因 350ms 过短导致反复只闪不跳。
 	const armMs = (options && options.armMs) || 1500;
 	const hintLabel = (options && options.hintLabel) || (globalThis.__dshTavernT?.("turnRail.74287abc") ?? "再点一下 · 第 {floor} 楼");
-	let rail = null, frame = 0, scrollSync = false, floorsKey = null, compact = false;
+	let rail = null, frame = 0, scrollFrame = 0, floorsKey = null, compact = false;
+	let indexedRows = null, activeButton = null;
 	let undoBox = null, undoTimer = 0, flashTimer = 0, undoFrom = 0, undoRow = null;
 	let hintBox = null, armTimer = 0, armedFloor = null, armedScrollTop = 0;
 	let retryTimer = 0, retries = 0;
@@ -147,7 +173,7 @@ function createStoryFloorRail(root, options) {
 		const maxScroll = (Number(targetScope.scrollHeight) || 0) - (Number(targetScope.clientHeight) || 0);
 		if (!(maxScroll > 0)) return false;
 		const delta = row.getBoundingClientRect().top - targetScope.getBoundingClientRect().top;
-		if (Math.abs(delta) < 1) return true;
+		if (Math.abs(delta) < 1) return false;
 		const nextTop = Math.max(0, Math.min(maxScroll, Math.round((targetScope.scrollTop || 0) + delta)));
 		if (nextTop !== targetScope.scrollTop) {
 			targetScope.scrollTop = nextTop;
@@ -164,6 +190,7 @@ function createStoryFloorRail(root, options) {
 		retryTimer = host.setTimeout(function () { retryTimer = 0; sync(); }, 400);
 	}
 	const ticks = new Map(); // floor -> { button, row }
+	const rowPositions = new WeakMap();
 	const hiddenHostNavs = new Set(); // 被这一列收起来的宿主刻度列，卸下时还给宿主
 	// 把收起的宿主刻度列还给宿主：一层楼层都没有时（卡片模式）右侧只能靠宿主那列。
 	function releaseHostNavs() {
@@ -185,7 +212,8 @@ function createStoryFloorRail(root, options) {
 		if (tick && tick.row && tick.row.isConnected
 			&& (!scope || typeof scope.contains !== "function" || scope.contains(tick.row))
 			&& floorOf(tick.row) === floor) return tick.row;
-		return rows().find(row => floorOf(row) === floor) || null;
+		// A double tap may land between a DOM replacement and observer delivery.
+		return scope?.querySelector?.('[data-story-row][data-floor="' + floor + '"]') || null;
 	}
 	// 跳到的楼层闪一层浅底：点歪了也立刻看出跳到哪，知道该不该撤回。
 	function flash(row) {
@@ -207,6 +235,8 @@ function createStoryFloorRail(root, options) {
 			return;
 		}
 		node.setAttribute("data-leaving", "true");
+		node.setAttribute("inert", "");
+		if (node.tagName === "BUTTON") node.disabled = true;
 		if (node.style) node.style.pointerEvents = "none";
 		host.setTimeout(function () { node.remove(); }, 110);
 	}
@@ -227,9 +257,9 @@ function createStoryFloorRail(root, options) {
 		button.addEventListener("click", function (event) {
 			event.stopPropagation();
 			cancelJumpSettle();
-			const live = findScope() || scope;
+			if (findScope() !== scope) sync();
+			const live = scope;
 			if (live) {
-				scope = live;
 				if (typeof live.setAttribute === "function") live.setAttribute("data-story-jump-token", String(++jumpSeq));
 				notifyHostScrollIntent(live);
 				if (typeof live.scrollTo === "function") {
@@ -253,8 +283,8 @@ function createStoryFloorRail(root, options) {
 	// 双击的两步：先选定（刻度变粗 + 边上提示「再点一下」），窗口内再点同一下才跳。
 	function disarm(immediate) {
 		if (armTimer) { host.clearTimeout(armTimer); armTimer = 0; }
+		ticks.get(armedFloor)?.button.removeAttribute("data-armed");
 		armedFloor = null;
-		for (const [, tick] of ticks) tick.button.removeAttribute("data-armed");
 		const node = hintBox;
 		hintBox = null;
 		leavePill(node, immediate);
@@ -280,8 +310,7 @@ function createStoryFloorRail(root, options) {
 	function jump(floor) {
 		cancelJumpSettle();
 		disarm();
-		const next = findScope();
-		if (next && next !== scope) { scope = next; floorsKey = null; watch(scope); }
+		if (findScope() !== scope) sync();
 		const row = rowOf(floor);
 		if (!row || !scope) return;
 		const from = scope.scrollTop || 0;
@@ -293,18 +322,18 @@ function createStoryFloorRail(root, options) {
 		// IntersectionObserver 锚点写 scrollTop 而被浏览器中途打断，且跟尾态下容易被拉回底部。
 		try { row.scrollIntoView({ block: "start", behavior: "instant" }); }
 		catch (error) { row.scrollIntoView(true); }
-		if (alignRowToScopeTop(scope, row)) {
-			flushHostScrollEnd(scope);
-		} else if ((Number(scope.scrollHeight) || 0) > (Number(scope.clientHeight) || 0)) {
+		alignRowToScopeTop(scope, row);
+		if ((Number(scope.scrollHeight) || 0) > (Number(scope.clientHeight) || 0)) {
 			flushHostScrollEnd(scope);
 		}
 		const settle = function () {
 			if (!scope || (typeof scope.getAttribute === "function" && scope.getAttribute("data-story-jump-token") !== token)) return;
 			const liveRow = rowOf(floor);
+			// A correction emits scroll and uses the same frame as normal scrolling.
+			// Repeated checks at the same position must not publish another scrollend.
 			if (liveRow && alignRowToScopeTop(scope, liveRow)) {
 				flushHostScrollEnd(scope);
 			}
-			mirror(rows());
 		};
 		if (host && typeof host.requestAnimationFrame === "function") {
 			settleRaf1 = host.requestAnimationFrame(function () {
@@ -342,14 +371,15 @@ function createStoryFloorRail(root, options) {
 	// 一列能滚的东西会把右边缘的上下滑吃掉，那是手机上最大的误触源。
 	function sample(list) {
 		if (!compact || list.length <= compactTicks) return list;
-		const stride = Math.ceil(list.length / compactTicks);
-		return list.filter((row, index) => index % stride === 0 || index === list.length - 1);
+		// Divide the gaps, so the end tick is included in the budget.
+		const last = list.length - 1;
+		const gaps = compactTicks - 1;
+		return Array.from({ length: gaps + 1 }, (_, i) => list[Math.round(i * last / gaps)]);
 	}
 	function build(list) {
 		const box = doc.createElement("nav");
 		box.className = "dsh-tavern-turn-rail";
 		box.setAttribute("aria-label", label);
-		ticks.clear();
 		for (const row of sample(list)) {
 			const floor = floorOf(row);
 			if (ticks.has(floor)) continue;
@@ -407,8 +437,7 @@ function createStoryFloorRail(root, options) {
 			// 兜底：没有 Pointer Events 的老内核只能靠 click，那就按 click 次数数双击。
 			if (!host || !host.PointerEvent) button.addEventListener("click", function () { if (!dragged) activate(true); dragged = false; });
 			button.addEventListener("touchstart", function (event) {
-				const next = findScope();
-				if (next && next !== scope) { scope = next; floorsKey = null; watch(scope); }
+				if (findScope() !== scope) sync();
 				const touch = event.touches && event.touches[0];
 				touchPending = true;
 				startY = touch ? touch.clientY : startY;
@@ -454,12 +483,15 @@ function createStoryFloorRail(root, options) {
 	// 当前层可能不在取样的刻度里：点亮「不超过当前层的最后一根」，就近示意你在哪。
 	function mirror(list) {
 		const at = current(list);
-		let active = null;
-		for (const [floor] of ticks) if (at !== null && floor <= at) active = floor;
-		for (const [floor, tick] of ticks) {
-			if (floor === active) tick.button.setAttribute("data-active", "");
-			else tick.button.removeAttribute("data-active");
+		let next = ticks.get(at)?.button || null;
+		// Only the compact rail omits floors. At most 14 ticks there.
+		if (compact && !next && at !== null) {
+			for (const [floor, tick] of ticks) if (floor <= at) next = tick.button;
 		}
+		if (next === activeButton) return;
+		activeButton?.removeAttribute("data-active");
+		next?.setAttribute("data-active", "");
+		activeButton = next;
 	}
 	function place(knownRect) {
 		if (!rail || !scope) return;
@@ -475,9 +507,12 @@ function createStoryFloorRail(root, options) {
 		retries = 0;
 		if (roomy) rail.removeAttribute(compactAttribute);
 		else rail.setAttribute(compactAttribute, "");
-		// 窄屏离边 10px：退出系统边缘手势区（iOS 右缘返回、安卓边缘返回），少一层误触来源。
-		rail.style.right = Math.max(0, Math.round(host.innerWidth - rect.right)) + (roomy ? 12 : 10) + "px";
-		rail.style.top = Math.round(rect.top + rect.height / 2) + "px";
+		const anchored = mountRail(rail, scope);
+		if (!anchored) {
+			// 窄屏离边 10px：退出系统边缘手势区（iOS 右缘返回、安卓边缘返回），少一层误触来源。
+			rail.style.right = Math.max(0, Math.round(host.innerWidth - rect.right)) + (roomy ? 12 : 10) + "px";
+			rail.style.top = Math.round(rect.top + rect.height / 2) + "px";
+		}
 		placeUndo();
 		placeHint();
 	}
@@ -498,25 +533,36 @@ function createStoryFloorRail(root, options) {
 		undoBox.style.right = Math.max(0, Math.round(host.innerWidth - rect.right)) + "px";
 		undoBox.style.top = Math.round(rect.bottom + 10) + "px";
 	}
-	function schedule(scrollOnly) {
+	// Index DOM nodes, never their coordinates. Images and folded turns change
+	// heights without changing the order. Read only the binary search path once
+	// per frame, separately from the slower observer that discovers containers.
+	function scheduleMirror() {
+		if (!observer || !host.requestAnimationFrame || !indexedRows || !rail) return schedule();
+		if (scrollFrame) return;
+		scrollFrame = host.requestAnimationFrame(function () {
+			scrollFrame = 0;
+			if (!indexedRows || !scopeMatchesTarget(scope) || !rail?.isConnected || rail.hidden) return schedule();
+			mirror(indexedRows);
+		});
+	}
+	function schedule() {
 		retries = 0;
-		if (!host) return;
-		if (frame) { if (scrollOnly !== true) scrollSync = false; return; }
-		scrollSync = scrollOnly === true;
+		if (!host || frame) return;
 		frame = host.setTimeout(function () {
 			frame = 0;
-			const fromScroll = scrollSync;
-			scrollSync = false;
-			sync(fromScroll);
+			sync(true);
 		}, 120);
 	}
-	function sync(scrollOnly) {
+	function sync(reuse) {
 		if (frame && host) { host.clearTimeout(frame); frame = 0; }
 		// 宿主换过滚动容器（或常驻容器切去了别的会话）就跟着切换观察对象。
-		const next = scrollOnly === true && scope && scope.isConnected !== false && scopeMatchesTarget(scope) ? scope : findScope();
+		const next = findScope();
 		if (next !== scope) {
 			if (observer) observer.disconnect();
 			if (resize) resize.disconnect();
+			indexedRows = null;
+			activeButton = null;
+			ticks.clear();
 			scope = next;
 			floorsKey = null;
 			if (scope) watch(scope);
@@ -526,7 +572,11 @@ function createStoryFloorRail(root, options) {
 			hideUndo(); disarm();
 			return;
 		}
-		const list = rows();
+		// The observer invalidates the index for structural changes. Explicit
+		// sync() calls can run before observer delivery and always read the DOM.
+		const cached = reuse === true && observer && indexedRows;
+		const list = cached || rows();
+		indexedRows = list;
 		// 宿主那列刻度按 turn 画，跟故事楼层对不上：只有这件事确实画出了楼层刻度才收起它。
 		// 一层都没有时（卡片模式只用宿主那列）得原样留着，否则右侧一片空白。
 		if (list.length) {
@@ -537,30 +587,33 @@ function createStoryFloorRail(root, options) {
 			releaseHostNavs();
 		}
 		// 滚动排队期间也可能换容器或楼层，重建刻度前要按当前尺寸取样、定位。
-		const key = list.map(floorOf).join(",");
+		const key = cached ? floorsKey : list.map((row, i) => {
+			rowPositions.set(row, i);
+			return floorOf(row);
+		}).join(",");
 		const wasCompact = compact;
-		let scopeRect = null;
-		if (scrollOnly !== true || key !== floorsKey) {
-			scopeRect = scope.getBoundingClientRect();
-			const width = scopeRect.width;
-			if (width > 0) compact = width <= narrow;
-		}
+		const scopeRect = scope.getBoundingClientRect();
+		if (scopeRect.width > 0) compact = scopeRect.width <= narrow;
 		if (key !== floorsKey || compact !== wasCompact) {
 			floorsKey = key;
 			hideUndo(true);
 			disarm(true);
+			activeButton = null;
+			ticks.clear();
 			if (rail) rail.remove();
 			rail = list.length ? build(list) : null;
-			if (rail && doc && doc.body) doc.body.appendChild(rail);
+			if (rail) mountRail(rail, scope);
 		} else if (rail) {
+			if (!rail.isConnected) mountRail(rail, scope);
 			// React 原地复用 <article> 或收起/挂回楼层时节点可能替换，保持 floor -> row 引用常新。
-			for (const row of list) {
-				const floor = floorOf(row);
-				const tick = floor === null ? null : ticks.get(floor);
-				if (tick && tick.row !== row) tick.row = row;
+			if (!cached) {
+				for (const row of list) {
+					const tick = ticks.get(floorOf(row));
+					if (tick && tick.row !== row) tick.row = row;
+				}
 			}
 		}
-		if (rail) { mirror(list); if (scopeRect) place(scopeRect); }
+		if (rail) { mirror(list); place(scopeRect); }
 		else { hideUndo(); disarm(); }
 	}
 	function isOwnNode(node) {
@@ -584,7 +637,8 @@ function createStoryFloorRail(root, options) {
 			if (scopeRenderable === undefined) scopeRenderable = isRenderableScope(scope);
 			return !scopeRenderable;
 		};
-		const railHidden = !rail || rail.hidden || rail.style.display === "none";
+		const railHidden = !rail || !rail.isConnected || rail.hidden || rail.style.display === "none";
+		const railAnchored = !!(rail && rail.isConnected && rail.hasAttribute(anchoredAttribute));
 		for (let i = 0; i < mutations.length; i++) {
 			const m = mutations[i];
 			if (isOwnNode(m.target)) continue;
@@ -596,6 +650,8 @@ function createStoryFloorRail(root, options) {
 				if ((attr === "class" || attr === "style")
 					&& m.target && m.target !== doc.documentElement && m.target !== doc.body
 					&& typeof m.target.closest === "function" && m.target.closest("[data-chat-flow]")) continue;
+				// 锚定在主界面容器内且无浮层提示时，祖先 class/style 变化（如抽屉位移 transform）由 CSS 零延迟跟随。
+				if (railAnchored && !railHidden && (attr === "class" || attr === "style") && !undoBox && !hintBox) continue;
 				if (railHidden || lost()) return true;
 				if (m.target === doc.documentElement || m.target === doc.body
 					|| (scopeAlive && m.target && typeof m.target.contains === "function" && m.target.contains(scope))) return true;
@@ -619,13 +675,71 @@ function createStoryFloorRail(root, options) {
 		}
 		return false;
 	}
-	const observer = host && typeof host.MutationObserver === "function" ? new host.MutationObserver(schedule) : null;
+	function repositionFixed() {
+		if (!rail || !scope || !rail.isConnected || rail.hidden || rail.style.display === "none") return false;
+		if (rail.hasAttribute(anchoredAttribute)) return false;
+		const rect = scope.getBoundingClientRect();
+		place(rect);
+		if (rect.width > 0 && (rect.width <= narrow) !== compact) schedule();
+		return true;
+	}
+	// A windowed turn swaps an article for its height placeholder and back.
+	// React can deliver the removal and insertion as separate records. Reuse
+	// the slot only for the same key, floor, parent and position.
+	function refreshWindowRows(changes) {
+		let removed, added;
+		for (const change of changes) {
+			// Streaming text and tool output only affect a row's height.
+			if ((change.type === "childList" || change.attributeName === "hidden")
+				&& change.target.closest?.("[data-story-row]")) continue;
+			if (change.type !== "childList" || !indexedRows) return false;
+			for (const nodes of [change.removedNodes, change.addedNodes]) {
+				for (const row of nodes) {
+					if (row.nodeType !== 1) continue;
+					// Host chrome such as the jump-to-bottom button lives next to the rows.
+					if (!row.matches("[data-story-row][data-floor]")) {
+						if (row.matches("nav") || row.querySelector("[data-story-row][data-floor], nav")) return false;
+						continue;
+					}
+					if (nodes === change.removedNodes) (removed ||= []).push([row, change.target]);
+					else (added ||= []).push([row, change.target]);
+				}
+			}
+		}
+		if (!removed && !added) return true;
+		if (!removed || removed.length !== added?.length) return false;
+		for (let i = 0; i < removed.length; i++) {
+			const [old, before] = removed[i], [row, after] = added[i];
+			const position = rowPositions.get(old), floor = floorOf(row);
+			if (indexedRows[position] !== old || floor !== floorOf(old) || !old.dataset.rowKey
+				|| old.dataset.rowKey !== row.dataset.rowKey || before !== after || !row.isConnected) return false;
+			indexedRows[position] = row;
+			rowPositions.set(row, position);
+			const tick = ticks.get(floor);
+			if (tick?.row === old) tick.row = row;
+		}
+		// Several consecutive placeholders may have changed in one commit.
+		// Check their final order, not the temporary siblings between mutations.
+		for (const [row] of added) {
+			const i = rowPositions.get(row);
+			if (i && !(indexedRows[i - 1].compareDocumentPosition(row) & 4)) return false;
+			if (i + 1 < indexedRows.length && !(row.compareDocumentPosition(indexedRows[i + 1]) & 4)) return false;
+		}
+		return true;
+	}
+	const observer = host && typeof host.MutationObserver === "function" ? new host.MutationObserver(function (changes) {
+		if (refreshWindowRows(changes)) return scheduleMirror();
+		indexedRows = null;
+		schedule();
+	}) : null;
 	const bodyObserver = host && typeof host.MutationObserver === "function"
 		? new host.MutationObserver(function (mutations) {
 			if (hasScopeChange(mutations)) schedule();
 		})
 		: null;
-	const resize = host && typeof host.ResizeObserver === "function" ? new host.ResizeObserver(schedule) : null;
+	const resize = host && typeof host.ResizeObserver === "function" ? new host.ResizeObserver(function () {
+		if (!repositionFixed()) schedule();
+	}) : null;
 	function watch(target) {
 		if (!target) return;
 		if (observer) {
@@ -664,7 +778,8 @@ function createStoryFloorRail(root, options) {
 		if (armedFloor !== null && scope && (!event || event.target === scope)) {
 			if (Math.abs((scope.scrollTop || 0) - armedScrollTop) > tapSlop) disarm();
 		}
-		schedule(scrollOnly);
+		if (scrollOnly && event.target === scope) scheduleMirror();
+		else schedule();
 	};
 	const onUserInterrupt = function (event) {
 		if (scope && event && event.target && !isOwnNode(event.target) && typeof scope.contains === "function" && scope.contains(event.target)) {
@@ -672,13 +787,19 @@ function createStoryFloorRail(root, options) {
 		}
 	};
 	// 移动端开关侧栏时，宿主用 transform 平移整列会话（尺寸不变，ResizeObserver 不响）：
-	// 变更触发的那次定位可能量在滑动半途，刻度就停在屏幕中间。滚动容器自己或它的祖先
-	// 过渡结束时再量一次，落到最终位置。
+	// 未锚定回退路径下过渡结束立即重新定位，消除 120ms 定时器造成的中间停留；
+	// 已锚定路径下跳转条本身随容器原生跟随，仅在存在浮层提示时刷新浮层位置。
 	const onTransitionEnd = function (event) {
-		if (!rail || rail.hidden || rail.style.display === "none") { schedule(); return; }
+		if (!rail || !rail.isConnected || rail.hidden || rail.style.display === "none") { schedule(); return; }
 		const target = event && event.target;
 		if (!scope || !target || isOwnNode(target) || typeof target.contains !== "function") return;
-		if (target === scope || target.contains(scope)) schedule();
+		if (target === scope || target.contains(scope)) {
+			if (rail.hasAttribute(anchoredAttribute)) {
+				if (undoBox || hintBox) { placeUndo(); placeHint(); }
+				return;
+			}
+			repositionFixed();
+		}
 	};
 	const onStoryRendered = function (event) {
 		const id = event && event.detail && event.detail.sessionId ? String(event.detail.sessionId) : "";
@@ -724,6 +845,9 @@ function createStoryFloorRail(root, options) {
 				doc.removeEventListener("wheel", onUserInterrupt, true);
 			}
 			if (frame) { host.clearTimeout(frame); frame = 0; }
+			if (scrollFrame) { host.cancelAnimationFrame?.(scrollFrame); scrollFrame = 0; }
+			indexedRows = null;
+			activeButton = null;
 			if (retryTimer) { host.clearTimeout(retryTimer); retryTimer = 0; }
 			cancelJumpSettle();
 			hideUndo(true);

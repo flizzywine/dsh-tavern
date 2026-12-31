@@ -16,7 +16,7 @@ import {
 import { createTavernRetryLimiter } from '../tavern-plugin/lib/domain/tavern-retry-limiter.js'
 import { isPreviewHost } from '../tavern-plugin/lib/domain/host-compatibility.js'
 import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
-import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
+import { bindPlayerInbox, registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 import { createWholeReadGuard, scopeTurnHooks } from '../tavern-plugin/lib/domain/whole-read-guard.js'
 import { createSaveTransferLoaders } from '../tavern-plugin/lib/domain/save-transfer-loaders.js'
 import { buildGameSave } from '../tavern-plugin/lib/domain/game-save.js'
@@ -76,6 +76,7 @@ test('a bridged request failure triggers Tavern overflow handling only on the na
     ['0.4.0-alpha.2', 0],
     ['0.4.0-rc.1', 0],
     ['0.4.0-rc.2', 0],
+    ['0.4.1-alpha.1', 0],
     ['0.4.0-alpha.3', 1],
   ]) {
     const ctx = createWaterfallCtx()
@@ -764,7 +765,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 1: Normal 0.4.0 import via sessionData.create + agents.createFromData.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
     const okEnv = buildLoaderEnv({ version })
     const okResult = await okEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
     assert.equal(okEnv.createdCalls.map(c => c.kind).join(','), 'sessionData.create,agents.createFromData')
@@ -776,7 +777,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 2: Seed written by sessionData.create, then agents.createFromData throws.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
     const failStartEnv = buildLoaderEnv({ failCreateFromData: true, version })
     await assert.rejects(
       failStartEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
@@ -993,6 +994,7 @@ test('installTavernCompaction enables preview overflow ownership for explicitly 
     ['0.4.0-alpha.2', true],
     ['0.4.0-rc.1', true],
     ['0.4.0-rc.2', true],
+    ['0.4.1-alpha.1', true],
     ['0.3.0-rc.4', false],
     ['0.4.0-alpha.3', false],
   ]) {
@@ -1127,7 +1129,7 @@ const native = {
   timeout: 30000,
 }
 
-test('real DSH 0.4.0: session-persistence-jsonl + sessionData.create + agents.createFromData cleans up seed and handles on start failure', native, async t => {
+async function bootJsonlAgentLoop(t) {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
   // Trigger lazy host-session-patch preload on dsh-session before booting dsh-session-data-persisted.
   await import(new URL('../../dsh-session/lib/index.js', bootUrl).href).catch(() => {})
@@ -1170,7 +1172,71 @@ test('real DSH 0.4.0: session-persistence-jsonl + sessionData.create + agents.cr
     `- id: ${id}\n  name: ${url}\n` + (config ? `  config:\n    root: ${JSON.stringify(config.root)}\n    compression: ${config.compression}\n` : '')
   ).join(''))
   const ctx = await boot('dsh-040-real-save-import', cfgPath)
-  t.after(() => ctx.stop?.() ?? ctx.dispose?.())
+  t.after(() => ctx.fiber.dispose())
+  return { ctx, dataRoot, resourcesDir, sessionsRoot, bootUrl }
+}
+
+async function checkLatePlayerInbox(t, notifyBinding) {
+  const host = await bootJsonlAgentLoop(t)
+  if (!host) return
+  const { ctx, bootUrl, resourcesDir } = host
+  const { LlmAdapter } = await import(new URL('../../dsh-llm/lib/index.js', bootUrl))
+  const agentOptions = { provider: 'queue-test', model: 'text' }
+  class Model extends LlmAdapter {
+    async resolveModel(provider, id) { return { provider, id, name: id, context: { contextWindow: 16384 } } }
+  }
+  ctx.llm.registerAdapter([agentOptions.provider], new Model())
+  let chat
+  const sessionId = 'late-bound-story'
+  const assembling = Promise.withResolvers()
+  registerTurnLifecycleHooks({
+    ctx, sessionStore: ctx.sessions, backgroundAgentRunner: { owns: () => false },
+    chatHeaderForSession: async () => chat, hookChatForSession: async () => chat,
+    autoChoices: { cancel() {} }, foregroundHandoff: { end() {} },
+    clearRuntimePresetRequestState() {}, contentText: () => '',
+  })
+  ctx.on('system-prompt/assemble', async (_, { signal }) => {
+    assembling.resolve()
+    await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+    signal.throwIfAborted()
+  })
+  const handle = await ctx.agents.create({ sessionId, meta: { cwd: resourcesDir }, agentOptions })
+  try {
+    chat = { id: 'story', sessionId, mode: 'story', messages: [] }
+    if (notifyBinding) bindPlayerInbox(chat, ctx.agents, () => false)
+    const send = id => handle.agent.followup({
+      id, role: 'user', source: { kind: 'user', rpcId: id }, content: [{ type: 'text', text: id }],
+    })
+    send('first')
+    await assembling.promise
+    send('second')
+    // Isolate disposal from write batching. The old implementation persisted
+    // this insert, then canceled it when the handle was released.
+    await ctx.sessions.flush(handle.agent.session)
+    const reader = await ctx.sessionPersistence.open(sessionId, 'read')
+    try {
+      const { events } = await reader.read()
+      assert.ok(events.some(e => e.type === 'agent/inbox/spliced' && e.data.inserted.some(m => m.id === 'second')))
+    } finally { await reader.close() }
+  } finally { await handle.dispose() }
+  const restored = await ctx.agents.resume({ resumeSessionId: sessionId, agentOptions })
+  try {
+    assert.deepEqual(restored.agent.inbox.nextTurn.map(m => m.id), ['first', 'second'])
+    assert.ok(!restored.agent.session.snapshotEvents().some(e => e.type === 'agent/inbox/spliced' && e.data.outcome === 'canceled'))
+  } finally { await restored.dispose() }
+}
+
+test('real DSH 0.4.1: dispose during first assembly and resume both queued inputs in order', {
+  ...native, skip: nativeVersion !== '0.4.1-alpha.1',
+}, async t => {
+  await t.test('story bound after Agent creation', t => checkLatePlayerInbox(t, true))
+  await t.test('existing binding discovered by the first inbox event', t => checkLatePlayerInbox(t, false))
+})
+
+test('real DSH 0.4.0: session-persistence-jsonl + sessionData.create + agents.createFromData cleans up seed and handles on start failure', native, async t => {
+  const host = await bootJsonlAgentLoop(t)
+  if (!host) return
+  const { ctx, dataRoot, resourcesDir, sessionsRoot } = host
 
   if (typeof ctx.get('sessionData')?.create !== 'function' || typeof ctx.get('agents')?.createFromData !== 'function') {
     t.skip('host does not expose 0.4.0 sessionData.create + agents.createFromData')

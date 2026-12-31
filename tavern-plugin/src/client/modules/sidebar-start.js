@@ -3,7 +3,7 @@
 // by default the top bar has no 酒馆状态 button (the status tab stays in the right sidebar);
 // only 导出 (the fork's ⋯ menu). The owner can add pages, 酒馆状态 included, in 顶栏设置. Same default as DEFAULT_HEADER_ITEMS.
 const TAVERN_HEADER_DEFAULT = Object.freeze({ display: "icon-text", items: Object.freeze(["header:export"]) });
-const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:export"]);
+const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:export", "header:stage", "header:sidebar", "header:bgm"]);
 
 const TAVERN_START_GROUPS = Object.freeze([
 	[(globalThis.__dshTavernT?.("sidebarStart.f79acae4") ?? "本局"), Object.freeze(["dsh-tavern:status", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"]), "session"],
@@ -12,6 +12,8 @@ const TAVERN_START_GROUPS = Object.freeze([
 ]);
 
 const TAVERN_START_ICON_PATHS = Object.freeze({
+    "paper-theater": "M3 5h18v14H3z M3 6l9 7 9-7 M3 18l6-6m6 0 6 6",
+	'header:sidebar': 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 3v18',
 	status: 'M3.7 19a10 10 0 1 1 16.6 0ZM12 14l5-5M12 6v1M5 13h1m12 0h1M7 8l.7.7M11 14a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
 	'conversation-settings': 'M10 2h4l.7 2.6 2 .9 2.4-1.3 2 3.5-2 1.9v4.8l2 1.9-2 3.5-2.4-1.3-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.3-2-3.5 2-1.9V9.6l-2-1.9 2-3.5 2.4 1.3 2-.9zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
 	cards: 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21a8 8 0 0 1 16 0',
@@ -52,20 +54,24 @@ function tavernStartGroups(options, pluginGroups) {
 		if (found.length) groups.push([tr(title), found, layout]);
 	}
 	const shared = new Map();
-	for (const group of pluginGroups || []) {
-		const tabs = (group && group.tabs || []).filter(id => !claimed.has(id) && (claimed.add(id), true));
-		const found = tabs.map(id => list.find(option => option.id === id)).filter(Boolean);
-		if (!found.length) continue;
-		const groupTitle = tr(group.title);
-		const section = shared.get(groupTitle);
-		if (!section) { shared.set(groupTitle, found); groups.push([groupTitle, found, "tools"]); continue; }
+	// Explicit plugin groups can have the same translated name as a fallback.
+	// Merge once, preserving sidebar order on both touch and desktop.
+	function addGroup(title, found, layout) {
+		if (!found.length) return;
+		const section = shared.get(title);
+		if (!section) { shared.set(title, found); groups.push([title, found, layout]); return; }
 		section.push(...found);
 		section.sort((a, b) => list.indexOf(a) - list.indexOf(b));
 	}
+	for (const group of pluginGroups || []) {
+		const tabs = (group && group.tabs || []).filter(id => !claimed.has(id) && (claimed.add(id), true));
+		const found = tabs.map(id => list.find(option => option.id === id)).filter(Boolean);
+		addGroup(tr(group.title), found, "tools");
+	}
 	const plugins = list.filter(option => String(option.id).startsWith("tavern-plugin:") && !claimed.has(option.id));
-	if (plugins.length) groups.push([(globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"), plugins, "list"]);
+	addGroup((globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"), plugins, "list");
 	const others = list.filter(option => !claimed.has(option.id) && !String(option.id).startsWith("tavern-plugin:"));
-	if (others.length) groups.push([(globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), others, "list"]);
+	addGroup((globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), others, "list");
 	return groups;
 }
 
@@ -214,13 +220,20 @@ function createTavernHeaderCatalog() {
 const tavernHeaderCatalog = createTavernHeaderCatalog();
 
 function useTavernHeaderCatalog() {
-	return React.useSyncExternalStore(tavernHeaderCatalog.subscribe, tavernHeaderCatalog.snapshot, tavernHeaderCatalog.snapshot);
+    return React.useSyncExternalStore(tavernHeaderCatalog.subscribe, tavernHeaderCatalog.snapshot, tavernHeaderCatalog.snapshot);
+}
+
+// Before BGM was configurable it appeared next to the shortcuts, even for an empty list.
+function tavernHeaderWithBgm(config) {
+	const items = config.items;
+	if (items.includes("header:bgm") || items.includes("header:bgm-off")) return config;
+	return { ...config, items: [...items, "header:bgm"] };
 }
 
 function useTavernHeaderItems() {
 	const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
 	const value = preferences && preferences.headerItems;
-	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
+	return tavernHeaderWithBgm(value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT);
 }
 
 // A pair of small landscapes for the two session shortcuts. The silhouettes inherit
@@ -248,6 +261,7 @@ function TavernStartCards(props) {
 	const h = React.createElement;
 	const [query, setQuery] = React.useState("");
 	const needle = query.trim().toLowerCase();
+	const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
 	const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
 	const searchLabel = globalThis.__dshTavernT?.("common.f0409080") ?? "搜索";
 	const sections = groups.map(([title, options, layout], index) => {
@@ -257,7 +271,7 @@ function TavernStartCards(props) {
 		});
 		if (!options.length) return null;
 		const displayTitle = tr(title);
-		return h("section", { key: index + ":" + title, "aria-label": displayTitle, "data-layout": layout },
+		return h("section", { key: index + ":" + title, "aria-label": displayTitle, "data-layout": desktop && layout !== "session" ? "directory" : layout },
 			layout !== "session" && h("h3", null, displayTitle),
 			h("div", { className: "dsh-tavern-start-grid" }, options.map(option => {
 				const displayLabel = tr(option.label);
@@ -269,10 +283,12 @@ function TavernStartCards(props) {
 			})));
 	}).filter(Boolean);
 	return h("div", { className: "dsh-tavern-start" },
-		h("label", { className: "dsh-tavern-start-find" },
-			h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true },
-				h("circle", { cx: 10.5, cy: 10.5, r: 7 }), h("path", { d: "M16 16l5 5" })),
-			h("input", { className: "dsh-tavern-start-search", type: "search", placeholder: searchLabel, "aria-label": searchLabel, value: query, onChange: e => setQuery(e.target.value) })),
+		h(SearchBox, {
+			panel: true, className: "dsh-tavern-start-find", inputClassName: "dsh-tavern-start-search",
+			label: searchLabel, value: query, onChange: setQuery,
+			icon: h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", "aria-hidden": true },
+				h("circle", { cx: 10.5, cy: 10.5, r: 7 }), h("path", { d: "M16 16l5 5" }))
+		}),
 		sections.length ? sections : h("div", { className: "dsh-tavern-empty", role: "status" }, globalThis.__dshTavernT?.("sidebarStart.noMatches") ?? "没有匹配项"));
 }
 
@@ -284,7 +300,8 @@ function registerTavernStartPage(ctx, slots) {
    const entries = useTavernHeaderCatalog();
    const {tab} = props.useTabInfo();
    useTavernUiExtensions();
-   return React.createElement(TavernStartCards,{pluginGroups:tavernUiExtensions.startGroups(),newTabOptions:entries,onNewTab:id=>tab.actions.openTab(id,{replaceTab:true})});
+   return React.createElement(TavernStartCards,{pluginGroups:tavernUiExtensions.startGroups(),newTabOptions:entries,
+    onNewTab:id => tab.actions.openTab(id,{replaceTab:true})});
   })), "dsh-tavern: native start page");
  });
 }
@@ -364,7 +381,8 @@ function tavernCollapseMobileLeftDrawer(doc, view, toggleSidebar) {
  if (!frame || tavernSidebarCollapsed(frame)) return false;
  if (tavernMobileLeftDrawerBackdropClosing(doc)) return false;
  const backdrop = typeof doc.querySelector === "function" ? doc.querySelector('[data-mobile-nav="backdrop"]') : null;
- if (backdrop && typeof backdrop.click === "function") {
+ // Pocket 的遮罩只负责变暗。合成点击会触发它的外部点击监听，和下面的切换相互抵消。
+ if (backdrop && typeof backdrop.click === "function" && view?.getComputedStyle?.(backdrop)?.pointerEvents !== "none") {
   try { backdrop.click(); } catch (_) {}
   if (tavernSidebarCollapsed(frame) || tavernMobileLeftDrawerBackdropClosing(doc)) return true;
  }
@@ -516,7 +534,11 @@ function createTavernPhonePanelBackGuard(options) {
   if (entry && coord) {
    const current = entry;
    entry = null;
-   coord.dropWithoutHistoryBack(current);
+   // WebView may skip a swipe-created entry in canGoBack() because
+   // the gesture ended in pointercancel. History.back() can still pop
+   // that exact entry. Never navigate away if the host cleared history.
+   if (view.history?.length > 1 && view.history.state?.[stateKey] === true) coord.release(current);
+   else coord.dropWithoutHistoryBack(current);
   }
   return collapse() !== false;
  }
@@ -1293,6 +1315,26 @@ function installTavernPhoneTabStrip(options) {
   else if (narrow && narrow.removeListener) narrow.removeListener(onResize);
  };
 }
+// The native bridge is document-scoped, like the phone back coordinator.
+// Resolve the current service on each handoff, including after a plugin reload.
+let tavernNativeRightPanel = null;
+// DockKit restores the tab title before mounting its body. Visit the active
+// pane once, before paint, then keep its real contents mounted while closed.
+// Use the session's actions directly so the header does not take focus.
+function prepareNativeRightPanel(panel, node) {
+ const session = tavernPanelSessionId(panel);
+ if (!session || node.dataset.sidebarRightSession !== session || panel.isExpanded() ||
+     !node.querySelector('[data-dockkit-empty], [data-dockkit-pane] :is([data-dockkit-pane-body], [class*="_paneBody"]):empty')) return;
+ const actions = panel.actionsFor?.(session);
+ if (typeof actions?.setExpanded !== "function" || typeof ReactDOM?.flushSync !== "function") return;
+ node.setAttribute("data-dsh-native-right", "warm");
+ try {
+  ReactDOM.flushSync(() => actions.setExpanded(session, true));
+ } finally {
+  try { ReactDOM.flushSync(() => actions.setExpanded(session, false)); }
+  finally { node.removeAttribute("data-dsh-native-right"); }
+ }
+}
 function registerTavernPhonePanel(ctx) {
  registerTavernPhoneLeftDrawer(ctx);
  ctx.inject(["sidebarRight"], injected => {
@@ -1358,6 +1400,22 @@ function registerTavernPhonePanel(ctx) {
     else if (!narrow.matches && foldedByNarrow) { foldedByNarrow = false; if (!expanded()) { try { panel.toggleExpanded(); } catch (_) {} } }
     backGuard.sync();
    };
+   tavernNativeRightPanel = panel;
+   let warmTimer = 0;
+   function warmRight() {
+    view.clearTimeout(warmTimer);
+    if (!view.__dshNativeRight || !narrow.matches || document.hidden) return;
+    warmTimer = view.setTimeout(() => {
+     warmTimer = 0;
+     if (disposed || !view.__dshNativeRight || !narrow.matches || expanded() || document.hidden) return;
+     const node = document.querySelector('[data-sidebar-right-panel="fullscreen"]:not([hidden], [hidden] *)');
+     if (node && !node.hasAttribute("data-dsh-native-right")) prepareNativeRightPanel(panel, node);
+    }, 400);
+   }
+   const stopWarm = panel.mounted?.subscribe?.(warmRight);
+   view.addEventListener("dsh-native-right-ready", warmRight);
+   document.addEventListener("visibilitychange", warmRight);
+   warmRight();
    const stopList = list ? list.subscribe(schedule) : null;
    view.addEventListener("pointerdown", gesture, true);
    view.addEventListener("keydown", gesture, true);
@@ -1369,6 +1427,11 @@ function registerTavernPhonePanel(ctx) {
    const stopBottom = tavernPhoneBottomGuard(ctx, view, () => gestureAt);
    return () => {
     disposed = true; if (timer) view.clearTimeout(timer);
+    view.clearTimeout(warmTimer);
+    if (tavernNativeRightPanel === panel) tavernNativeRightPanel = null;
+    stopWarm?.();
+    view.removeEventListener("dsh-native-right-ready", warmRight);
+    document.removeEventListener("visibilitychange", warmRight);
     stopList?.(); stopSwipe(); stopTabStrip(); stopBottom(); backGuard.dispose();
     panelObserver?.disconnect(); bodyObserver?.disconnect(); observedPanel = null;
     view.removeEventListener("pointerdown", gesture, true); view.removeEventListener("keydown", gesture, true);

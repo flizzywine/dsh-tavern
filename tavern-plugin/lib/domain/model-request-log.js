@@ -6,9 +6,9 @@ function str(value) {
 }
 
 // DSH usage buckets are disjoint: inputTokens excludes cache reads and cache writes.
-// cacheWrite1hTokens + cacheWrite5mTokens split cacheWriteTokens by Anthropic cache TTL.
+// TTL buckets split cacheWriteTokens (Anthropic 5m/1h, OpenAI 30m/12h); they are not extra writes.
 function providerUsage(usage) {
-  return Object.fromEntries(['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cacheWrite1hTokens', 'cacheWrite5mTokens']
+  return Object.fromEntries(['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cacheWrite1hTokens', 'cacheWrite5mTokens', 'cacheWrite30mTokens', 'cacheWrite12hTokens']
     .filter(key => Number.isSafeInteger(usage[key])).map(key => [key, usage[key]]))
 }
 
@@ -317,7 +317,7 @@ export function createModelRequestLog(options = {}) {
   async function sessionBilling(chatId, sessionId, quote) {
     const base = 'model-requests/' + chatId + '/'
     const prices = new Map(), tasks = new Map()
-    let cache = null, unpriced = 0, priced = 0, total = 0
+    let cache = null, missingUsage = 0, missingPrice = 0, estimated30m = 0, priced = 0, total = 0
     for (const entry of await list(chatId)) {
       const result = await readJson(base + entry.id + '.result.json')
       const usage = result?.usage
@@ -325,24 +325,37 @@ export function createModelRequestLog(options = {}) {
         const minutes = usage?.cacheWrite5mTokens > 0 ? 5 : usage?.cacheWrite1hTokens > 0 ? 60 : null
         cache = minutes ? { minutes, startedAt: entry.createdAt } : null
       }
-      if (!usage) { if (result?.status !== 'running') unpriced++; continue }
+      if (result?.status === 'running') continue
+      if (!usage || !(usage.inputTokens || usage.outputTokens || usage.cacheReadTokens || usage.cacheWriteTokens)) {
+        missingUsage++
+        continue
+      }
       let { provider, model } = entry
       if ((!provider || !model) && !entry.pruned) {
         const body = await readJson(base + entry.id + '.json')
         provider = body?.request?.provider; model = body?.request?.model
       }
-      if (!provider || !model) { unpriced++; continue }
+      if (!provider || !model) { missingPrice++; continue }
       const key = JSON.stringify([provider, model])
-      if (!prices.has(key)) prices.set(key, (await quote({ provider, model }))?.rates)
-      const rates = prices.get(key)
-      if (!rates) { unpriced++; continue }
-      const long = usage.cacheWrite1hTokens || 0
+      let rates = prices.get(key)
+      if (!prices.has(key)) {
+        const price = await quote({ provider, model, usage })
+        rates = price?.rates
+        if (!price?.perRequest) prices.set(key, rates)
+      }
+      if (!rates) { missingPrice++; continue }
+      const writes = usage.cacheWriteTokens || 0
+      const split = rates.cacheWrite12h != null
+      const long = split ? usage.cacheWrite12hTokens || 0 : usage.cacheWrite1hTokens || 0
+      const longRate = split ? rates.cacheWrite12h : rates.input * 2
+      if (split && writes > long + (usage.cacheWrite30mTokens || 0)) estimated30m++
       const usd = ((usage.inputTokens || 0) * rates.input + (usage.cacheReadTokens || 0) * rates.cacheRead +
-        ((usage.cacheWriteTokens || 0) - long) * rates.cacheWrite + long * rates.input * 2 + (usage.outputTokens || 0) * rates.output) / 1e6
+        (writes - long) * rates.cacheWrite + long * longRate + (usage.outputTokens || 0) * rates.output) / 1e6
       tasks.set(entry.task, (tasks.get(entry.task) || 0) + usd)
       total += usd; priced++
     }
-    return { total: priced ? total : null, tasks: Object.fromEntries(tasks), unpriced, cache }
+    return { total: priced ? total : null, tasks: Object.fromEntries(tasks), cache,
+      unpriced: missingUsage + missingPrice, missingUsage, missingPrice, estimated30m }
   }
   async function latestToolsByTask(chatId, sessionId) {
     const entries = await list(chatId)

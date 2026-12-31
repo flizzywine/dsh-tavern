@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium } from 'playwright'
-import { browserReactScript } from './fixtures/browser-react.mjs'
+import { browserReactScript, inlineFieldScript } from './fixtures/browser-react.mjs'
 import { generationStreamModeBootScript } from '../tavern-plugin/lib/domain/generation-stream-mode-boot-patch.js'
 
 const readRepoFile = rel => readFile(new URL('../tavern-plugin/' + rel, import.meta.url), 'utf8')
@@ -191,7 +191,7 @@ async function mountTestPage(page, width, height) {
     );
     window.liveTavernView = { invalidate: () => {} };
     window.downloadTavernBlob = () => {};
-    window.EmptyState = function EmptyState(p) { return React.createElement('p', null, '暂无' + (p.noun || '')); };
+    ${await inlineFieldScript()}
     window.TavernLazyDetails = function TavernLazyDetails(p) {
       const [open, setOpen] = React.useState(Boolean(p.defaultOpen));
       React.useEffect(() => { if (p.defaultOpen) setOpen(true); }, [p.defaultOpen]);
@@ -417,6 +417,13 @@ test('request.system 含常驻世界书/人物卡/前段预设时，Treemap 与�
 
   const fullHost = page.locator('#full-page-host')
   await fullHost.locator('.dsh-ctx-card.is-full').waitFor({ state: 'visible' })
+
+  const search = fullHost.getByRole('searchbox', { name: '搜索完整上下文' })
+  await page.evaluate(() => { document.documentElement.dataset.dshDesktopUi = '' })
+  await search.fill('不存在的搜索结果')
+  await search.press('Escape')
+  assert.equal(await search.inputValue(), '')
+  assert.ok(await search.evaluate(el => el === document.activeElement))
 
   const worldbookLegendVal = await fullHost.locator('.dsh-ctx-legend-item').filter({ hasText: '世界书' }).locator('.dsh-ctx-legend-val').innerText()
   const cardLegendVal = await fullHost.locator('.dsh-ctx-legend-item').filter({ hasText: '人物卡' }).locator('.dsh-ctx-legend-val').innerText()

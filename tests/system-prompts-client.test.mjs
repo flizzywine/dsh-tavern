@@ -4,7 +4,7 @@ import vm from './fixtures/client-vm.mjs'
 import assert from 'node:assert/strict'
 
 const source = await readClientSource()
-const start = source.indexOf('function SystemPromptSidebarTab()')
+const start = source.indexOf('function SystemPromptSidebarTab(')
 const body = source.slice(start, source.indexOf('\n\t\tfunction ', start + 20))
 const flush = () => new Promise(resolve => setImmediate(resolve))
 function find(tree, predicate) {
@@ -23,7 +23,7 @@ for (const action of ['保存此项', '恢复默认']) test(action + '只清除�
     useEffect(fn) { if (initial) effects.push(fn) }
   }
   const Component = vm.runInNewContext(body + '\n; SystemPromptSidebarTab', {
-    React, InlineField: 'inline-field', PanelLoading: 'panel-loading', useTavernConfirm: () => async () => true,
+    React, DshButton: 'button', DshPanelHeader: 'panel-header', InlineField: 'inline-field', PanelLoading: 'panel-loading', useTavernConfirm: () => async () => true,
     rpc: async (method, args) => {
       if (method === 'updateSystemPrompt') persisted.find(row => row.name === args.name).text = args.text ?? 'default A'
       return { systemPrompts: { prompts: persisted.map(row => ({ ...row })) } }

@@ -1404,7 +1404,7 @@
                     h("time", null, new Date(record.createdAt).toLocaleString())) : null,
                 renderCacheDiffSummary(h, record, jumpToSection),
                 h("div", { className: "dsh-context-toolbar" },
-                    h("input", { type: "search", "aria-label": (globalThis.__dshTavernT?.("requestContext.ab958d91") ?? "搜索完整上下文"), placeholder: (globalThis.__dshTavernT?.("requestContext.0bb91121") ?? "搜索提示词、来源（如世界书/预设/插件）、消息或工具…"), value: query, onChange: e => setQuery(e.target.value) }),
+                    h(SearchBox, { panel: true, bare: true, label: (globalThis.__dshTavernT?.("requestContext.ab958d91") ?? "搜索完整上下文"), placeholder: (globalThis.__dshTavernT?.("requestContext.0bb91121") ?? "搜索提示词、来源（如世界书/预设/插件）、消息或工具…"), value: query, onChange: setQuery }),
                     request ? h("button", { onClick: copyJson }, copyState === "copied" ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("requestContext.651cff29") ?? "复制 JSON")) : null,
                     request ? h("button", { onClick: downloadJson }, (globalThis.__dshTavernT?.("requestContext.e8d627e9") ?? "下载 JSON")) : null),
                 request && sourceCounts.length > 1 ? h("div", { className: "dsh-context-source-filters", role: "group", "aria-label": (globalThis.__dshTavernT?.("requestContext.36dd4344") ?? "按来源筛选") },

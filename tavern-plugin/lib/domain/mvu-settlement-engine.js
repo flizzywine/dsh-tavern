@@ -1,3 +1,4 @@
+import { storyRoundInputIndex } from './player-input-content.js'
 import { settlementTurn } from './chat-session-state.js'
 import { collectMvuHelperContext } from './mvu-background-settlement.js'
 import { applyMvuSettlementEffect } from './mvu-settlement-effect.js'
@@ -96,9 +97,15 @@ export function createMvuSettlementEngine(deps) {
       .at(-1) || null
     const persistedDamper = matchingFrame?.source?.narrativeDamper || null
     const activeDamper = deps.narrativeDamper?.activeRuling?.(snapshot.id, turnNumber)?.ruling || persistedDamper
-    const turnUserMessage = Array.isArray(snapshot.messages)
-      ? snapshot.messages.slice(0, mvuTarget.messageId).findLast(message => message?.role === 'user')
-      : null
+    const inputIndex = storyRoundInputIndex(snapshot.messages, mvuTarget.messageId)
+    const preceding = snapshot.messages[inputIndex]
+    const precedingUser = preceding?.role === 'user' ? preceding
+      : snapshot.messages.slice(0, mvuTarget.messageId).findLast(message => message?.role === 'user')
+    const roundInputs = preceding?.inputTurn && preceding.inputTurn === mvuTarget.message.turn
+      ? snapshot.messages.slice(inputIndex, mvuTarget.messageId)
+      : precedingUser ? [precedingUser] : []
+    const turnUserMessage = roundInputs[0]
+    const playerTexts = roundInputs.map(message => projectAgentMessageText(message, { charName: card?.name, macroState: snapshot.macroState }))
     const parsedDebugUser = parseDebugPrefix(turnUserMessage?.sourceText ?? turnUserMessage?.text)
     const debugDirective = matchingFrame?.source?.debugDirective
       || (parsedDebugUser.active
@@ -130,6 +137,7 @@ export function createMvuSettlementEngine(deps) {
     if (playerAction && !mvuControllers.some(c => c.owner === playerAction.owner && c.tick)) throw new Error('行动插件未启用，请恢复插件后重新结算')
     const settlementInput = {
       ...(playerAction ? { playerAction } : {}),
+      toolSettlementResults: mvuTarget.message.toolSettlementResults,
       onSubmission: submission => saveDelivery(submission),
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),
       guidance: mvuTarget.message.mvu.guidance || '',
@@ -149,6 +157,7 @@ export function createMvuSettlementEngine(deps) {
       storyText: projectAgentMessageText(mvuTarget.message, { charName: card && card.name, macroState: snapshot.macroState }),
       currentVariables: mvuTarget.variables,
       helperContext: collectMvuHelperContext(snapshot.messages, mvuTarget.messageId),
+      ...(roundInputs.length > 1 ? { playerInputs: playerTexts } : {}),
       // The reply's baseline holds the variables of the last settled reply: tool results of the turns after it are written
       // now, so a reply whose settlement never saved has its values written with the next one.
       toolResults: await deps.turnToolResults?.(snapshot, toolTurns) || [],
@@ -202,8 +211,7 @@ export function createMvuSettlementEngine(deps) {
       const provider = deps.pluginApi?.mvuProvider
       let provided = null
       if (typeof provider === 'function') {
-        const playerMessage = snapshot.messages.slice(0, mvuTarget.messageId).findLast(message => message?.role === 'user')
-        const playerInput = playerMessage ? projectAgentMessageText(playerMessage, { charName: card?.name, macroState: snapshot.macroState }) : ''
+        const playerInput = playerTexts.filter(Boolean).join('\n')
         provided = await provider({
           gameId: snapshot.sessionId, turn: settlementInput.turn,
           input: playerInput, storyText: settlementInput.storyText,

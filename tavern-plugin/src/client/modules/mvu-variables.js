@@ -2,6 +2,8 @@
 // direct card-side write; it never reaches the foreground model or reruns MVU.
 function TavernMvuVariables(props) {
   const h = React.createElement;
+  const desktop = typeof useTavernDesktopUi === 'function' && useTavernDesktopUi();
+  const Action = desktop ? DshButton : 'button';
   const view = props.view || {};
   const helper = view.tavernHelper || null;
   const visibility = React.useMemo(function () {
@@ -239,8 +241,8 @@ function TavernMvuVariables(props) {
       notice ? h('p', { className: 'dsh-tavern-status-empty', role: 'status' }, notice) : null,
       h('div', { className: 'dsh-mvu-actions' },
         dirty ? h('span', { className: 'dsh-mvu-dirty' }, (globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改")) : null,
-        h('button', { type: 'button', className: 'dsh-mvu-reset', disabled: busy || !dirty, onClick: reset }, (globalThis.__dshTavernT?.("mvuVariables.457d449c") ?? "还原")),
-        h('button', { type: 'button', className: 'dsh-mvu-save', disabled: busy || !dirty, onClick: save }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.60b4ae90") ?? "保存修改")))
+        h(Action, { type: 'button', className: 'dsh-mvu-reset', disabled: busy || !dirty, onClick: reset }, (globalThis.__dshTavernT?.("mvuVariables.457d449c") ?? "还原")),
+        h(Action, { type: 'button', className: 'dsh-mvu-save', disabled: busy || !dirty, onClick: save }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.60b4ae90") ?? "保存修改")))
     ) : null);
 }
 

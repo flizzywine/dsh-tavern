@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
     private static final int SAVE_RESCUE = 2;
     private static final String PREF_THEME = "launcherTheme";
     private static final String PREF_PERF_MONITOR = "performanceMonitor";
+    private static final String PREF_OFFICIAL_NOTICE_ACK_STAMP = "officialNoticeAckStamp";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
     private FloatingComposer composer;
@@ -160,6 +161,8 @@ public final class MainActivity extends Activity {
             return insets;
         });
         root.attach(web);
+        root.reader = new NativeStoryReader(this, web);
+        root.addView(root.reader);
         setContentView(root);
         applyBarColor(BG);
         root.requestApplyInsets();
@@ -180,6 +183,11 @@ public final class MainActivity extends Activity {
         showLauncher = !openFromSession && (!prefs().getBoolean("autoOpen", true) || getIntent().getBooleanExtra(EXTRA_SHOW_UPDATE, false));
         if (PerfBenchmark.isRequested()) showLauncher = false;
         send(PerfBenchmark.isRequested() ? TavernService.ACTION_RESTART : TavernService.ACTION_START);
+        // 立即在后台跑一次 Java 侧 APK 直读与组件校验，完成后第一时间弹出来源/免责声明并更新启动页警示卡。
+        new Thread(() -> {
+            ApkIntegrity.verifyLocal(getApplicationContext());
+            handler.post(this::render);
+        }, "apk-integrity-ui").start();
         // 错峰发起安装包检查，避免与首次解压和冷启动争抢 I/O。
         handler.postDelayed(deferredApkCheck, 2500L);
     }
@@ -188,8 +196,10 @@ public final class MainActivity extends Activity {
 
     private boolean darkMode;
     private int BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE,
-            INK, MUTED, ACCENT, DANGER, OK, WARN, SWITCH_THUMB_OFF, SWITCH_TRACK_OFF;
+            INK, MUTED, ACCENT, ON_ACCENT, DANGER, OK, WARN, SWITCH_THUMB_OFF, SWITCH_TRACK_OFF;
     private NativeSessionDrawer root;
+    private LinearLayout integrityBanner;
+    private TextView integrityBannerTitle, integrityBannerDesc;
     private TextView statusTitle, statusDetail, footerText;
     private View statusDot;
     private Button batteryButton;
@@ -214,37 +224,39 @@ public final class MainActivity extends Activity {
     private void applyPalette(boolean dark) {
         darkMode = dark;
         if (dark) {
-            // 与酒馆「暖陶土 · 深色」（tavern-terracotta-dark）保持一致
-            BG = 0xff181715;
-            CARD = 0xff252320;
-            TRACK = 0xff302c28;
-            SEGMENT_TRACK = 0xff22201d;
-            SEGMENT_CARD = 0xff302c28;
-            HAIRLINE = 0xff34302b;
-            INK = 0xfffaf9f5;
-            MUTED = 0xffa09d96;
-            ACCENT = 0xffd4896c;
-            DANGER = 0xffe06c6c;
-            OK = 0xff52b788;
-            WARN = 0xffe0a94c;
-            SWITCH_THUMB_OFF = 0xffd4cfc7;
-            SWITCH_TRACK_OFF = 0xff464039;
-        } else {
-            // 与酒馆「暖陶土」（tavern-terracotta）保持一致
-            BG = 0xfffaf9f5;
-            CARD = 0xffffffff;
-            TRACK = 0xfff3eae2;
-            SEGMENT_TRACK = 0xfff3eae2;
-            SEGMENT_CARD = 0xffffffff;
-            HAIRLINE = 0xffe9e1d8;
-            INK = 0xff29201a;
-            MUTED = 0xff8a8178;
-            ACCENT = 0xffc27d5d;
-            DANGER = 0xffc64545;
-            OK = 0xff3f9a6b;
-            WARN = 0xffd39b3a;
+            // 对齐 DSH 0.3.0 单色极简暗色体系
+            BG = 0xff121316;
+            CARD = 0xff1c1e22;
+            TRACK = 0xff2a2d34;
+            SEGMENT_TRACK = 0xff181a1e;
+            SEGMENT_CARD = 0xff262930;
+            HAIRLINE = 0xff2c2f36;
+            INK = 0xfff2f4f8;
+            MUTED = 0xff9aa0aa;
+            ACCENT = 0xfff2f4f8;
+            ON_ACCENT = 0xff141414;
+            DANGER = 0xfff87171;
+            OK = 0xff4ade80;
+            WARN = 0xfffbbf24;
             SWITCH_THUMB_OFF = 0xffffffff;
-            SWITCH_TRACK_OFF = 0xffd9cfc4;
+            SWITCH_TRACK_OFF = 0xff3b3f47;
+        } else {
+            // 对齐 DSH 0.3.0 单色极简浅色体系
+            BG = 0xfff7f8fa;
+            CARD = 0xffffffff;
+            TRACK = 0xffeceef2;
+            SEGMENT_TRACK = 0xffeceef2;
+            SEGMENT_CARD = 0xffffffff;
+            HAIRLINE = 0xffe5e7eb;
+            INK = 0xff141414;
+            MUTED = 0xff6b7280;
+            ACCENT = 0xff141414;
+            ON_ACCENT = 0xffffffff;
+            DANGER = 0xffdc2626;
+            OK = 0xff16a34a;
+            WARN = 0xffd97706;
+            SWITCH_THUMB_OFF = 0xffffffff;
+            SWITCH_TRACK_OFF = 0xffd1d5db;
         }
     }
 
@@ -362,39 +374,43 @@ public final class MainActivity extends Activity {
     private LinearLayout card(LinearLayout parent, int top) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(shape(CARD, HAIRLINE, 16));
+        c.setBackground(shape(CARD, HAIRLINE, 14));
         c.setPadding(dp(16), dp(14), dp(16), dp(14));
         parent.addView(c, lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, top));
         return c;
     }
 
-    /** 分组标题：与酒馆侧栏「游玩历史」同款的浅灰小字。 */
+    /** 分组标题：对齐 DSH 0.3.0 Section 深色加粗分组标题。 */
     private void heading(LinearLayout parent, String title) {
-        TextView t = label(parent, 14, MUTED, false);
+        TextView t = label(parent, 13, INK, true);
         t.setText(title);
-        t.setPadding(dp(4), dp(22), 0, dp(8));
+        t.setPadding(dp(4), dp(20), 0, dp(8));
     }
 
-    /** 主按钮：酒馆「选择人物卡 · 新开游玩」同款——白底、细边、深色粗体、大圆角。 */
+    /** 主按钮：对齐 DSH 0.3.0 单色极简 primary（亮色墨黑底白字，暗色反色）。 */
     private Button primary(LinearLayout parent, String text, View.OnClickListener click) {
         Button b = baseButton(text, click);
-        b.setTextSize(17);
-        b.setTextColor(INK);
+        b.setTextSize(16);
+        b.setTextColor(ON_ACCENT);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        b.setBackground(pressable(CARD, HAIRLINE, 14));
-        parent.addView(b, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(54), 14));
+        android.graphics.drawable.StateListDrawable s = new android.graphics.drawable.StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_pressed}, shape(blend(ACCENT, ON_ACCENT, 0.14f), 0, 12));
+        s.addState(new int[]{-android.R.attr.state_enabled}, shape(blend(ACCENT, BG, 0.62f), 0, 12));
+        s.addState(new int[]{}, shape(ACCENT, 0, 12));
+        b.setBackground(s);
+        parent.addView(b, lp(LinearLayout.LayoutParams.MATCH_PARENT, dp(48), 14));
         return b;
     }
 
-    /** 次按钮：「检查更新」同款小号描边按钮；accent=true 时用强调色字。 */
+    /** 次按钮：对齐 DSH 0.3.0 secondary（白底细框、8dp 微圆角）。 */
     private Button secondary(LinearLayout parent, String text, boolean accent, View.OnClickListener click) {
         Button b = baseButton(text, click);
         b.setTextSize(14);
-        b.setTextColor(accent ? ACCENT : INK);
+        b.setTextColor(INK);
         if (accent) b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        b.setBackground(pressable(CARD, HAIRLINE, 12));
+        b.setBackground(pressable(CARD, HAIRLINE, 8));
         b.setPadding(dp(14), 0, dp(14), 0);
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(38));
         p.rightMargin = dp(8);
         parent.addView(b, p);
         return b;
@@ -424,14 +440,14 @@ public final class MainActivity extends Activity {
         return r;
     }
 
-    /** 分段控件（酒馆「游玩 / 卡片」切换同款）：底槽里的胶囊按钮，强调色字。 */
+    /** 分段控件（酒馆「游玩 / 卡片」切换同款）：中性底槽里的微圆角按钮。 */
     private Button segment(LinearLayout track, String text, View.OnClickListener click) {
         Button b = baseButton(text, click);
-        b.setTextSize(15);
-        b.setTextColor(ACCENT);
+        b.setTextSize(14);
+        b.setTextColor(INK);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        b.setBackground(pressable(SEGMENT_CARD, 0, 10));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(42), 1);
+        b.setBackground(pressable(SEGMENT_CARD, 0, 8));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(40), 1);
         p.setMargins(dp(3), dp(3), dp(3), dp(3));
         track.addView(b, p);
         return b;
@@ -450,8 +466,8 @@ public final class MainActivity extends Activity {
         s.setTextColor(INK);
         s.setPadding(0, dp(12), 0, dp(12));
         int[][] states = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(states, new int[]{ACCENT, SWITCH_THUMB_OFF}));
-        s.setTrackTintList(new ColorStateList(states, new int[]{blend(ACCENT, CARD, 0.45f), SWITCH_TRACK_OFF}));
+        s.setThumbTintList(new ColorStateList(states, new int[]{ON_ACCENT, SWITCH_THUMB_OFF}));
+        s.setTrackTintList(new ColorStateList(states, new int[]{ACCENT, SWITCH_TRACK_OFF}));
         s.setChecked(prefs().getBoolean(key, def));
         s.setHapticFeedbackEnabled(false);
         s.setOnCheckedChangeListener((b, on) -> {
@@ -511,7 +527,7 @@ public final class MainActivity extends Activity {
         title.setText("DSH Tavern");
         title.setTypeface(Typeface.create("sans-serif-black", Typeface.BOLD));
         title.setLetterSpacing(0.01f);
-        TextView subtitle = label(names, 14, ACCENT, true);
+        TextView subtitle = label(names, 13, MUTED, false);
         subtitle.setText("酒馆 · Beta");
         themeToggle = baseButton(themeButtonLabel(), v -> cycleThemeMode());
         themeToggle.setTextSize(12);
@@ -522,6 +538,24 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
         themeLp.leftMargin = dp(8);
         brand.addView(themeToggle, themeLp);
+
+        // 非官方签名 / 疑似二次打包常驻警示卡（检测到异常时显示）
+        integrityBanner = new LinearLayout(this);
+        integrityBanner.setOrientation(LinearLayout.VERTICAL);
+        integrityBanner.setBackground(shape(blend(CARD, DANGER, darkMode ? 0.18f : 0.08f), DANGER, 16));
+        integrityBanner.setPadding(dp(16), dp(14), dp(16), dp(14));
+        c.addView(integrityBanner, lp(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 16));
+        integrityBannerTitle = label(integrityBanner, 15, DANGER, true);
+        integrityBannerTitle.setText("⚠ 非官方签名或被修改的安装包");
+        integrityBannerDesc = label(integrityBanner, 12.5f, INK, false);
+        integrityBannerDesc.setPadding(0, dp(4), 0, 0);
+        LinearLayout integrityRow = row(integrityBanner, 10);
+        Button integrityDetailBtn = secondary(integrityRow, "查看免责与校验详情", true,
+                v -> showIntegrityDialog(ApkIntegrity.currentReport(), false));
+        Button integrityOfficialBtn = secondary(integrityRow, "下载官方正版", false,
+                v -> openExternalUrl(Uri.parse(ApkIntegrity.OFFICIAL_RELEASES_URL)));
+        for (Button b : new Button[]{integrityDetailBtn, integrityOfficialBtn}) b.setPadding(dp(12), 0, dp(12), 0);
+        show(integrityBanner, false);
 
         // 状态卡
         LinearLayout status = card(c, 22);
@@ -703,7 +737,7 @@ public final class MainActivity extends Activity {
         advanced.setPadding(dp(10), dp(4), dp(10), dp(4));
         toggle(advanced, "原生会话侧栏（实验）", "nativeSessionDrawer", true, this::render);
         TextView drawerHint = label(advanced, 12, MUTED, false);
-        drawerHint.setText("沿用酒馆侧栏的布局和主题。");
+        drawerHint.setText("左侧显示原生会话列表，右侧保留网页内容。两侧都使用原生滑动。");
         drawerHint.setPadding(dp(4), 0, dp(4), dp(10));
         divider(advanced);
         listRow(advanced, "救援存档", INK, v -> confirmRescueExport());
@@ -782,6 +816,7 @@ public final class MainActivity extends Activity {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 composer.disconnect();
                 root.channel.disconnect();
+                root.reader.channel.disconnect();
             }
 
             @Override
@@ -1095,15 +1130,19 @@ public final class MainActivity extends Activity {
         show(web, showWeb);
         show(launcher, !showWeb);
         composer.sync(web, showWeb);
+        root.reader.channel.sync(web, showWeb);
         root.channel.sync(web, showWeb && prefs().getBoolean("nativeSessionDrawer", true));
         TavernService.uiWebVisible = showWeb;
         syncWebPauseState();
         syncPerformanceSampling();
+        // 全版本来源声明与双端防二次打包弹窗：无论在启动页还是已自动进酒馆，都及时展示（尤其防 Node 侧事后识破去签 Hook）。
+        maybeShowIntegrityNotice();
         if (showWeb) {
             if (!wasWeb) sampleWebColor();
             return;
         }
         applyBarColor(BG);
+        renderIntegrityBanner();
         maybeShowApkNotice();
         maybeShowRepairReport();
         maybeShowRescueListResult();
@@ -1289,6 +1328,109 @@ public final class MainActivity extends Activity {
                 this, dialogBuilder(), palette,
                 rawAppVersionName(), TavernService.sourceInfo,
                 this::openExternalUrl, this::copyText);
+    }
+
+    // ---------------------------------------------------------------- 双端 APK 完整性校验与免责弹窗
+
+    private AlertDialog integrityDialog;
+    private String integrityShownKey = "";
+
+    private long currentInstallStamp() {
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return info.getLongVersionCode() * 1000003L + info.lastUpdateTime % 1000003L;
+        } catch (Exception e) {
+            return 0L;
+        }
+    }
+
+    /**
+     * 决定是否自动弹出免费防倒卖/二次打包免责弹窗：
+     * - 官方签名通过：每个安装版本首次打开弹一次（按 installStamp 持久化）；
+     * - 非官方/被修改/多 DEX/注入组件/调试构建：每次冷启动必弹，且若 Node 侧事后发现新异常则立即升级重弹。
+     */
+    static boolean shouldAutoShowIntegrityDialog(ApkIntegrity.Report report, String shownKey,
+                                                 long ackedOfficialStamp, long currentInstallStamp,
+                                                 boolean benchmarkMode) {
+        if (benchmarkMode || report == null) return false;
+        if (!report.javaChecked && !report.nodeChecked) return false;
+        String key = report.alertKey();
+        if (key.equals(shownKey)) return false;
+        if (report.isUnofficial()) return true;
+        return currentInstallStamp == 0L || ackedOfficialStamp != currentInstallStamp;
+    }
+
+    private void renderIntegrityBanner() {
+        if (integrityBanner == null) return;
+        ApkIntegrity.Report report = ApkIntegrity.currentReport();
+        boolean unofficial = (report.javaChecked || report.nodeChecked) && report.isUnofficial();
+        show(integrityBanner, unofficial);
+        if (!unofficial) return;
+        StringBuilder desc = new StringBuilder("官方版永久免费无广告。如遇广告弹窗、收费诱导或安全异常，均系第三方二次打包所致，与原作者无关。");
+        if (!report.reasons.isEmpty()) {
+            desc.append("\n命中：").append(ApkIntegrity.describeReason(report.reasons.get(0), false));
+            if (report.reasons.size() > 1) {
+                desc.append("（共 ").append(report.reasons.size()).append(" 项）");
+            }
+        }
+        set(integrityBannerDesc, desc);
+    }
+
+    private void maybeShowIntegrityNotice() {
+        if (isFinishing() || isDestroyed()) return;
+        ApkIntegrity.Report report = ApkIntegrity.currentReport();
+        long stamp = currentInstallStamp();
+        long acked = prefs().getLong(PREF_OFFICIAL_NOTICE_ACK_STAMP, -1L);
+        if (!shouldAutoShowIntegrityDialog(report, integrityShownKey, acked, stamp, PerfBenchmark.isRequested())) {
+            return;
+        }
+        if (integrityDialog != null && integrityDialog.isShowing()) {
+            // 若旧弹窗是官方提示，而 Node 侧刚识破篡改升级为非官方，则关闭旧框立即升级弹出高危警告。
+            if (!report.isUnofficial()) return;
+            integrityDialog.dismiss();
+            integrityDialog = null;
+        }
+        integrityShownKey = report.alertKey();
+        showIntegrityDialog(report, true);
+    }
+
+    private void showIntegrityDialog(ApkIntegrity.Report report, boolean requireCountdown) {
+        if (isFinishing() || isDestroyed()) return;
+        if (integrityDialog != null && integrityDialog.isShowing()) {
+            integrityDialog.dismiss();
+        }
+        TamperWarningDialog.Palette palette = new TamperWarningDialog.Palette(
+                darkMode, BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE, INK, MUTED, ACCENT, DANGER, OK);
+        integrityDialog = TamperWarningDialog.show(
+                this, dialogBuilder(), palette, report, rawAppVersionName(), requireCountdown,
+                new TamperWarningDialog.Callbacks() {
+                    @Override
+                    public void openUrl(Uri uri) {
+                        openExternalUrl(uri);
+                    }
+
+                    @Override
+                    public void copyText(String label, String text, String toast) {
+                        MainActivity.this.copyText(label, text, toast);
+                    }
+
+                    @Override
+                    public void startRescueExport() {
+                        showLauncher = true;
+                        render();
+                        confirmRescueExport();
+                    }
+
+                    @Override
+                    public void onAcknowledged(ApkIntegrity.Report ackReport) {
+                        if (ackReport != null && !ackReport.isUnofficial()) {
+                            long stamp = currentInstallStamp();
+                            if (stamp != 0L) {
+                                prefs().edit().putLong(PREF_OFFICIAL_NOTICE_ACK_STAMP, stamp).apply();
+                            }
+                        }
+                    }
+                });
     }
 
     /** 本应用所有 libnode.so 进程的常驻内存之和（DSH 主进程 + 模板/脚本 worker）。 */
@@ -2490,6 +2632,16 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == PaperManager.PICK_IMAGE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && root.reader != null)
+                root.reader.receiveImage(data.getData());
+            return;
+        }
+        if (requestCode == PaperManager.PICK_RIVE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && root.reader != null)
+                root.reader.receiveRive(data.getData());
+            return;
+        }
         if (requestCode == SAVE_RESCUE) {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 copyRescueTo(data.getData());
@@ -2618,7 +2770,7 @@ public final class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (root.back()) return;
+        if (root.reader.back() || root.back()) return;
         if (web.getVisibility() == View.VISIBLE) {
             cancelBackFallback();
             if (web.canGoBack()) {
@@ -2653,6 +2805,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (integrityDialog != null && integrityDialog.isShowing()) integrityDialog.dismiss();
         if (rescueScanDialog != null && rescueScanDialog.isShowing()) rescueScanDialog.dismiss();
         if (runtimeScanDialog != null && runtimeScanDialog.isShowing()) runtimeScanDialog.dismiss();
         if (runtimeDialog != null && runtimeDialog.isShowing()) runtimeDialog.dismiss();
@@ -2665,6 +2818,7 @@ public final class MainActivity extends Activity {
         if (downloads != null) downloads.destroy();
         composer.disconnect();
         root.channel.disconnect();
+        root.reader.channel.disconnect();
         web.destroy();
         super.onDestroy();
     }

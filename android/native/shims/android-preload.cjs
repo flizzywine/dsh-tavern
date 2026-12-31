@@ -217,3 +217,17 @@ if (listeners.length) {
     for (const listener of listeners) listener.call(process, warning);
   });
 }
+
+// 5) 双端 APK 完整性校验：仅在酒馆主服务进程异步直读 APK 尾部签名块与 DEX 列表，
+//    通过 DSH_NATIVE_EVENT 回传 TavernService，对抗 Java 层一键去签 Hook。
+try {
+  const apkIntegrity = require('./apk-integrity.cjs');
+  if (apkIntegrity.shouldRunOnStartup(process.argv, process.env)) {
+    process.env.DSH_ANDROID_APK_INTEGRITY_DONE = '1';
+    setImmediate(() => {
+      try {
+        apkIntegrity.runAndEmit();
+      } catch {}
+    });
+  }
+} catch {}

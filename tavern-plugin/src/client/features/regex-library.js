@@ -172,6 +172,7 @@
             const [query, setQuery] = React.useState("");
             const [filter, setFilter] = React.useState("all");
             const [stateFilter, setStateFilter] = React.useState("all");
+            const [selecting, setSelecting] = React.useState(false);
             const [selected, setSelected] = React.useState(function () { return new Set(); });
             const [openKeys, setOpenKeys] = React.useState(function () { return new Set(); });
             const [drafts, setDrafts] = React.useState({});
@@ -199,6 +200,9 @@
             }, load, sessionId);
             React.useEffect(function () {
                 setOpenKeys(new Set());
+                setSelecting(false);
+                setFilter("all");
+                setQuery("");
                 setDrafts({});
                 setNewDraft(null);
                 setTests({});
@@ -210,7 +214,7 @@
             }, [sessionId]);
             // A batch selection only applies to the view it was made in; changing
             // source, state or search clears it instead of acting on hidden rows.
-            React.useEffect(function () { setSelected(new Set()); }, [query, filter, stateFilter]);
+            React.useEffect(function () { setSelected(current => current.size ? new Set() : current); }, [query, filter, stateFilter]);
 
             async function writeGlobal(scripts, success) {
                 if (!data) return null;
@@ -237,7 +241,8 @@
                 if (entry) {
                     const index = scripts.findIndex(function (item) { return item.id === entry.id; });
                     if (index === -1) { setError((globalThis.__dshTavernT?.("regexLibrary.95c1813c") ?? "这条正则已不存在，请刷新后重试")); return; }
-                    scripts[index] = { ...scripts[index], ...script, id: entry.id };
+                    // Toggling a rule is immediate, even when its editor still has a draft.
+                    scripts[index] = { ...scripts[index], ...script, id: entry.id, enabled: entry.enabled };
                 } else {
                     delete script.id;
                     scripts.push(script);
@@ -246,13 +251,13 @@
                 if (!result) return;
                 if (entry) {
                     setDrafts(function (current) { const next = { ...current }; delete next[entry.key]; return next; });
-                    setOpenKeys(function (current) { const next = new Set(current); next.delete(entry.key); return next; });
+                    setOpenKeys(function (current) { const next = new Set(current); next.delete(selectionId("global", entry.key)); return next; });
                 } else {
                     setNewDraft(null);
                     setStateFilter("all");
                     const added = result.global[result.global.length - 1];
                     if (added) {
-                        setOpenKeys(function (current) { return new Set(current).add(added.key); });
+                        setOpenKeys(function (current) { return new Set(current).add(selectionId("global", added.key)); });
                         setDrafts(function (current) { return { ...current, [added.key]: regexDraftFromEntry(added) }; });
                     }
                 }
@@ -263,7 +268,7 @@
                 const result = await writeGlobal((data?.global || []).filter(function (item) { return item.key !== entry.key; }).map(regexEntryScript), (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.d39e6f2a", { p0: entry.name }) : ("已删除「" + entry.name + "」。")));
                 if (!result) return;
                 setDrafts(function (current) { const next = { ...current }; delete next[entry.key]; return next; });
-                setOpenKeys(function (current) { const next = new Set(current); next.delete(entry.key); return next; });
+                setOpenKeys(function (current) { const next = new Set(current); next.delete(selectionId("global", entry.key)); return next; });
                 setSelected(function (current) { const next = new Set(current); next.delete(selectionId("global", entry.key)); return next; });
             }
 
@@ -274,7 +279,7 @@
                 if (!result) return;
                 setStateFilter("all");
                 const added = result.global[result.global.length - 1];
-                if (added) setOpenKeys(function (current) { return new Set(current).add(added.key); });
+                if (added) setOpenKeys(function (current) { return new Set(current).add(selectionId("global", added.key)); });
             }
 
             async function moveEntry(entry, delta) {
@@ -291,13 +296,7 @@
                 const scripts = (data?.global || []).map(function (item) {
                     return item.key === entry.key ? { ...regexEntryScript(item), enabled: !item.enabled } : regexEntryScript(item);
                 });
-                const result = await writeGlobal(scripts);
-                if (result) {
-                    setDrafts(function (current) {
-                        if (!current[entry.key]) return current;
-                        return { ...current, [entry.key]: { ...current[entry.key], enabled: !entry.enabled } };
-                    });
-                }
+                await writeGlobal(scripts);
             }
 
             function applyOverrides(source, overrides) {
@@ -333,7 +332,7 @@
                 if (!result) return;
                 setStateFilter("all");
                 const added = result.global[result.global.length - 1];
-                if (added) setOpenKeys(function (current) { return new Set(current).add(added.key); });
+                if (added) setOpenKeys(function (current) { return new Set(current).add(selectionId("global", added.key)); });
             }
 
             function exportScript(entry) {
@@ -424,18 +423,13 @@
                 finally { setBusy(false); }
             }
 
-            function toggleOpen(entry) {
-                const open = !openKeys.has(entry.key);
-                setOpenKeys(function (current) {
+            function toggleOpen(source, entry) {
+                const id = selectionId(source, entry.key);
+                setOpenKeys(current => {
                     const next = new Set(current);
-                    if (next.has(entry.key)) next.delete(entry.key); else next.add(entry.key);
+                    if (next.has(id)) next.delete(id); else next.add(id);
                     return next;
                 });
-                if (open && !drafts[entry.key]) {
-                    setDrafts(function (current) {
-                        return current[entry.key] ? current : { ...current, [entry.key]: regexDraftFromEntry(entry) };
-                    });
-                }
                 setFormError("");
             }
 
@@ -455,6 +449,9 @@
 
             function startNew() {
                 setNewDraft(regexNewDraft());
+                setSelecting(false);
+                clearSelected();
+                setChainOpen(false);
                 setTests(function (current) { const next = { ...current }; delete next[selectionId("global", "__new__")]; return next; });
                 setFormError("");
                 setFilter("all");
@@ -477,48 +474,38 @@
                 finally { setBusy(false); }
             }
 
-            function enabledScripts() {
-                const list = []
-                    .concat((data?.global || []).filter(function (entry) { return entry.enabled; }).map(function (entry) { return { source: "global", entry: entry }; }))
-                    .concat((data?.preset?.scripts || []).filter(function (entry) { return entry.enabled; }).map(function (entry) { return { source: "preset", entry: entry }; }))
-                    .concat((data?.card?.scripts || []).filter(function (entry) { return entry.enabled; }).map(function (entry) { return { source: "card", entry: entry }; }));
-                return list.filter(function (item) { return !item.entry.invalid; });
-            }
-
-            const matches = React.useCallback(function (entry) {
-                if (stateFilter === "enabled" && entry.enabled !== true) return false;
-                if (stateFilter === "disabled" && entry.enabled !== false) return false;
-                const needle = query.trim().toLocaleLowerCase();
-                if (needle === "") return true;
-                return [entry.name, entry.findRegex, entry.replaceString].join(" ").toLocaleLowerCase().includes(needle);
-            }, [query, stateFilter]);
-
-            const counts = {
-                all: (data?.global?.length || 0) + (data?.preset?.scripts?.length || 0) + (data?.card?.scripts?.length || 0),
-                global: data?.global?.length || 0,
-                preset: data?.preset?.scripts?.length || 0,
-                card: data?.card?.scripts?.length || 0
-            };
-            const enabledCount = [].concat(data?.global || [], data?.preset?.scripts || [], data?.card?.scripts || []).filter(function (entry) { return entry.enabled; }).length;
+            // One view drives the displayed groups, selection and counts. Editing
+            // a draft or preview must not re-scan every rule or its replacement.
             const playMode = data?.mode === "story" || data?.mode === "script";
-            const stateEntries = filter === "global" ? (data?.global || [])
-                : filter === "preset" ? (data?.preset?.scripts || [])
-                    : filter === "card" ? (data?.card?.scripts || [])
-                        : [].concat(data?.global || [], data?.preset?.scripts || [], data?.card?.scripts || []);
-            const stateCounts = {
-                all: stateEntries.length,
-                enabled: stateEntries.filter(function (entry) { return entry.enabled; }).length,
-                disabled: stateEntries.filter(function (entry) { return !entry.enabled; }).length
-            };
-            const allEntries = [];
-            if (data) {
-                (data.global || []).forEach(function (entry) { allEntries.push({ source: "global", entry: entry }); });
-                (data.preset?.scripts || []).forEach(function (entry) { allEntries.push({ source: "preset", entry: entry }); });
-                (data.card?.scripts || []).forEach(function (entry) { allEntries.push({ source: "card", entry: entry }); });
-            }
-            const selectedEntries = allEntries.filter(function (item) { return selected.has(item.source + ":" + item.entry.key); });
+            const sources = React.useMemo(() => ({
+                global: data?.global || [],
+                preset: playMode && data?.preset?.scripts || [],
+                card: playMode && data?.card?.scripts || []
+            }), [data, playMode]);
+            const scope = playMode ? filter : "all";
+            const { counts, stateCounts, groups, visibleEntries, allEnabled } = React.useMemo(() => {
+                const counts = { all: 0 }, stateCounts = { all: 0, enabled: 0, disabled: 0 };
+                const groups = { global: [], preset: [], card: [] }, visibleEntries = [];
+                const needle = query.trim().toLocaleLowerCase();
+                for (const [source, entries] of Object.entries(sources)) {
+                    counts[source] = entries.length;
+                    counts.all += entries.length;
+                    if (scope !== "all" && source !== scope) continue;
+                    for (const entry of entries) {
+                        if (needle && ![entry.name, entry.findRegex, entry.replaceString].join(" ").toLocaleLowerCase().includes(needle)) continue;
+                        const state = entry.enabled ? "enabled" : "disabled";
+                        stateCounts.all++;
+                        stateCounts[state]++;
+                        if (stateFilter !== "all" && stateFilter !== state) continue;
+                        groups[source].push(entry);
+                        visibleEntries.push({ source, entry });
+                    }
+                }
+                return { counts, stateCounts, groups, visibleEntries, allEnabled: sources.global.every(entry => entry.enabled) };
+            }, [sources, scope, query, stateFilter]);
+            const selectedEntries = React.useMemo(() => selected.size
+                ? visibleEntries.filter(({ source, entry }) => selected.has(selectionId(source, entry.key))) : [], [selected, visibleEntries]);
             const selectedCount = selectedEntries.length;
-            const visibleEntries = allEntries.filter(function (item) { return filter === "all" || item.source === filter; }).filter(function (item) { return matches(item.entry); });
 
             function selectionId(source, key) { return source + ":" + key; }
             function isSelected(source, key) { return selected.has(selectionId(source, key)); }
@@ -536,16 +523,12 @@
             function clearSelected() { setSelected(new Set()); }
 
             function switchButton(source, entry) {
-                return h("button", {
-                    type: "button", role: "switch", disabled: busy,
-                    className: "dsh-tavern-rx-switch",
-                    "aria-checked": entry.enabled ? "true" : "false",
-                    "aria-label": entry.name + (entry.enabled ? (globalThis.__dshTavernT?.("regexLibrary.ad4fb17e") ?? " 已启用") : (globalThis.__dshTavernT?.("regexLibrary.afda8867") ?? " 已停用")),
-                    onKeyDown: function (event) { event.stopPropagation(); },
-                    onClick: function (event) {
-                        event.preventDefault(); event.stopPropagation();
+                return h(Switch, {
+                    className: "dsh-tavern-rx-switch", disabled: busy, checked: entry.enabled,
+                    label: entry.name || (globalThis.__dshTavernT?.("common.0058b935") ?? "未命名正则"),
+                    onChange: enabled => {
                         if (source === "global") void toggleGlobal(entry);
-                        else void setOverride(source, entry, !entry.enabled);
+                        else void setOverride(source, entry, enabled);
                     }
                 });
             }
@@ -571,42 +554,39 @@
             }
 
             function row(source, entry) {
-                const open = openKeys.has(entry.key);
+                const id = selectionId(source, entry.key);
+                const open = openKeys.has(id);
                 const checked = isSelected(source, entry.key);
-                const draft = source === "global" ? drafts[entry.key] : null;
+                const saved = source === "global" && drafts[entry.key];
+                const draft = saved ? { ...saved, enabled: entry.enabled } : null;
                 const current = draft || entry;
+                const name = current.name || (globalThis.__dshTavernT?.("common.0058b935") ?? "未命名正则");
                 return h("article", {
-                    key: source + ":" + entry.key,
-                    className: "dsh-tavern-rx-row" + (open ? " is-open" : "") + (current.enabled ? "" : " is-disabled") + (checked ? " is-selected" : "") + " src-" + source
+                    key: id,
+                    className: "dsh-tavern-rx-row" + (open ? " is-open" : "") + (entry.enabled ? "" : " is-disabled") + (checked ? " is-selected" : "") + " src-" + source
                 },
-                    h("div", {
-                        className: "dsh-tavern-rx-row-head", role: "button", tabIndex: 0,
-                        "aria-expanded": open ? "true" : "false",
-                        onClick: function () { toggleOpen(entry); },
-                        onKeyDown: function (event) {
-                            if (event.key !== "Enter" && event.key !== " ") return;
-                            event.preventDefault(); toggleOpen(entry);
-                        }
-                    },
-                        h("label", {
-                            className: "dsh-tavern-rx-select", "data-stop": "",
-                            onClick: function (event) { event.stopPropagation(); },
-                            onKeyDown: function (event) { event.stopPropagation(); }
-                        }, h(Switch, {
-                            bare: true, checked: checked, disabled: busy,
-                            label: (globalThis.__dshTavernT?.("regexLibrary.63b2603c") ?? "选择 ") + (entry.name || (globalThis.__dshTavernT?.("common.0058b935") ?? "未命名正则")),
-                            onChange: function () { toggleSelected(source, entry.key); }
-                        })),
-                        h("div", { className: "dsh-tavern-rx-row-main" },
-                            h("div", { className: "dsh-tavern-rx-row-title" }, h("b", null, current.name || (globalThis.__dshTavernT?.("common.0058b935") ?? "未命名正则"))),
-                            h("div", { className: "dsh-tavern-rx-row-preview" },
-                                h("code", null, current.findRegex || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")), " → ", h("code", null, current.replaceString || (globalThis.__dshTavernT?.("regexLibrary.de7b5462") ?? "（删除匹配）"))),
-                            h("div", { className: "dsh-tavern-rx-tags" }, tagsFor(source, entry, draft))
+                    h("div", { className: "dsh-tavern-rx-row-tools" },
+                        selecting ? h("label", { className: "dsh-tavern-rx-select" },
+                            h("input", {
+                                type: "checkbox", checked, disabled: busy,
+                                "aria-label": (globalThis.__dshTavernT?.("regexLibrary.63b2603c") ?? "选择 ") + name,
+                                onChange: () => toggleSelected(source, entry.key)
+                            })) : null,
+                        h("button", {
+                            type: "button", className: "dsh-tavern-rx-row-head",
+                            "aria-expanded": open, onClick: () => toggleOpen(source, entry)
+                        },
+                            h("span", { className: "dsh-tavern-rx-row-main" },
+                                h("span", { className: "dsh-tavern-rx-row-title" }, h("b", null, name)),
+                                h("span", { className: "dsh-tavern-rx-row-preview" },
+                                    h("code", null, current.findRegex || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")), " → ", h("code", null, current.replaceString || (globalThis.__dshTavernT?.("regexLibrary.de7b5462") ?? "（删除匹配）"))),
+                                h("span", { className: "dsh-tavern-rx-tags" }, tagsFor(source, entry, draft))
+                            ),
+                            h("span", { className: "dsh-tavern-rx-caret", "aria-hidden": "true" })
                         ),
-                        switchButton(source, entry),
-                        h("span", { className: "dsh-tavern-rx-caret", "aria-hidden": "true" })
+                        switchButton(source, entry)
                     ),
-                    open ? (source === "global" ? globalEditor(entry, draft) : sourceEditor(source, entry)) : null
+                    open ? (source === "global" ? globalEditor(entry, draft || regexDraftFromEntry(entry)) : sourceEditor(source, entry)) : null
                 );
             }
 
@@ -697,8 +677,8 @@
                             onChange: input => patchTest(key, { input })
                         }),
                         h("div", { className: "dsh-tavern-rx-test-actions" },
-                            h("button", {
-                                className: "dsh-tavern-btn", type: "button", disabled: busy,
+                            h(DshButton, {
+                                panel: true, disabled: busy,
                                 onClick: () => runPreview([script], state, options, result => setTests(current => ({ ...current, [key]: { ...state, result } })))
                             }, (globalThis.__dshTavernT?.("common.0c3acd44") ?? "运行")),
                             result ? h("span", { className: "dsh-tavern-rx-test-meta" }, (result.applied && result.applied.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.87307ee4", { p0: result.applied.reduce(function (total, item) { return total + item.matches; }, 0) }) : ("匹配 " + result.applied.reduce(function (total, item) { return total + item.matches; }, 0) + " 处")) : (globalThis.__dshTavernT?.("regexLibrary.50a8c24a") ?? "没有命中")) + (result.warnings && result.warnings.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.0930c9be", { p0: result.warnings.length }) : (" · " + result.warnings.length + " 个警告")) : "")) : null
@@ -713,15 +693,15 @@
             function editorActions(entry, draft, extra) {
                 const dirty = entry ? regexDraftSignature(draft) !== regexDraftSignature(regexDraftFromEntry(entry)) : true;
                 return h("div", { className: "dsh-tavern-rx-actions" },
-                    entry ? h("button", { className: "dsh-tavern-btn danger dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void removeEntry(entry); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")) : null,
-                    entry ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void duplicateEntry(entry); } }, (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")) : null,
-                    entry ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy || (data?.global || []).filter(function (item) { return item.key === entry.key; })[0] === (data?.global || [])[0], onClick: function () { void moveEntry(entry, -1); } }, (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移")) : null,
-                    entry ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy || (data?.global || []).filter(function (item) { return item.key === entry.key; })[0] === (data?.global || [])[(data?.global || []).length - 1], onClick: function () { void moveEntry(entry, 1); } }, (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移")) : null,
+                    entry ? h(DshButton, { panel: true, variant: "danger", disabled: busy, onClick: function () { void removeEntry(entry); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")) : null,
+                    entry ? h(DshButton, { panel: true, disabled: busy, onClick: function () { void duplicateEntry(entry); } }, (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")) : null,
+                    entry ? h(DshButton, { panel: true, disabled: busy || entry === sources.global[0], onClick: function () { void moveEntry(entry, -1); } }, (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移")) : null,
+                    entry ? h(DshButton, { panel: true, disabled: busy || entry === sources.global[sources.global.length - 1], onClick: function () { void moveEntry(entry, 1); } }, (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移")) : null,
                     extra || null,
                     h("span", { className: "dsh-tavern-rx-spacer" }),
                     h("span", { className: "dsh-tavern-rx-dirty" }, dirty ? (globalThis.__dshTavernT?.("regexLibrary.4123f1fa") ?? "未保存") : ""),
-                    h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { if (entry) { setDrafts(function (current) { const next = { ...current }; delete next[entry.key]; return next; }); setOpenKeys(function (current) { const next = new Set(current); next.delete(entry.key); return next; }); } else setNewDraft(null); setFormError(""); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-                    h("button", { className: "dsh-tavern-btn primary dsh-tavern-rx-small", type: "button", disabled: busy || (entry && !dirty), onClick: function () { void saveDraft(entry); } }, (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))
+                    h(DshButton, { panel: true, disabled: busy, onClick: function () { if (entry) { setDrafts(function (current) { const next = { ...current }; delete next[entry.key]; return next; }); setOpenKeys(function (current) { const next = new Set(current); next.delete(selectionId("global", entry.key)); return next; }); } else setNewDraft(null); setFormError(""); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+                    h(DshButton, { panel: true, variant: "primary", disabled: busy || (entry && !dirty), onClick: function () { void saveDraft(entry); } }, (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))
                 );
             }
 
@@ -779,8 +759,8 @@
                         h("div", null, (globalThis.__dshTavernT?.("regexLibrary.64b3b59a") ?? "来源：") + (entry.sourceEnabled ? (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用") : (globalThis.__dshTavernT?.("common.d989e551") ?? "停用")) + (globalThis.__dshTavernT?.("regexLibrary.f10860ba") ?? " · 本局：") + (entry.enabled ? (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用") : (globalThis.__dshTavernT?.("common.d989e551") ?? "停用")))
                     ),
                     h("div", { className: "dsh-tavern-rx-actions" },
-                        h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void copyToGlobal(entry); } }, (globalThis.__dshTavernT?.("regexLibrary.58ffaefa") ?? "复制到全局")),
-                        entry.overridden ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void setOverride(source, entry, null); } }, (globalThis.__dshTavernT?.("regexLibrary.51fd91ca") ?? "恢复跟随来源")) : null,
+                        h(DshButton, { panel: true, disabled: busy, onClick: function () { void copyToGlobal(entry); } }, (globalThis.__dshTavernT?.("regexLibrary.58ffaefa") ?? "复制到全局")),
+                        entry.overridden ? h(DshButton, { panel: true, disabled: busy, onClick: function () { void setOverride(source, entry, null); } }, (globalThis.__dshTavernT?.("regexLibrary.51fd91ca") ?? "恢复跟随来源")) : null,
                         h("span", { className: "dsh-tavern-rx-spacer" }),
                         h("span", { className: "dsh-tavern-rx-dirty" }, entry.overridden ? (globalThis.__dshTavernT?.("regexLibrary.fc4d086a") ?? "本局覆盖已生效") : "")
                     ),
@@ -788,10 +768,9 @@
                 );
             }
 
-            function groupHead(source, title, count, subtitle, actions) {
+            function groupHead(title, count, subtitle, actions) {
                 return h("div", { className: "dsh-tavern-rx-group-head" },
                     h("div", { className: "dsh-tavern-rx-group-title" },
-                        h("span", { className: "dsh-tavern-rx-dot " + source }),
                         h("b", null, title),
                         h("span", { className: "dsh-tavern-rx-count" }, String(count)),
                         subtitle ? h("span", { className: "dsh-tavern-rx-group-sub" }, subtitle) : null
@@ -805,26 +784,25 @@
             }
 
             function globalSection() {
-                const entries = (data?.global || []).filter(matches);
-                const allEnabled = (data?.global || []).length > 0 && (data?.global || []).every(function (entry) { return entry.enabled; });
+                const entries = groups.global;
                 return h("section", { key: "global", className: "dsh-tavern-rx-group" },
-                    groupHead("global", (globalThis.__dshTavernT?.("regexLibrary.ae73b717") ?? "全局正则"), data?.global?.length || 0,
-                        (globalThis.__dshTavernT?.("regexLibrary.d422e415") ?? "所有存档生效 · 最先执行 · tavern-extension-settings.json › regex"),
-                        h("button", {
-                            className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy || !data?.global?.length,
+                    groupHead((globalThis.__dshTavernT?.("regexLibrary.ae73b717") ?? "全局正则"), entries.length,
+                        globalThis.__dshTavernT?.("presetHub.71621bd0") ?? "对所有游戏生效",
+                        entries.length > 0 && entries.length === counts.global && !selecting ? h(DshButton, {
+                            panel: true, disabled: busy,
                             onClick: function () {
                                 const scripts = (data?.global || []).map(function (entry) { return { ...regexEntryScript(entry), enabled: !allEnabled }; });
                                 void writeGlobal(scripts, allEnabled ? (globalThis.__dshTavernT?.("regexLibrary.fa1ebe39") ?? "已停用全部全局正则。") : (globalThis.__dshTavernT?.("regexLibrary.cc3f1f94") ?? "已启用全部全局正则。"));
                             }
-                        }, allEnabled ? (globalThis.__dshTavernT?.("regexLibrary.f721a819") ?? "全部停用") : (globalThis.__dshTavernT?.("regexLibrary.6bc71e03") ?? "全部启用"))),
-                    newDraft ? newDraftRow() : null,
-                    entries.length ? entries.map(function (entry) { return row("global", entry); }) : (!newDraft ? empty(query || stateFilter !== "all" ? (globalThis.__dshTavernT?.("regexLibrary.e0444314") ?? "没有匹配的全局正则。") : (globalThis.__dshTavernT?.("regexLibrary.bb543c56") ?? "暂无全局正则。点「新建」写一条，或从酒馆导入。")) : null)
+                        }, allEnabled ? (globalThis.__dshTavernT?.("regexLibrary.f721a819") ?? "全部停用") : (globalThis.__dshTavernT?.("regexLibrary.6bc71e03") ?? "全部启用")) : null),
+                    entries.length ? entries.map(entry => row("global", entry))
+                        : !newDraft && empty(globalThis.__dshTavernT?.("regexLibrary.bb543c56") ?? "暂无全局正则。点「新建」写一条，或从酒馆导入。")
                 );
             }
 
             function newDraftRow() {
                 return h("article", { key: "__new__", className: "dsh-tavern-rx-row is-open is-new" },
-                    h("div", { className: "dsh-tavern-rx-row-head" },
+                    h("div", { className: "dsh-tavern-rx-row-tools" },
                         h("div", { className: "dsh-tavern-rx-row-main" },
                             h("div", { className: "dsh-tavern-rx-row-title" }, h("b", null, (globalThis.__dshTavernT?.("regexLibrary.8a7eb1ff") ?? "新建正则")), h("span", { className: "dsh-tavern-rx-tag dirty" }, (globalThis.__dshTavernT?.("regexLibrary.4123f1fa") ?? "未保存"))),
                             h("div", { className: "dsh-tavern-rx-row-preview" }, h("code", null, newDraft.findRegex || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")), " → ", h("code", null, newDraft.replaceString || (globalThis.__dshTavernT?.("regexLibrary.de7b5462") ?? "（删除匹配）")))
@@ -839,15 +817,16 @@
                 const label = source === "preset" ? (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设") : (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡");
                 if (!group) {
                     return h("section", { key: source, className: "dsh-tavern-rx-group" },
-                        groupHead(source, label, 0, source === "preset" ? (globalThis.__dshTavernT?.("regexLibrary.bb221dc9") ?? "本局没有预设快照") : (globalThis.__dshTavernT?.("regexLibrary.33263b24") ?? "本局没有绑定人物卡")),
+                        groupHead(label, 0, source === "preset" ? (globalThis.__dshTavernT?.("regexLibrary.bb221dc9") ?? "本局没有预设快照") : (globalThis.__dshTavernT?.("regexLibrary.33263b24") ?? "本局没有绑定人物卡")),
                         empty(source === "preset" ? (globalThis.__dshTavernT?.("regexLibrary.83d418eb") ?? "本局没有载入预设，或预设没有正则。") : (globalThis.__dshTavernT?.("regexLibrary.76a7f410") ?? "本局没有绑定人物卡，或人物卡没有正则。")));
                 }
-                const entries = group.scripts.filter(matches);
+                const entries = groups[source];
                 return h("section", { key: source, className: "dsh-tavern-rx-group" },
-                    groupHead(source, label + " · " + group.name, group.scripts.length,
-                        (source === "preset" ? (globalThis.__dshTavernT?.("regexLibrary.1b6e546c") ?? "本局预设快照") : (globalThis.__dshTavernT?.("regexLibrary.c1bcdf70") ?? "本局人物卡")) + " · " + group.path,
+                    groupHead(label + " · " + group.name, entries.length,
+                        globalThis.__dshTavernT?.("regexLibrary.sessionOnly") ?? "开关只影响本局",
                         null),
-                    entries.length ? entries.map(function (entry) { return row(source, entry); }) : empty(query || stateFilter !== "all" ? (globalThis.__dshTavernT?.("regexLibrary.92d9911b") ?? "没有匹配的正则。") : (globalThis.__dshTavernT?.("regexLibrary.ad78e8a0") ?? "这一层没有正则。"))
+                    entries.length ? entries.map(entry => row(source, entry))
+                        : empty(globalThis.__dshTavernT?.("regexLibrary.ad78e8a0") ?? "这一层没有正则。")
                 );
             }
 
@@ -859,22 +838,24 @@
                     setChainResult(null);
                 }
                 function runChain() {
-                    const items = enabledScripts();
+                    // A full-chain preview always includes all enabled sources, even during a search.
+                    const items = Object.entries(sources).flatMap(([source, entries]) =>
+                        entries.filter(entry => entry.enabled && !entry.invalid).map(entry => ({ source, entry })));
                     return runPreview(items.map(item => regexEntryScript(item.entry)), chainTest, options, result => setChainResult({ result, items }));
                 }
                 return h("details", {
                     className: "dsh-tavern-rx-chain", open: chainOpen,
                     onToggle: function (event) { setChainOpen(event.currentTarget.open); }
                 },
-                    h("summary", null, (globalThis.__dshTavernT?.("regexLibrary.5d2ba240") ?? "全链路试运行"), h("span", { className: "dsh-tavern-rx-hint" }, (globalThis.__dshTavernT?.("regexLibrary.4849fff7") ?? "全局 → 预设 → 人物卡"))),
-                    h("div", { className: "dsh-tavern-rx-chain-body" },
+                    h("summary", null, globalThis.__dshTavernT?.("regexLibrary.5d2ba240") ?? "全链路试运行"),
+                    chainOpen && h("div", { className: "dsh-tavern-rx-chain-body" },
                         previewControls(chainTest, options, patchChain),
                         h(TextArea, {
                             className: "dsh-tavern-rx-code", rows: 5, value: chainTest.input ?? REGEX_SAMPLE, spellCheck: false, disabled: busy, label: (globalThis.__dshTavernT?.("regexLibrary.789960fa") ?? "全链路试运行文本"),
                             onChange: input => patchChain({ input })
                         }),
                         h("div", { className: "dsh-tavern-rx-chain-tools" },
-                            h("button", { className: "dsh-tavern-btn", type: "button", disabled: busy, onClick: function () { void runChain(); } }, (globalThis.__dshTavernT?.("common.0c3acd44") ?? "运行")),
+                            h(DshButton, { panel: true, disabled: busy, onClick: function () { void runChain(); } }, (globalThis.__dshTavernT?.("common.0c3acd44") ?? "运行")),
                             result ? h("span", { className: "dsh-tavern-rx-test-meta" }, result.result.applied.length + (globalThis.__dshTavernT?.("regexLibrary.6ed75c34") ?? " 条命中") + (result.result.warnings.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.0930c9be", { p0: result.result.warnings.length }) : (" · " + result.result.warnings.length + " 个警告")) : "")) : null
                         ),
                         previewDiagnostics(result?.result),
@@ -894,21 +875,61 @@
                 );
             }
 
+            function filterBar(className, label, value, onChange, labels, totals) {
+                return h(Segmented, {
+                    className, label, value, onChange, sliding: false,
+                    options: Object.entries(labels).map(([id, text]) => [id,
+                        h(React.Fragment, null, text, " ", h("span", { className: "dsh-tavern-rx-filter-count" }, totals[id]))
+                    ])
+                });
+            }
+
+            function results() {
+                if (!visibleEntries.length && (query.trim() || stateFilter !== "all")) {
+                    return h(EmptyState, {
+                        query, filter: stateFilter !== "all" ? stateLabels[stateFilter] : "",
+                        text: globalThis.__dshTavernT?.("regexLibrary.92d9911b") ?? "没有匹配的正则。",
+                        onClear: () => { setQuery(""); setStateFilter("all"); }
+                    });
+                }
+                if (scope !== "all") return scope === "global" ? globalSection() : sourceSection(scope);
+                return [
+                    groups.global.length || !visibleEntries.length ? globalSection() : null,
+                    groups.preset.length ? sourceSection("preset") : null,
+                    groups.card.length ? sourceSection("card") : null
+                ];
+            }
+
             if (data === null) {
                 return h("div", { className: "dsh-tavern-user-profile dsh-tavern-rx" },
-                    h("div", { className: "dsh-tavern-status-head" }, h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库"))),
+                    h(DshPanelHeader, { title: (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库") }),
                     h("div", { className: "dsh-tavern-user-profile-body" },
                         error ? h("p", { role: "alert" }, error) : h(PanelLoading, { label: (globalThis.__dshTavernT?.("regexLibrary.5df5baed") ?? "正在读取正则…") })));
             }
 
+            const title = globalThis.__dshTavernT?.("common.195e738d") ?? "正则库";
+            const batchLabel = globalThis.__dshTavernT?.("common.eae7c2c8") ?? "批量操作";
+            const all = globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部";
+            const sourceLabels = {
+                all, global: globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局",
+                preset: globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设",
+                card: globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"
+            };
+            const stateLabels = {
+                all, enabled: globalThis.__dshTavernT?.("common.25d28431") ?? "已启用",
+                disabled: globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用"
+            };
+            const help = h(HelpTip, { label: globalThis.__dshTavernT?.("common.b6f80951", { p0: title }) ?? title + "说明" },
+                globalThis.__dshTavernT?.("regexLibrary.a90ce371") ?? "管理会作用于正文的正则。执行顺序：全局 → 预设 → 人物卡。全局改动立即生效；预设和人物卡只显示本局来源，开关只影响本局，不修改来源文件。",
+                h("br"), globalThis.__dshTavernT?.("regexLibrary.d422e415") ?? "所有存档生效 · 最先执行 · tavern-extension-settings.json › regex",
+                [data.preset, data.card].map((group, i) => group && h("span", { key: i }, h("br"), group.name, " · ", group.path)));
             return h("div", { className: "dsh-tavern-user-profile dsh-tavern-rx" },
-                h("div", { className: "dsh-tavern-status-head dsh-tavern-rx-head" },
-                    h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库")),
+                h(DshPanelHeader, { title, help },
                     h("div", { className: "dsh-tavern-rx-head-actions dsh-tavern-library-head-actions" },
-                        h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void load(); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
-                        h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { importInput.current?.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),
-                        h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: exportAll }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
-                        h("button", { className: "dsh-tavern-btn primary dsh-tavern-rx-small", type: "button", disabled: busy || !!newDraft, onClick: startNew }, (globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建"))
+                        h(DshButton, { panel: true, disabled: busy, onClick: function () { void load(); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
+                        h(DshButton, { panel: true, disabled: busy, onClick: function () { importInput.current?.click(); } }, (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入")),
+                        h(DshButton, { panel: true, disabled: busy, onClick: exportAll }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
+                        h(DshButton, { panel: true, variant: "primary", disabled: busy || !!newDraft, onClick: startNew }, (globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建"))
                     )
                 ),
                 h("input", { type: "file", ref: importInput, multiple: true, accept: ".json,application/json", style: { display: "none" },
@@ -919,65 +940,53 @@
                     }
                 }),
                 h("div", { className: "dsh-tavern-user-profile-body dsh-tavern-rx-body" },
-                    h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("regexLibrary.a90ce371") ?? "管理会作用于正文的正则。执行顺序：全局 → 预设 → 人物卡。全局改动立即生效；预设和人物卡只显示本局来源，开关只影响本局，不修改来源文件。")),
-                    h("div", { className: "dsh-tavern-rx-stats" },
-                        h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: counts.all }) : (counts.all + " 条"))),
-                        h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.e5139c84", { p0: enabledCount }) : (enabledCount + " 条启用"))),
-                        data.preset ? h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.b09e297a", { p0: data.preset.name }) : ("预设 " + data.preset.name))) : null,
-                        data.card ? h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("regexLibrary.9c531231", { p0: data.card.name }) : ("人物卡 " + data.card.name))) : null
-                    ),
                     error ? h("p", { className: "dsh-tavern-rx-error", role: "alert" }, error) : null,
                     notice ? h("p", { className: "dsh-tavern-rx-notice", role: "status" }, notice) : null,
-                    chainPanel(),
                     h("div", { className: "dsh-tavern-rx-toolbar" },
                         h(SearchBox, {
-                            bare: true, inputClassName: "dsh-tavern-rx-search", label: (globalThis.__dshTavernT?.("regexLibrary.f2416ae7") ?? "搜索正则"), placeholder: (globalThis.__dshTavernT?.("regexLibrary.89e701ef") ?? "搜索名称、查找规则或替换内容"),
+                            bare: true, panel: true, inputClassName: "dsh-tavern-rx-search", label: (globalThis.__dshTavernT?.("regexLibrary.f2416ae7") ?? "搜索正则"), placeholder: (globalThis.__dshTavernT?.("regexLibrary.89e701ef") ?? "搜索名称、查找规则或替换内容"),
                             value: query, onChange: setQuery
                         }),
-                        h("div", { className: "dsh-tavern-rx-filters" },
-                            (playMode ? [["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["global", (globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")], ["preset", (globalThis.__dshTavernT?.("common.9a0158b4") ?? "预设")], ["card", (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡")]] : [["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["global", (globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")]]).map(function (item) {
-                                return h("button", {
-                                    key: item[0], type: "button",
-                                    className: "dsh-tavern-rx-filter" + (filter === item[0] ? " is-on" : ""),
-                                    onClick: function () { setFilter(item[0]); }
-                                }, item[1], h("span", { className: "dsh-tavern-rx-filter-count" }, String(counts[item[0]])));
-                            })
-                        ),
-                        h("div", { className: "dsh-tavern-rx-state-filters", role: "group", "aria-label": (globalThis.__dshTavernT?.("regexLibrary.e9e418eb") ?? "按启用状态筛选") },
-                            h("span", { className: "dsh-tavern-rx-state-label" }, (globalThis.__dshTavernT?.("common.62e951a6") ?? "状态")),
-                            [["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["enabled", (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用")], ["disabled", (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用")]].map(function (item) {
-                                return h("button", {
-                                    key: item[0], type: "button",
-                                    "aria-pressed": stateFilter === item[0] ? "true" : "false",
-                                    className: "dsh-tavern-rx-filter dsh-tavern-rx-state-filter" + (stateFilter === item[0] ? " is-on" : ""),
-                                    onClick: function () { setStateFilter(item[0]); }
-                                }, item[1], h("span", { className: "dsh-tavern-rx-filter-count" }, String(stateCounts[item[0]])));
-                            })
+                        h("div", { className: "ap-ui dsh-tavern-rx-filter-bars" },
+                            playMode ? filterBar("dsh-tavern-rx-filters",
+                                globalThis.__dshTavernT?.("regexLibrary.scopeFilter") ?? "按来源筛选",
+                                scope, setFilter, sourceLabels, counts) : null,
+                            filterBar("dsh-tavern-rx-state-filters",
+                                globalThis.__dshTavernT?.("regexLibrary.e9e418eb") ?? "按启用状态筛选",
+                                stateFilter, setStateFilter, stateLabels, stateCounts)
                         )
                     ),
-                    h("div", { className: "dsh-tavern-rx-bulk", role: "group", "aria-label": (globalThis.__dshTavernT?.("common.eae7c2c8") ?? "批量操作") },
-                        h("span", { className: "dsh-tavern-rx-bulk-count" }, selectedCount > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.898bc958", { p0: selectedCount }) : ("已选 " + selectedCount + " 条")) : (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择")),
-                        h("button", {
-                            className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button",
-                            disabled: busy || visibleEntries.length === 0, onClick: selectAllVisible,
+                    h("div", { className: "dsh-tavern-rx-tools" },
+                        chainPanel(),
+                        h(DshButton, {
+                            panel: true, disabled: busy, "aria-expanded": selecting,
+                            onClick: () => { if (selecting) clearSelected(); setSelecting(!selecting); }
+                        }, selecting ? (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成") : batchLabel)
+                    ),
+                    selecting ? h("div", { className: "dsh-tavern-rx-bulk", role: "group", "aria-label": batchLabel },
+                        h("span", { className: "dsh-tavern-rx-bulk-count", role: "status" }, selectedCount > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.898bc958", { p0: selectedCount }) : ("已选 " + selectedCount + " 条")) : (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择")),
+                        h(DshButton, {
+                            panel: true, disabled: busy || visibleEntries.length === 0, onClick: selectAllVisible,
                             title: (globalThis.__dshTavernT?.("regexLibrary.efb99a1a") ?? "选择当前筛选下的全部规则")
                         }, (globalThis.__dshTavernT?.("regexLibrary.9543da0f") ?? "全选当前")),
-                        selectedCount > 0 ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: clearSelected }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除")) : null,
-                        selectedCount > 0 ? h("span", { className: "dsh-tavern-rx-spacer" }) : null,
-                        selectedCount > 0 ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void bulkSetEnabled(true); } }, (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")) : null,
-                        selectedCount > 0 ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: function () { void bulkSetEnabled(false); } }, (globalThis.__dshTavernT?.("common.d989e551") ?? "停用")) : null,
-                        selectedCount > 0 ? h("button", { className: "dsh-tavern-btn dsh-tavern-rx-small", type: "button", disabled: busy, onClick: bulkExport }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")) : null,
-                        selectedCount > 0 ? h("button", {
-                            className: "dsh-tavern-btn danger dsh-tavern-rx-small", type: "button",
-                            disabled: busy, onClick: function () { void bulkDelete(); },
-                            title: (globalThis.__dshTavernT?.("regexLibrary.4a766b0f") ?? "只删除选中的全局正则；预设/人物卡规则来自来源文件")
-                        }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")) : null
-                    ),
-                    (filter === "all" || filter === "global") ? globalSection() : null,
-                    playMode && (filter === "all" || filter === "preset") ? sourceSection("preset") : null,
-                    playMode && (filter === "all" || filter === "card") ? sourceSection("card") : null,
+                        selectedCount > 0 ? h(DshButton, { panel: true, disabled: busy, onClick: clearSelected }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除")) : null,
+                        selectedCount > 0 ? h("div", { className: "dsh-ui-actions" },
+                            h(DshButton, { panel: true, disabled: busy,
+                                onClick: () => void bulkSetEnabled(true) }, globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"),
+                            h(DshButton, { panel: true, disabled: busy,
+                                onClick: () => void bulkSetEnabled(false) }, globalThis.__dshTavernT?.("common.d989e551") ?? "停用"),
+                            h(DshButton, { panel: true, disabled: busy,
+                                onClick: bulkExport }, globalThis.__dshTavernT?.("common.18889679") ?? "导出"),
+                            h(DshButton, { panel: true, variant: "danger", disabled: busy,
+                                onClick: () => void bulkDelete(),
+                                title: globalThis.__dshTavernT?.("regexLibrary.4a766b0f") ?? "只删除选中的全局正则；预设/人物卡规则来自来源文件"
+                            }, globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")
+                        ) : null
+                    ) : null,
+                    newDraft ? newDraftRow() : null,
+                    results(),
                     !playMode ? h("p", { className: "dsh-tavern-rx-empty" }, (globalThis.__dshTavernT?.("regexLibrary.5f9b7f4a") ?? "打开一局游玩会话后，这里会显示本局预设与人物卡自带的正则。")) : null,
-                    h("p", { className: "dsh-tavern-rx-footer" }, (globalThis.__dshTavernT?.("regexLibrary.5a81665a") ?? "预设/人物卡的正则来自本局快照；开关只影响本局，要修改来源文件请到预设编辑器或人物卡工作台。"))
+                    playMode && h("p", { className: "dsh-tavern-rx-footer" }, (globalThis.__dshTavernT?.("regexLibrary.5a81665a") ?? "预设/人物卡的正则来自本局快照；开关只影响本局，要修改来源文件请到预设编辑器或人物卡工作台。"))
                 )
             );
         }

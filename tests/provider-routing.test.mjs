@@ -514,3 +514,40 @@ test('ProviderParallelism 与 ProviderRouting 同时兼容 0.2.2 <details> 与 0
   assert.equal(mountProviderEditorExtension(rowUnknown, 'dsh-tavern-provider-routing'), null)
   assert.equal(rowUnknown.querySelector('.dsh-tavern-provider-parallelism, .dsh-tavern-provider-routing'), null)
 })
+
+test('模型渠道的两处扩展共用一次设置读取，关闭后清理挂载，再打开读取新值', async t => {
+  const source = await readFile(new URL('../tavern-plugin/src/client/features/provider-routing.js', import.meta.url), 'utf8')
+  const dom = new JSDOM('<ul><li></li></ul>')
+  t.after(() => dom.window.close())
+  const { document, MutationObserver } = dom.window
+  const factory = vm.runInNewContext(source + '\n;createProviderRoutingFeature', { document, MutationObserver })
+  let reads = 0, current
+  const { watchProviderEditor } = factory({ rpc: async method => {
+    assert.equal(method, 'getTavernSettings')
+    return ++reads
+  } })
+  const row = document.querySelector('li')
+  const release = watchProviderEditor(row, value => { current = value })
+  assert.equal(current, null)
+  assert.equal(reads, 0)
+  for (const n of [1, 2]) {
+    row.innerHTML = '<div><details></details></div>'
+    await Promise.resolve()
+    const editor = current
+    assert.equal(editor.parallelism.node.nextSibling, editor.routing.node)
+    assert.deepEqual(await Promise.all([editor.readSettings(), editor.readSettings()]), [n, n])
+    row.append(document.createElement('p'))
+    await Promise.resolve()
+    assert.equal(current, editor)
+    if (n === 1) {
+      row.replaceChildren()
+      await Promise.resolve()
+      assert.equal(current, null)
+    } else release()
+    assert.equal(editor.element.childElementCount, 1)
+  }
+  row.innerHTML = '<div><details></details></div>'
+  await Promise.resolve()
+  assert.equal(row.querySelectorAll('div').length, 1)
+  assert.equal(reads, 2)
+})

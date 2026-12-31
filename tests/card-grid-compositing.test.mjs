@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+const css = (await Promise.all(['tavern', 'panels'].map(name =>
+  readFile(new URL('../tavern-plugin/lib/client-assets/' + name + '.css', import.meta.url), 'utf8')))).join('\n')
 
 // Every rule whose selector styles something drawn once per card in the shared gallery.
 function perCardRules() {

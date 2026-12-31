@@ -19,11 +19,21 @@ export const ON_DEMAND_RUNTIME_ASSETS = Object.freeze({
   'fontawesome/webfonts/fa-regular-400.woff2': Object.freeze({ bytes: 25472, sha256: 'e3456d1283b9d75337a773dfd147bf908fd02c01b4bf48576d8603a69b13cbe5' }),
   'fontawesome/webfonts/fa-v4compatibility.woff2': Object.freeze({ bytes: 4796, sha256: '0ce9033c69dc714f5f45ef9bf17d55e4c46bcdfad6799a4e92b38e7781bf86bd' }),
 })
+// These optional browser runtimes are pinned to npm releases instead of this repo's Git tree.
+export const PAPER_RUNTIME_ASSETS = Object.freeze({
+  'paper/gsap-3.13.0.js': { npm:'gsap@3.13.0/dist/gsap.min.js', bytes:72435, sha256:'96c01b81f44a3290e2b4532f55e2c9534b2adc43273a19f3756b2cb41f0fd0b6' },
+  'paper/rive-2.61.0.js': { npm:'@rive-app/canvas@2.61.0/rive.js', bytes:689067, sha256:'0abbea371f29e95a547579c8a6f7ce9afc59beb8ed610e5e5cadbccdd6e35f1a' },
+  'paper/rive-2.61.0.wasm': { npm:'@rive-app/canvas@2.61.0/rive.wasm', bytes:2438421, sha256:'30febe1adfa6484c48b9e8a17c3c34e1da22109c8e3cfa0bd2b8aa6e073ccd32' },
+})
+export const DEFAULT_RUNTIME_ASSETS = Object.freeze({ ...ON_DEMAND_RUNTIME_ASSETS, ...PAPER_RUNTIME_ASSETS })
 const inflightDownloads = new Map()
 
 async function downloadVerifiedRuntimeAsset(relative, expected, fetchImpl, revision) {
   const suffix = `flizzywine/dsh-tavern@${revision}/${RUNTIME_ASSET_REPO_PATH}/${relative}`
-  const urls = [
+  const urls = expected.npm ? [
+    'https://cdn.jsdelivr.net/npm/' + expected.npm,
+    'https://unpkg.com/' + expected.npm,
+  ] : [
     `https://cdn.jsdelivr.net/gh/${suffix}`,
     `https://raw.githubusercontent.com/flizzywine/dsh-tavern/${revision}/${RUNTIME_ASSET_REPO_PATH}/${relative}`,
   ]
@@ -107,6 +117,7 @@ const mediaTypes = Object.freeze({
   '.jpg': 'image/jpeg',
   '.ttf': 'font/ttf',
   '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
   '.webp': 'image/webp' // galgame stage ornaments
 })
 
@@ -162,7 +173,7 @@ export async function resolveTavernRuntimeAsset(pathname, dataRoot = resolveTave
   if (!imports[relative] || await exists(asset.file)) return asset
   return { ...asset, file: path.join(dataRoot, imports[relative]) }
 }
-export async function readTavernRuntimeAsset(pathname, { dataRoot = resolveTavernDataRoot(), vendorRoot = assetRoot, fetchImpl = globalThis.fetch, revision = RUNTIME_ASSET_CDN_REVISION, catalog = ON_DEMAND_RUNTIME_ASSETS } = {}) {
+export async function readTavernRuntimeAsset(pathname, { dataRoot = resolveTavernDataRoot(), vendorRoot = assetRoot, fetchImpl = globalThis.fetch, revision = RUNTIME_ASSET_CDN_REVISION, catalog = DEFAULT_RUNTIME_ASSETS } = {}) {
   const asset = await resolveTavernRuntimeAsset(pathname, dataRoot, vendorRoot)
   if (!asset) return undefined
   try {

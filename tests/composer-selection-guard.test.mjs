@@ -190,3 +190,24 @@ test('正常编辑主动选中文字与失焦后的页面选区不受影响', as
   assert.equal(keepOutsideSelection.isCollapsed, false)
   assert.equal(keepOutsideSelection.selText, '历史聊天消息')
 })
+
+test('长草稿连续组合输入不反复读取整个编辑器的文本', async t => {
+  const page = await openComposerPage(t)
+  const reads = await page.evaluate(async () => {
+    const editor = document.getElementById('lexical')
+    editor.innerHTML = '<p>原文</p>'.repeat(200)
+    editor.focus()
+    const text = editor.lastChild.firstChild
+    window.getSelection().collapse(text, text.length)
+    let count = 0
+    const getter = Object.getOwnPropertyDescriptor(Node.prototype, 'textContent').get
+    Object.defineProperty(editor, 'textContent', { get() { count++; return getter.call(this) } })
+    for (const char of '连续输入一段文字') {
+      editor.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertCompositionText', bubbles: true }))
+      text.appendData(char)
+      await Promise.resolve()
+    }
+    return count
+  })
+  assert.equal(reads, 0)
+})

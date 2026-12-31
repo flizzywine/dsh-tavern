@@ -39,10 +39,10 @@ import { createPluginDataStore } from './domain/plugin-data-store.js'
 import { createPluginAssets } from './domain/plugin-assets.js'
 import { createPluginPackAssets } from './domain/plugin-pack-assets.js'
 import { registerModelStreamHooks } from './hooks/model-stream.js'
-import { registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
+import { bindPlayerInbox, registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
 import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
-import { isSurfaceEditTurn } from './domain/session-events.js'
+import { canFinishReservationTurn, isSurfaceEditTurn, reserveStoryTurns, sessionScanState } from './domain/session-events.js'
 import { createNarrativeDamper, normalizeDamperGameOverride } from './domain/narrative-damper.js'
 import { createDamperSettings, DAMPER_GAME_DATA_OWNER } from './domain/damper-settings.js'
 import { createPlayerActions } from './domain/player-actions.js'
@@ -97,6 +97,7 @@ import { fillScopedMessages, isScopedMessages, unloadedMessageIndices } from './
 import { registerVariableReadTool } from './domain/read-variables.js'
 import { installBackgroundSessionLifecycle } from './domain/background-session-lifecycle.js'
 import { startLegacySessionRepairs } from './domain/legacy-session-repairs.js'
+import { recoverStoredOpening } from './host/stored-opening.js'
 import { createGameTitles } from './domain/game-titles.js'
 import { createCardMemory, CARD_MEMORY_TOOLS } from '../packages/dsh-tavern-card-memory/index.js'
 import { projectCardSummary } from './domain/card-preparation.js'
@@ -254,7 +255,7 @@ import { modStageContributions } from './domain/mods/stage-contributions.js'
 import {createOptionalStage} from './optional-stage.js'
 import {createStageSwitch} from './stage-switch.js'
 import {createAssetEngineSettings} from './asset-engine-settings-owner.js'
-import { readCardAssetExtension } from './domain/card-asset-bindings.js'
+import { readCardAssetExtension, cardAssetRawOperations } from './domain/card-asset-bindings.js'
 import { activeStageSkin } from './domain/card-stage-settings.js'
 import {createForegroundCapabilities} from './domain/foreground-capabilities.js'
 import { createTavernScriptHostAdapter } from './domain/tavern-script-host-adapter.js'
@@ -272,6 +273,8 @@ import { createGameFootprint } from './domain/game-footprint.js'
 import { createConversationDeletionWorkflow } from './domain/conversation-deletion.js'
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
+import { createForegroundTurnRepair, createTurnRepairScheduler } from './domain/foreground-turn-repair.js'
+import { createTurnRepairInputs, turnRepairAttachment } from './domain/turn-repair-inputs.js'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -1066,6 +1069,7 @@ export async function apply(ctx, config) {
   }
   conversationRegistry = createTavernConversationRegistry({
     trace: requestPerformance,
+    onSessionBound: chat => bindPlayerInbox(chat, agentRegistry, isBackgroundSession),
     // History lists each game under its card's current name (the cached catalogue summary).
     cardName: async cardPath => (await cardSummaries.read(cardPath)).name,
     isDeleted: chatId => deletedChatIds.has(chatId),
@@ -1165,6 +1169,7 @@ export async function apply(ctx, config) {
   const chatReads = createChatReads({ links: readSessionMap, persistence: chatPersistence, whole: chatForSession, allow: wholeReads.allow })
   const { header: chatHeaderForSession, recentSummaries: recentStateForSession, latestFloors: chatHeaderWithLatestFloors, floors: chatSliceForSession } = chatReads
   const boundedHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow })
+  const readTurnSummaries = (id, revision) => chatPersistence.readRecentSummaries(id, Infinity, { revision })
   // The stage's turn views, read on storage's pinned snapshots (stage-read-projection.js).
   const stageReads = createStageReads({ open: chatJournalStore.openSnapshot, whole: chatJournalStore.read })
   const readStageChat = createStageChatCache({
@@ -1812,8 +1817,9 @@ export async function apply(ctx, config) {
     if (directory || prefix && prefix.event !== before?.event) await sessionStore.flush(session)
     return prefix
   }
-  async function ensureNativeCardWorkspace(session, chat) {
+  async function ensureNativeCardWorkspace(session, chat, canWrite) {
     const projection = await publishResourceWorkspace(session.id, chat)
+    if (canWrite && !canWrite()) return
     const text = resourceWorkspaceContext(session.header?.cwd, projection, runtimePrompt('card-workspace'))
     const message = ensureCardWorkspaceMessage(session, text)
     await sessionStore.flush(session)
@@ -1854,7 +1860,11 @@ export async function apply(ctx, config) {
         if (!sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
       },
       wait: function (sessionId) { return waitForWritableSession({ registry: agentRegistry, sessions: sessionStore, sessionId, sleep }) },
-      ensurePrefix: function (session, text, revision) { return ensureSessionStablePrefix(session, text, stablePrefixStorage, revision) },
+      hasLive: sessionId => Boolean(sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session),
+      recoverStoredOpening: (sessionId, chatId, text) => recoverStoredOpening({
+        persistence: ctx.get('sessionPersistence'), loadCatalog: sessionPatch.loadSessionCatalog, sessionId, chatId, text
+      }),
+      ensurePrefix: function (session, text, revision, canWrite) { return ensureSessionStablePrefix(session, text, stablePrefixStorage, revision, canWrite) },
       ensureCardWorkspace: ensureNativeCardWorkspace,
       flush: function (session) { return sessionStore.flush(session) },
       selection: modelSelection,
@@ -2321,6 +2331,7 @@ export async function apply(ctx, config) {
     notifyPluginTimeline: (...args) => notifyPluginTimeline(...args),
   })
   pluginApi = pluginApiBridge.pluginApi
+  ctx.on('tools/result', pluginApi.foregroundPluginResults.observe, { global: true })
   const { resolveGalleryContext, figureRecords, figureImageExtras } = pluginApiBridge
   const pluginBodyGeneration = createPluginBodyGeneration({ chatForSession, routeChatForSession: sessionId => chatHeaderForSession(sessionId, ['mode', 'foregroundFrames', 'timeline', 'regenInProgress', 'regenRecovery']), readRevision: readChatRevision,
     updateChat, settings: readTavernSettings, providers: pluginApi.bodyGenerators,
@@ -2783,23 +2794,28 @@ export async function apply(ctx, config) {
     logger: console
   })
 
+  let foregroundTurnRepair = null
+  let scheduleTurnRepair = null
   let settleRuntimeReadiness
   const runtimeReadiness = new Promise(function (resolve) { settleRuntimeReadiness = resolve })
   async function initializeRuntimeState() {
     await fileResources.migrateLegacy(await readIndex(), readJson, writeIndex, readChat, writeChat)
     await presetLibrary.migrate()
     await resourceGraph.recover()
+    const index = await readIndex()
+    if (foregroundTurnRepair) await foregroundTurnRepair.recoverAll(index.chats || [])
     return await readIndex()
   }
   // ---------- 重新生成正文（生成即替换，无确认） ----------
   const { regenerate: nativeRegenBody, regenerateWithProvider, switchReplyVersion, recover: recoverRegeneration, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback: undoRollbackTurn } = createRoundHistory({
     chatBackedPlay: true,
     toolNetworkFor: name => pluginApi.toolNetworkFor(name),
+    collectPluginResults: pluginApi.foregroundPluginResults.collect,
     extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),
     diagnostics: mvuDiagnostics,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     chats: { read: readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, forSession: chatForSession, readCard: readChatCard,
-      readRevision: readChatRevision, write: writeChat, update: updateChat, patch: patchChat,
+      readRevision: readChatRevision, write: writeChat, update: updateChat, patch: patchChat, readTurnSummaries,
       readRecent: async chatId => {
         const selected = await boundedHistory.read(chatId, undefined, { storyRows: 2, lastAssistant: true })
         return selected && normalizeChat(selected.chat)
@@ -3005,6 +3021,42 @@ export async function apply(ctx, config) {
     sessionSignals,
     notifyPluginTimeline,
     mvuForegroundPolicyFor
+  })
+  const turnRepairInputs = createTurnRepairInputs({
+    updateHeader: updateChatHeader, readHeader: chatHeaderForSession, withAgent: withForegroundTaskAgent,
+    flush: session => sessionStore.flush(session),
+    publish: sessionId => sessionSignals.publish(sessionId, { kind: 'turn-repair-draft', version: uid('change') })
+  })
+  scheduleTurnRepair = createTurnRepairScheduler({
+    getAgent: id => agentRegistry.get(id),
+    repair: chatId => foregroundTurnRepair.repairChatById(chatId, { reason: 'guard-retry', deferIfBusy: false }),
+    settle: turnRepairInputs.settle,
+    logger: console
+  })
+  foregroundTurnRepair = createForegroundTurnRepair({
+    readChat: id => wholeReads.allow('校验前台轮次', () => readChat(id)),
+    readTurnSummaries,
+    updateChat, readNativeEvents: id => readNativeEvents(id),
+    reserveSessionTurns: (sessionId, maxTurn, { reason } = {}) => withForegroundTaskAgent(sessionId, async agent => {
+      const session = agent?.session
+      if (!session) throw new Error('找不到要修复轮次的前台会话')
+      if ((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running') return false
+      const scan = sessionScanState(session)
+      if (scan.compactionOpen || !canFinishReservationTurn(sessionEvents(session))) return false
+      reserveStoryTurns(session, maxTurn, agent)
+      await sessionStore.flush(session)
+      return true
+    }),
+    rotateSession: (sessionId, options) => foregroundSessionRotation.rotate(sessionId, options),
+    isSessionBusy: sessionId => {
+      const agent = agentRegistry.get(str(sessionId))
+      return Boolean((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running')
+    },
+    confirmMissingSession: (sessionId, error) => error?.name === 'SessionPersistenceNotFoundError' && error.sessionId === sessionId
+      && !sessionStore.get(sessionId) && !agentRegistry.get(sessionId),
+    captureBlockedInputs: turnRepairInputs.capture,
+    requestSessionRepair: (sessionId, chatId) => scheduleTurnRepair(sessionId, chatId),
+    logger: console
   })
 
   // 小组件变量、CG 图鉴、舞台计时器（stage-module.js）。
@@ -3358,6 +3410,10 @@ export async function apply(ctx, config) {
     await (args.enabled ? stageSwitch.enable() : stageSwitch.disable())
     return stageSwitch.read()
   }
+  rpcHandlers.turnRepairDraft = async (args, _method, serverTemplate, authority) => {
+    if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+    return await turnRepairInputs.draft(args.sessionId, args)
+  }
   rpcHandlers.getCardScripts = rpcHandlers.setCardScriptMuted
   const extensionRequests = createExtensionRequests({reserved:Object.keys(rpcHandlers)})
   const stageRequests = {
@@ -3535,6 +3591,17 @@ export async function apply(ctx, config) {
     requestPerformance,
     runtimeGeneration,
     runtimeReadiness,
+    async readTurnRepairAttachment(sessionId, inputId, attachmentId, name, signal) {
+      const chat = await chatHeaderForSession(sessionId, ['sessionId', 'turnRepairInputs'])
+      const ref = turnRepairAttachment(chat, sessionId, attachmentId, { inputId, name })
+      const attachments = ctx.get('attachments')
+      if (!ref || !attachments) return
+      if (ref.mediaType) {
+        const image = await attachments.readImage(ref, signal)
+        return { name: ref.name, length: image.data.byteLength, data: image.data }
+      }
+      return { name: ref.name, length: ref.bytes, stream: () => attachments.readFileStream(ref, signal) }
+    },
     readPluginMediaFile: (...args) => readPluginMediaFile(...args),
     readPluginGalleryImage: (...args) => readPluginGalleryImage(...args),
     sessionResources,
@@ -3581,7 +3648,7 @@ export async function apply(ctx, config) {
   }
 
   const skillGatedTools = createSkillGatedTools({ pluginSkills: name => pluginApi.toolSkillsFor(name) })
-  const controlledToolNames = new Set([...modTools.map(tool => tool.name), STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'tavern_read_variables', QUERY_LOREBOOK_TOOL, ...WORLDBOOK_ACCESS_TOOLS, ...CARD_MEMORY_TOOLS, 'bash', 'pwsh', ...dshFileToolNames, USE_SKILL_TOOL, READ_ATTACHMENT_TOOL, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'web_search', 'web_fetch', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_GUIDE_TOOLS, 'tavern_read_script', 'tavern_style_reference', 'tavern_recall_history', 'worldbook_search', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card', 'tavern_json'])
+  const controlledToolNames = new Set([...modTools.map(tool => tool.name), STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'tavern_read_variables', QUERY_LOREBOOK_TOOL, ...WORLDBOOK_ACCESS_TOOLS, ...CARD_MEMORY_TOOLS, 'bash', 'pwsh', ...dshFileToolNames, USE_SKILL_TOOL, READ_ATTACHMENT_TOOL, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'web_search', 'web_fetch', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_replace_card_text', 'tavern_apply_mvu', 'tavern_read_play_chat', ...WORKBENCH_GUIDE_TOOLS, 'tavern_read_script', 'tavern_style_reference', 'tavern_recall_history', 'worldbook_search', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_LOREBOOK_TOOL, 'tavern_preset', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_paper_widget', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_update_card', 'tavern_validate_card', 'tavern_json'])
   const foregroundStrategies = createForegroundOrchestrationStrategies({
     nativePlay: {
       keepTransientFramesOffSurface: true,
@@ -3599,6 +3666,7 @@ export async function apply(ctx, config) {
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
       historyLayout: resolveActiveHistoryLayout,
+      assertTurnAlignment: input => foregroundTurnRepair.assertTurnAlignment(input),
       resolveHistoryPolicy: ({ gameId, ...context }) => pluginApi.historyPolicies.forGame(gameId, context),
       systemAppend: sessionId => resolveSystemAppend(sessionId),
       stagedRequests: runtimePresetSnapshots,
@@ -3772,6 +3840,7 @@ export async function apply(ctx, config) {
     foregroundWorldbookLimit,
     pluginBodyGeneration,
     toolNetworkFor: name => pluginApi.toolNetworkFor(name),
+    collectPluginResults: pluginApi.foregroundPluginResults.collect,
     extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),
     followScriptBinding: boundScriptActivation.follow,
     turnStarted: (sessionId, turn) => storyEvents.emit('turn-started', { sessionId, turn }),
@@ -3780,6 +3849,7 @@ export async function apply(ctx, config) {
     autoChoices,
     backgroundAgentRunner,
     hookChatForSession,
+    chatHeaderForSession,
     clearRuntimePresetRequestState,
     contentText,
     ctx,

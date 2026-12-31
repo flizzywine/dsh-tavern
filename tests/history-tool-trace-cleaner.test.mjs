@@ -334,6 +334,7 @@ test('设置页开启 cleanHistoryToolTraces 时弹出确认警告，取消不�
       confirmCalls.push({ message, options })
       return confirmResult
     },
+    InlineGlyph: () => null,
     InlineRow: () => null,
     window: { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} },
     CustomEvent: function (name, detail) { return { name, detail } },
