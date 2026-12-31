@@ -286,8 +286,10 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
 @media (pointer: coarse) {
   /* Keep off-screen drawer tiles warm on high-DPI mobile WebViews instead of
      evicting GPU textures via visibility:hidden on every close. */
-  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"],
+  body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"]:not([data-sidebar-right-open]) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
     visibility: visible;
+    pointer-events: none;
   }
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-instant]) > [class*="_sidebarCol"],

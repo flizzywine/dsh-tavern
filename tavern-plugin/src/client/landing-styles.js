@@ -179,9 +179,23 @@ function installTavernLandingStyles(doc) {
   // Prevent host drawer auto-focus, modal-dialog attributes (`aria-modal`/`role`),
   // and bulk `inert` toggling on mobile touch screens from forcing full-document
   // style + layout + AXTree recalculation on Frame 1 of drawer slides.
+  // Cache the media query result — never read win.innerWidth or call matchMedia()
+  // synchronously inside setAttribute/removeAttribute (which forces UpdateLayoutTree
+  // layout thrashing during React commits!).
   const htmlProto = win && win.HTMLElement && win.HTMLElement.prototype;
   const elProto = win && win.Element && win.Element.prototype;
-  const isTouchMobile = () => Boolean(win && win.innerWidth <= 767 && win.matchMedia && win.matchMedia('(pointer: coarse)').matches);
+  const touchMobileMql = win && win.matchMedia ? win.matchMedia('(max-width: 767px) and (pointer: coarse)') : null;
+  const narrowMql = win && win.matchMedia ? win.matchMedia('(max-width: 767px)') : null;
+  let touchMobileCached = Boolean(touchMobileMql && touchMobileMql.matches);
+  let narrowCached = Boolean(narrowMql && narrowMql.matches);
+  const onTouchMobileChange = (e) => { touchMobileCached = Boolean(e && e.matches); };
+  const onNarrowChange = (e) => { narrowCached = Boolean(e && e.matches); };
+  if (touchMobileMql && typeof touchMobileMql.addEventListener === 'function') {
+    touchMobileMql.addEventListener('change', onTouchMobileChange);
+  }
+  if (narrowMql && typeof narrowMql.addEventListener === 'function') {
+    narrowMql.addEventListener('change', onNarrowChange);
+  }
   const isDrawerFrameCol = (el) => Boolean(
     el && el.nodeType === 1 && el.parentElement &&
     el.parentElement.hasAttribute && el.parentElement.hasAttribute('data-sidebar-drawer')
@@ -194,10 +208,9 @@ function installTavernLandingStyles(doc) {
   const origFocus = htmlProto && typeof htmlProto.focus === 'function' ? htmlProto.focus : null;
   const patchedFocus = origFocus ? function tavernMobileDrawerFocusGuard(options) {
     if (
+      narrowCached &&
       this &&
       this.nodeType === 1 &&
-      win &&
-      win.innerWidth <= 767 &&
       this.hasAttribute('data-dsh-automatic-focus') &&
       this.closest &&
       this.closest('[data-sidebar-drawer] > [class*="_sidebarCol"], [data-sidebar-drawer] > [class*="_leadingSeat"]')
@@ -214,14 +227,14 @@ function installTavernLandingStyles(doc) {
   const origRemoveAttr = elProto && typeof elProto.removeAttribute === 'function' ? elProto.removeAttribute : null;
   const inertDesc = htmlProto ? Object.getOwnPropertyDescriptor(htmlProto, 'inert') : null;
   const patchedSetAttr = origSetAttr ? function tavernMobileInertSetAttr(name, value) {
-    if (isTouchMobile()) {
+    if (touchMobileCached && (name === 'inert' || name === 'aria-modal' || (name === 'role' && value === 'dialog'))) {
       if (name === 'inert' && isDrawerFrameCol(this)) return;
-      if ((name === 'aria-modal' || (name === 'role' && value === 'dialog')) && isDrawerSidebarRoot(this)) return;
+      if ((name === 'aria-modal' || name === 'role') && isDrawerSidebarRoot(this)) return;
     }
     return origSetAttr.call(this, name, value);
   } : null;
   const patchedRemoveAttr = origRemoveAttr ? function tavernMobileInertRemoveAttr(name) {
-    if (isTouchMobile()) {
+    if (touchMobileCached && (name === 'inert' || name === 'aria-modal' || name === 'role')) {
       if (name === 'inert' && isDrawerFrameCol(this) && !this.hasAttribute('inert')) return;
       if ((name === 'aria-modal' || name === 'role') && isDrawerSidebarRoot(this) && !this.hasAttribute(name)) return;
     }
@@ -240,13 +253,13 @@ function installTavernLandingStyles(doc) {
         enumerable: inertDesc.enumerable,
         get: inertDesc.get,
         set: function tavernMobileInertSetter(v) {
-          if (isTouchMobile() && isDrawerFrameCol(this)) return;
+          if (touchMobileCached && isDrawerFrameCol(this)) return;
           return inertDesc.set.call(this, v);
         }
       });
     } catch (_) {}
   }
-  if (isTouchMobile()) {
+  if (touchMobileCached) {
     for (const col of doc.querySelectorAll('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [inert]')) {
       if (origRemoveAttr) origRemoveAttr.call(col, 'inert');
     }
@@ -287,6 +300,12 @@ function installTavernLandingStyles(doc) {
 
   return function () {
     if (pruneTimer && win) win.clearTimeout(pruneTimer);
+    if (touchMobileMql && typeof touchMobileMql.removeEventListener === 'function') {
+      touchMobileMql.removeEventListener('change', onTouchMobileChange);
+    }
+    if (narrowMql && typeof narrowMql.removeEventListener === 'function') {
+      narrowMql.removeEventListener('change', onNarrowChange);
+    }
     if (patchedFocus && htmlProto && htmlProto.focus === patchedFocus) {
       try { htmlProto.focus = origFocus; } catch (_) {}
     }
