@@ -164,6 +164,124 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                         onCommit: value => setUse(use.key, value === "follow" ? "follow" : JSON.parse(value)) }))) : null)));
     }
 
+    function RecognitionDefault() {
+        const h = React.createElement, t = globalThis.__dshTavernT;
+        const [data, setData] = React.useState(null), [revision, retry] = React.useState(0);
+        const [busy, setBusy] = React.useState(false), [error, setError] = React.useState('');
+        React.useEffect(() => {
+            let active = true;
+            rpc('getSpeechRecognitionConfig').then(result => {
+                if (active) setData(result);
+            }, () => { if (active) setData({failed:true}); });
+            return () => { active = false; };
+        }, [revision]);
+        const title = t('globalSettings.recognition');
+        const row = {title, help:t('globalSettings.recognitionHelp'), className:'dsh-tavern-model-row'};
+        if (!data || data.failed) return h(TavernSettingRow, row, !data ? '…' :
+            h('button', {type:'button', className:'dsh-tavern-text-btn', onClick:() => retry(n => n + 1)}, t('globalSettings.recognitionRetry')));
+
+        // Plugin channels can be the current fallback, but are not editable service records.
+        const primary = data.services[0] || data.external[0];
+        const choices = data.services;
+        const options = choices.map(service => {
+            const peers = choices.filter(other => other !== service && other.model === service.model);
+            let label = service.model || service.label;
+            if (peers.length) {
+                label += ' · ' + service.label;
+                if (peers.some(other => other.label === service.label)) label += ' · ' + service.id;
+            }
+            return {value:service.id, label};
+        });
+        async function select(id) {
+            if (id === choices[0]?.id && choices[0]?.final === undefined) return;
+            const {key, final, ...service} = choices.find(item => item.id === id);
+            setBusy(true);
+            setError('');
+            try {
+                setData(await rpc('saveSpeechRecognitionService', {service, primary:true, expectedRevision:data.revision}));
+            } catch (err) {
+                setError(recognitionFail(err));
+                if (err?.code === 'ASR_SETTINGS_CONFLICT') retry(n => n + 1);
+            } finally { setBusy(false); }
+        }
+        return h(TavernSettingRow, {...row, note:error, noteRole:'alert'},
+            h(InlineField, {kind:'menu', label:title, hideLabel:true, className:'dsh-tavern-model-pick', disabled:busy || !choices.length,
+                value:primary?.id || '', placeholder:primary?.label || t('globalSettings.noRecognition'), options, onCommit:select}));
+    }
+
+    function DuplexDefault() {
+        const h = React.createElement, t = globalThis.__dshTavernT, tts = usePackRevision(pageTtsClient);
+        const [services, setServices] = React.useState(undefined), [revision, retry] = React.useState(0);
+        const [busy, setBusy] = React.useState(false), [error, setError] = React.useState('');
+        React.useEffect(() => {
+            if (!tts || busy) return;
+            let active = true;
+            tts.call('services').then(data => {
+                if (active) setServices(data.configured.filter(row => row.kind === 'fish-audio'));
+            }, () => { if (active) setServices(null); });
+            const off = tts.subscribe(event => { if (event.type === 'servicesChanged') retry(n => n + 1); });
+            return () => { active = false; off(); };
+        }, [tts, busy, revision]);
+        const title = t('globalSettings.duplex');
+        const row = {title, help:t('globalSettings.duplexHelp'), className:'dsh-tavern-model-row', note:error, noteRole:'alert'};
+        if (tts && services === undefined) return h(TavernSettingRow, row, '…');
+        if (tts && !services) return h(TavernSettingRow, row,
+            h('button', {type:'button', className:'dsh-tavern-text-btn', onClick:() => retry(n => n + 1)}, t('globalSettings.duplexRetry')));
+        const enabled = tts ? services.filter(row => row.config.calls === 'realtime') : [];
+        async function select(calls) {
+            // Preserve legacy multi-service routing until the user explicitly turns it off.
+            if (!!calls === !!enabled.length) return;
+            setBusy(true);
+            setError('');
+            try {
+                for (const {id, kind, label, config, revision} of calls ? services.slice(0, 1) : enabled) {
+                    await tts.call('saveService', {id, kind, label, config:{...config, calls}, expectedRevision:revision});
+                }
+            } catch (err) { setError(String(err?.message || err)); }
+            finally { retry(n => n + 1); setBusy(false); }
+        }
+        return h(TavernSettingRow, row,
+            h(InlineField, {kind:'menu', label:title, hideLabel:true, className:'dsh-tavern-model-pick', disabled:busy || !tts || !services.length,
+                value:enabled.length ? 'realtime' : '', options:[{value:'', label:t('common.6c14bd7f')}, {value:'realtime', label:'realtime-1-mini'}], onCommit:select}));
+    }
+
+    function StageDefaults({sessions, ...props}) {
+        const sessionId = React.useSyncExternalStore(sessions.list.subscribe, () => tavernMainSessionId(sessions));
+        return sessionId ? React.createElement(CardModelDefaults, {...props, key:sessionId, sessionId}) : null;
+    }
+    function CardModelDefaults({sessionId, group, card, state, saveSlot}) {
+        const h = React.createElement, t = globalThis.__dshTavernT;
+        const enabled = useLiveTavernView(sessionId, undefined, [['stage']])?.view?.stage?.stage === true;
+        const [slots, setSlots] = React.useState([]), [revision, retry] = React.useState(0);
+        React.useEffect(() => {
+            if (!enabled) { setSlots([]); return; }
+            // Read only the session's active declarations. Values and writes belong to the defaults, not this game.
+            const reader = createSessionRefreshController({
+                load:({signal}) => rpc('getConversationBackgroundConfig', {sessionId}, sessionId, {signal}),
+                onResult:({modModelSlots = []}) => {
+                    const active = modModelSlots.filter(slot => slot.owner !== 'core');
+                    setSlots([...new Map(active.map(slot => [slot.modId + '/' + slot.id, slot])).values()]);
+                },
+                onError:() => { setSlots(null); }
+            });
+            const refresh = () => reader.request();
+            reader.start();
+            const stops = ['stage-settings','plugin-lifecycle'].map(kind => tavernSessionSignals?.subscribe('plugin:dsh-tavern-stage', kind, refresh));
+            window.addEventListener('dsh-tavern-mods-changed', refresh);
+            refresh();
+            return () => {
+                reader.stop();
+                stops.forEach(stop => stop?.());
+                window.removeEventListener('dsh-tavern-mods-changed', refresh);
+            };
+        }, [enabled, sessionId, revision]);
+        if (!enabled || slots?.length === 0) return null;
+        return group(t('globalSettings.stageModels'), t('stageGlobalSettings.860ec7a0'), card(slots ?
+            h(TavernModelSlotGroups, {rowsOnly:true, slots, values:state.settings.modModels, catalog:state.modelCatalog,
+                scoringCatalog:state.scoringCatalog, disabled:state.busy, onChange:saveSlot}) :
+            h('button', {type:'button', className:'dsh-tavern-text-btn', onClick:() => retry(revision + 1)}, t('globalSettings.stageRetry'))));
+    }
+
     function TavernSettingsSection({ renderSlot, sessions }) {
         const scrollRef = typeof useDshPanelScroll === "function" ? useDshPanelScroll(null, null, true) : undefined;
         const askConfirm = useTavernConfirm();
@@ -319,11 +437,13 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             React.createElement(TavernDefaultModelSetting, { label: (globalThis.__dshTavernT?.("globalSettings.c864b131") ?? "默认后台模型"), title: (globalThis.__dshTavernT?.("common.24c10ad7") ?? "后台模型"), description: (globalThis.__dshTavernT?.("globalSettings.6d829fa5") ?? "变量结算、世界书筛选、候选回复、手机消息等幕后任务"), fallback: (globalThis.__dshTavernT?.("common.a06f8d4c") ?? "跟随前台"), selection: state.settings?.defaultBackgroundModel || null, catalog: state.modelCatalog, disabled: state.loading || state.busy, onChange: selection => saveDefault("defaultBackgroundModel", selection) }),
             React.createElement(TavernDefaultModelSetting, { label: (globalThis.__dshTavernT?.("globalSettings.4458b137") ?? "卡片工作台默认模型"), title: (globalThis.__dshTavernT?.("globalSettings.e037772b") ?? "工作台模型"), description: (globalThis.__dshTavernT?.("globalSettings.a81664af") ?? "卡片工作台里创建和修改人物卡"), fallback: (globalThis.__dshTavernT?.("common.a06f8d4c") ?? "跟随前台"), selection: state.settings?.defaultWorkbenchModel || null, catalog: state.modelCatalog, disabled: state.loading || state.busy, onChange: selection => saveDefault("defaultWorkbenchModel", selection) }),
             React.createElement(TavernDefaultModelSetting, { label: (globalThis.__dshTavernT?.("globalSettings.417f0519") ?? "前台对话压缩模型"), title: (globalThis.__dshTavernT?.("globalSettings.b8573336") ?? "压缩模型"), description: (globalThis.__dshTavernT?.("globalSettings.8fe14fa4") ?? "用于整理较早的前台对话内容（手动 /compact 与自动压缩）；设为「跟随前台」时使用当前对话的前台模型"), fallback: (globalThis.__dshTavernT?.("common.a06f8d4c") ?? "跟随前台"), selection: state.settings?.defaultCompactionModel || null, catalog: state.modelCatalog, disabled: state.loading || state.busy, onChange: selection => saveDefault("defaultCompactionModel", selection) }),
+            h(RecognitionDefault),
+            h(DuplexDefault),
             state.modModelSlots.filter(slot=>slot.id === 'decision' && slot.kind === 'decision').map(slot=>h(TavernSettingRow, {
                 key:slot.id, title:slot.label, help:slot.purpose + '。' + (globalThis.__dshTavernT?.("globalSettings.decisionPath") ?? "在「设置 → 模型 → 决策模型」中设置")
             }, h('span',null,state.settings.narrativeDamper.model)))),
-                // the core's own slots; the stage's and its mods' (手机 · 通话模型) are on the 舞台引擎 tab.
                 h(TavernModelSlotGroups,{slots:state.modModelSlots.filter(slot=>slot.owner === 'core' && slot.kind !== 'decision'),values:state.settings?.modModels,catalog:state.modelCatalog,scoringCatalog:state.scoringCatalog,disabled:state.loading || state.busy,onChange:saveSlot})),
+            state.settings && sessions ? h(StageDefaults, {sessions, group, card, state, saveSlot}) : null,
             state.settings ? profileGroup : null,
             group((globalThis.__dshTavernT?.("globalSettings.f400268c") ?? "开局默认"), (globalThis.__dshTavernT?.("globalSettings.7c1fae02") ?? "新对局继承开局设置。精修适用于所有对局。"),
                 state.settings ? h(GlobalPlayDefaults, { settings: state.settings },
@@ -472,7 +592,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
     }
     // Opening this workbench loads its settings even without an open game. The 舞台引擎 tab speaks the stage panel's
     // language (StageSection captions, one row per setting); the stage client draws the page (global-settings.js there).
-    const stageGlobalSettingsOptions = {rpc, notifySettingsChanged, TavernModelSlotGroups, InlineRow, HelpTip, SpineRuntimeEntry, ForkModManagerEntry,
+    const stageGlobalSettingsOptions = {rpc, InlineRow, HelpTip, SpineRuntimeEntry, ForkModManagerEntry,
         StageSection: props => React.createElement(packUi.StageSection, props)};
     function TavernStageConfigTab() {
         const h = React.createElement;

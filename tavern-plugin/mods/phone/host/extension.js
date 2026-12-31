@@ -142,11 +142,11 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
         const {voiceProblem, consumer, ...callee} = contact
         return {...await phoneCalls.start({sessionId, chat, ...callee, at, origin, live:true}), voiceAvailable:true}
       }
-      const recognition = await phoneCallHost.listening()
+      const selection = await phoneCallHost.listening()
       const {voiceProblem, consumer, ...callee} = contact
       const greeting = await phoneCallHost.greeting({sessionId, contactId, origin, consumer, language:callee.language, mood:callee.contact.defaultEmotion})
       const {audio, loudness, ...line} = greeting || {}
-      return {...await phoneCalls.start({sessionId, chat, ...callee, at, origin, greeting:greeting ? line : null}), voiceAvailable:true, recognition, ...(greeting ? {greeting} : {})}
+      return {...await phoneCalls.start({sessionId, chat, ...callee, at, origin, greeting:greeting ? line : null}), voiceAvailable:true, ...selection, ...(greeting ? {greeting} : {})}
     },
     // Her pick-up line (call-greeting.js), read from the voice cache only: a hit plays the moment she picks up; a miss is
     // queued for idle time and never synthesized now - live synthesis on a busy machine is what kept the call silent.
@@ -237,8 +237,7 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
         : await presentation.character(alias, {emotion, live2d, spine, figureRows})
       return ['live2d','spine','sprite'].includes(character.form) ? {character, presentation} : null
     },
-    // 云端通话 (Fish Realtime): the 语音后端 decides, not the phone - a Fish service set to 手机通话 = Fish 云端通话 takes the
-    // calls of every contact whose voice it can speak with (a Fish voice ID or reference audio); the others call as before.
+    // The selected duplex service handles compatible voices; other contacts still use ordinary calls.
     async cloudCall(sessionId, contactId, origin) {
       const {consumer} = await phoneCallHost.read(sessionId, origin)
       return Boolean(consumer) && consumer.speech.realtimeCall(contactId)
@@ -250,21 +249,25 @@ export function createStagePhoneHost({ctx, managedModManagement, readCardWorkspa
     },
     // The phone hears with the 语音后端's recognition (its first service); it has no recognition setting of its own.
     async readiness() {
-      const recognition = speechRecognition.current()
-      return {...await speechRecognition.readiness(recognition), recognition}
+      const selection = speechRecognition.selection()
+      return {...await speechRecognition.readiness(selection.recognition), ...selection}
     },
     async listening() {
-      const {available, recognition} = await phoneCallHost.readiness()
+      const {available, recognition, recognitionRevision} = await phoneCallHost.readiness()
       if (!available) throw new Error('语音识别尚未就绪，请在语音后端检查识别服务')
-      return recognition
+      return {recognition, recognitionRevision}
     },
-    async hear({chat, audio, language}) {
+    async hear({audio, language, recognition, recognitionRevision}) {
+      const current = speechRecognition.selection()
+      if (recognitionRevision !== current.recognitionRevision || recognition !== current.recognition) {
+        throw Object.assign(new Error('识别模型已变更，请重新拨号'), {code:'ASR_SETTINGS_CONFLICT'})
+      }
       try {
-        const pcm = recognitionAudio(audio), serviceId = speechRecognition.current()
+        // One selected provider for captions, turn detection and the complete utterance, even with legacy final settings.
+        const input = {serviceId:recognition,recognitionRevision,audio:recognitionAudio(audio)}
         const [result,endpoint] = await Promise.all([
-          // The snapshot's words become the player's line: the service's 定稿用 service reads them.
-          speechRecognition.service.recognize({serviceId,audio:pcm,language,final:true}),
-          speechRecognition.service.endpoint({serviceId,audio:pcm}),
+          speechRecognition.service.recognize({...input,language}),
+          speechRecognition.service.endpoint(input),
         ])
         // No turn detector (endpoint null): the call judges the end by the pause alone.
         return {...result, endpoint, ending:endpoint?.probability >= 0.95 ? 'complete' : 'open', asrMs:result.modelMs}
@@ -295,7 +298,7 @@ export function createPhoneExtension(core) {
     },
     async phoneCallHear(args) {
       const { phoneCallHost, readStageChat } = deps
-      return phoneCallHost.hear({chat:await readStageChat.view(args.sessionId,{configOnly:true}), audio:args.audio, language:args.language})
+      return phoneCallHost.hear({chat:await readStageChat.view(args.sessionId,{configOnly:true}), audio:args.audio, language:args.language, recognition:args.recognition, recognitionRevision:args.recognitionRevision})
     },
     async phoneCallTurn(args) {
       const { phoneCallHost, readStageChat } = deps

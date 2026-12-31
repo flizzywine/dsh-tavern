@@ -33,7 +33,7 @@ async function migrate(store, credentials, document) {
 export async function createSpeechRecognitionHost({store,credentials,providers,fetch}) {
   let document = await store.readJson(SETTINGS) || {revision:0,config:defaultRecognitionConfig()}
   document = await migrate(store,credentials,document)
-  const service = createSpeechRecognition({getConfig:()=>document.config,credentials,providers,fetch})
+  const service = createSpeechRecognition({getConfig:()=>document.config,getRevision:()=>document.revision,credentials,providers,fetch})
   // write(config) under the revision the editor read; a stale editor gets ASR_SETTINGS_CONFLICT and reads again.
   async function write(expectedRevision, change) {
     document = await store.updateJson(SETTINGS,current => {
@@ -53,16 +53,23 @@ export async function createSpeechRecognitionHost({store,credentials,providers,f
   const offered = () => [...document.config.services.map(({id,label}) => ({id,label})),...providers().map(({id,label}) => ({id,label}))]
   const methods = {
     async getSpeechRecognitionConfig() {
-      const services = await Promise.all(document.config.services.map(async row => ({...row,key:{configured:!!(await credentials()?.describe(recognitionKeyRef(row.id)))?.configured}})))
-      return {revision:document.revision,services,external:providers().map(({id,label}) => ({id,label})),
+      const {revision,config} = document
+      const services = await Promise.all(config.services.map(async row => ({...row,key:{configured:!!(await credentials()?.describe(recognitionKeyRef(row.id)))?.configured}})))
+      return {revision,services,external:providers().map(({id,label}) => ({id,label})),
         kinds:Object.entries(RECOGNITION_KINDS).map(([kind,row]) => ({kind,label:row.label,url:row.url,model:row.model,keyRequired:row.keyRequired}))}
     },
     // {service, key?: string (set) | null (clear) | undefined (keep), expectedRevision}. A new id is added; a known one replaced.
-    async saveSpeechRecognitionService({service:input,key,expectedRevision}) {
+    async saveSpeechRecognitionService({service:input,key,expectedRevision,primary=false}) {
       const row = validateRecognitionService(input)
       await write(expectedRevision,config => {
         const services = config.services.slice(), at = services.findIndex(other => other.id === row.id)
-        if (at < 0) services.push(row); else services[at] = row
+        if (primary === true) {
+          // Selecting a model is one CAS write, not a delete/re-add that would discard credentials.
+          if (at >= 0) services.splice(at,1)
+          delete row.final
+          services.unshift(row)
+        } else if (at < 0) services.push(row)
+        else services[at] = row
         return {services}
       })
       await setKey(row.id,key)
@@ -83,16 +90,17 @@ export async function createSpeechRecognitionHost({store,credentials,providers,f
     async listSpeechRecognitionServices() {
       return {services:await Promise.all(offered().map(async row => ({...row,available:(await service.readiness(row.id)).available})))}
     },
-    startSpeechRecognition(args) {return service.start({owner:args.sessionId,serviceId:args.serviceId,language:args.language})},
+    startSpeechRecognition(args) {return service.start({owner:args.sessionId,serviceId:args.serviceId,language:args.language,recognitionRevision:args.recognitionRevision})},
     appendSpeechRecognition(args) {return service.append({owner:args.sessionId,id:args.id,sequence:args.sequence,audio:args.audio,final:args.final})},
     pollSpeechRecognition(args) {return service.poll({owner:args.sessionId,id:args.id})},
     cancelSpeechRecognition(args) {return service.cancel({owner:args.sessionId,id:args.id})},
   }
   return {
     service,methods,
-    // The service a user of recognition (the phone's calls) hears with: the first one the backend offers. Users never
-    // choose one of their own; the 语音后端 is where services are set.
     current:() => offered()[0]?.id || '',
+    selection() {
+      return {recognition:offered()[0]?.id || '',recognitionRevision:document.revision}
+    },
     readiness:serviceId => service.readiness(serviceId),
   }
 }

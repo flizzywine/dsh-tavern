@@ -7,7 +7,7 @@ import { readStageClientChunk } from '../../tavern-plugin/packages/dsh-tavern-st
 // Exercise the public plugin registration and real React effects/events. Only
 // the DSH host and HTTP boundary are fixtures; no component source extraction.
 // stageClient: the page loads the built stage client through the core's hold and loader, as in production.
-export async function openTavernSettings(t, { settings, respond, exposeModelSlotGroups = false, section: pageSection, provided, sessionId, beforeRender, stageClient = false, sidebarStart = false, displayPreferences = false, browserExecutable, renderPropsCode, contextOptions } = {}) {
+export async function openTavernSettings(t, { settings, respond, ttsCall, currentSession = '', exposeModelSlotGroups = false, section: pageSection, provided, sessionId, beforeRender, stageClient = false, sidebarStart = false, displayPreferences = false, browserExecutable, renderPropsCode, contextOptions } = {}) {
   const executablePath = browserExecutable || process.env.PLAYWRIGHT_EXECUTABLE_PATH
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(executablePath ? { executablePath } : {}) })
   t.after(() => browser.close())
@@ -51,12 +51,14 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
       else if (method === 'checkUserPluginUpdates') result = { plugins: [] }
       else if (method === 'getActiveInterfaceSkin') result = { id: null, css: '' }
       else if (method === 'listInterfaceSkins') result = { active: null, skins: [] }
+      else if (method === 'getSpeechRecognitionConfig') result = { revision: 1, services: [], external: [], kinds: [] }
       else if (method === 'getSpeechSettings') result = { enabled: false, provider: 'browser', providers: [{ id: 'browser', label: '浏览器朗读', browser: true, key: false, fields: [], voices: [], voice: '', narratorVoice: '' }] }
       else throw new Error('Unexpected settings request: ' + method)
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...result }) })
   })
   await page.goto('http://tavern.test/')
+  if (ttsCall) await page.exposeFunction('ttsCall', ttsCall)
   if (beforeRender) await page.evaluate(beforeRender)
   let script = await browserReactScript()
   script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'?modules.react:name==='@deepseek-ai/dsh-client-ui-primitives'?{MarkdownText:({text})=>text}:{});}};`
@@ -66,7 +68,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   if (exposeModelSlotGroups) source = source.replace('function TavernModelSlotGroups({', 'window.__modelSlotGroups = TavernModelSlotGroups; function TavernModelSlotGroups({')
   await page.addScriptTag({ content: source })
   const section = provided || sidebarStart ? '' : pageSection || (sessionId ? 'dsh-tavern: conversation settings tab' : 'dsh-tavern: settings section')
-  await page.evaluate(async ({ section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode }) => {
+  await page.evaluate(async ({ section, provided, sessionId, currentSession, stageClient, sidebarStart, displayPreferences, renderPropsCode }) => {
     let Settings, currentTab
     // stageClient: the core's stage client hold and loader run, and the loader's ctx.plugin applies the stage plugin
     // with the core's tavernStageFrontend.
@@ -85,13 +87,21 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     window.__tavernTestSlots = []
     const testSignals = new EventTarget()
     window.__tavernTestSignal = (id, kind) => testSignals.dispatchEvent(new Event(id + ':' + kind))
+    const listeners = new Set()
+    let snapshot = { byId: {} }
+    window.__selectSession = id => {
+      snapshot = { byId: id ? { [id]: { id, retainedBy: { mainView: 1 } } } : {} }
+      listeners.forEach(notify => notify())
+    }
+    window.__selectSession(currentSession)
+    const tts = window.ttsCall && { call: window.ttsCall, subscribe: () => () => {} }
     const host = {
-      inject(names, apply) { if (sidebarStart && names[0] === 'sidebarRightTabs') apply(host); return { dispose() {} } },
+      inject(names, apply) { if ((sidebarStart && names[0] === 'sidebarRightTabs') || (tts && names[0] === 'ttsClient')) apply(host); return { dispose() {} } },
       // A provided panel (e.g. ttsLineSpeechSettings, placed by another plugin's page) renders as the page itself.
       provide(name, value) { services[name] = value; if (name === provided) Settings = () => value.render() },
       plugin(plugin) { return plugin.apply(stageCtx) },
-      get(name) { if (name === 'sidebarRightTabs') return registry },
-      sessions: { subagentAddress() {}, list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} } },
+      get(name) { if (name === 'ttsClient') return tts; if (name === 'sidebarRightTabs') return registry },
+      sessions: { subagentAddress() {}, list: { getSnapshot: () => snapshot, subscribe(notify) { listeners.add(notify); return () => listeners.delete(notify) } } },
       betterSidebar: {
         registerTab(spec) {
           tabs.set(spec.id, spec)
@@ -137,7 +147,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
     window.__tavernTestOpenTab = type => host.betterSidebar.openTab({ type }, { sessionId })
     const useTabInfo = () => ({ tab: { actions: { openTab: type => host.betterSidebar.openTab({ type }, {}) } } })
     render(Settings, { renderSlot: () => null, useTabInfo, ...renderProps })
-  }, { section, provided, sessionId, stageClient, sidebarStart, displayPreferences, renderPropsCode })
+  }, { section, provided, sessionId, currentSession, stageClient, sidebarStart, displayPreferences, renderPropsCode })
   t.after(() => { if (errors.length) throw Error(errors.join('\n')) })
   return { page, calls }
 }

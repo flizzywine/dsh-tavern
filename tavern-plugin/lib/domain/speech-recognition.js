@@ -87,8 +87,11 @@ async function transcript(response, onPartial, language) {
 
 const baseOf = service => RECOGNITION_KINDS[service.kind].url || service.url
 
-export function createSpeechRecognition({getConfig,credentials,providers = () => [],fetch:send = globalThis.fetch,id = randomUUID,now = () => performance.now()}) {
+export function createSpeechRecognition({getConfig,getRevision=()=>undefined,credentials,providers = () => [],fetch:send = globalThis.fetch,id = randomUUID,now = () => performance.now()}) {
   const sessions = new Map()
+  function checkRevision(revision) {
+    if (revision !== undefined && revision !== getRevision()) throw fail('ASR_SETTINGS_CONFLICT')
+  }
   async function bearer(service, typed) {
     const value = typed ?? (await credentials()?.resolve(recognitionKeyRef(service.id)))?.value
     if (!value && RECOGNITION_KINDS[service.kind].keyRequired) throw fail('ASR_NO_KEY')
@@ -122,22 +125,27 @@ export function createSpeechRecognition({getConfig,credentials,providers = () =>
     if (typed === undefined) infos.set(base,{until:now() + 30000,info:result})
     return result
   }
-  async function transcribe(service, {audio,language,signal,onPartial}) {
+  async function transcribe(service, {audio,language,signal,onPartial,recognitionRevision}) {
     if (service.extension) return untilAborted(Promise.resolve().then(() => {
       signal.throwIfAborted()
+      checkRevision(recognitionRevision)
       return service.extension.recognize({audio:new Uint8Array(audio),sampleRate:16000,language,signal,onPartial})
     }),signal)
     const body = new FormData()
     body.set('file',new Blob([wav(audio)],{type:'audio/wav'}),'speech.wav')
-    body.set('model',service.model);body.set('language',language);body.set('stream','true')
-    const response = await send(baseOf(service) + '/audio/transcriptions',{method:'POST',headers:await bearer(service),body,signal,redirect:'error'})
+    body.set('model',service.model)
+    body.set('language',language);body.set('stream','true')
+    const headers = await bearer(service)
+    checkRevision(recognitionRevision)
+    const response = await send(baseOf(service) + '/audio/transcriptions',{method:'POST',headers,body,signal,redirect:'error'})
     if (!response.ok) throw fail('ASR_HTTP_ERROR')
     return transcript(response,onPartial,language)
   }
   // final: these words become the player's line (a call's pause snapshot): the service's 定稿用 service reads them when it
   // takes this language and is ready; otherwise (no final service, one still loading or down, or one that declares other
   // languages) the service itself.
-  async function recognize({serviceId,audio,language,signal,onPartial,final = false}) {
+  async function recognize({serviceId,audio,language,signal,onPartial,final = false,recognitionRevision}) {
+    checkRevision(recognitionRevision)
     const started = now(), own = serviceOf(serviceId), lang = language || own.language || 'zh'
     if (!(audio instanceof Uint8Array) || !audio.length || audio.length % 2 || audio.length > MAX_AUDIO) throw fail('ASR_AUDIO_INVALID')
     if (typeof lang !== 'string' || !LANGUAGE.test(lang)) throw fail('ASR_LANGUAGE_INVALID')
@@ -150,14 +158,14 @@ export function createSpeechRecognition({getConfig,credentials,providers = () =>
         const finisher = serviceOf(own.final), described = await info(finisher).catch(() => null)
         if (described?.ready && (!described.languages || described.languages.includes(lang))) service = finisher
       }
-      const result = await transcribe(service,{audio,language:lang,signal:combined,onPartial})
+      const result = await transcribe(service,{audio,language:lang,signal:combined,onPartial,recognitionRevision})
       combined.throwIfAborted()
       if (typeof result?.text !== 'string' || result.text.length > 12000) throw fail('ASR_RESPONSE_INVALID')
       return {text:result.text,language:result.language || lang,provider:service.id,roundTripMs:now()-started,
         modelMs:Number.isFinite(result.seconds) ? result.seconds * 1000 : null}
     } catch(error) {
       if (combined.aborted) throw fail(signal?.aborted ? 'ASR_CANCELLED' : 'ASR_TIMEOUT')
-      throw fail(['ASR_NO_KEY','ASR_PROVIDER_UNAVAILABLE','ASR_HTTP_ERROR','ASR_RESPONSE_INVALID','ASR_RESPONSE_TOO_LARGE','ASR_PROVIDER_ERROR'].includes(error.code) ? error.code : 'ASR_FAILED')
+      throw fail(['ASR_SETTINGS_CONFLICT','ASR_NO_KEY','ASR_PROVIDER_UNAVAILABLE','ASR_HTTP_ERROR','ASR_RESPONSE_INVALID','ASR_RESPONSE_TOO_LARGE','ASR_PROVIDER_ERROR'].includes(error.code) ? error.code : 'ASR_FAILED')
     }
   }
   function owned(owner,sessionId) {
@@ -174,7 +182,7 @@ export function createSpeechRecognition({getConfig,credentials,providers = () =>
     try {
       while (!row.controller.signal.aborted && row.decoded !== row.sequence) {
         const sequence = row.sequence, audio = Buffer.concat(row.audio,row.bytes)
-        const result = await recognize({serviceId:row.serviceId,audio,language:row.language,signal:row.controller.signal,onPartial:value=>{
+        const result = await recognize({serviceId:row.serviceId,recognitionRevision:row.recognitionRevision,audio,language:row.language,signal:row.controller.signal,onPartial:value=>{
           if (!row.controller.signal.aborted && typeof value?.text === 'string' && value.text.length <= 12000) {row.text=value.text;row.revision++}
         }})
         if (row.controller.signal.aborted) return
@@ -204,13 +212,16 @@ export function createSpeechRecognition({getConfig,credentials,providers = () =>
     },
     // Has the speaker finished? {probability, modelMs} from the service's turn detector (POST {base}/turn, declared in its
     // /info), or null when it has none (the phone call then judges the end by the pause alone).
-    async endpoint({serviceId,audio}) {
+    async endpoint({serviceId,audio,recognitionRevision}) {
+      checkRevision(recognitionRevision)
       if (!(audio instanceof Uint8Array) || !audio.length || audio.length % 2 || audio.length > MAX_AUDIO) throw fail('ASR_AUDIO_INVALID')
       const service = serviceOf(serviceId)
       if (service.extension || service.kind === 'openai' || !(await info(service).catch(() => ({}))).turnDetection) return null
+      const headers = {...await bearer(service),'Content-Type':'application/octet-stream'}
+      checkRevision(recognitionRevision)
       try {
         const response = await send(baseOf(service) + '/turn', {
-          method:'POST', headers:{...await bearer(service),'Content-Type':'application/octet-stream'},
+          method:'POST', headers,
           body:audio, signal:AbortSignal.timeout(5000), redirect:'error',
         })
         if (!response.ok) throw fail('ASR_ENDPOINT_UNAVAILABLE')
@@ -219,16 +230,18 @@ export function createSpeechRecognition({getConfig,credentials,providers = () =>
         return {probability,modelMs}
       } catch { throw fail('ASR_ENDPOINT_UNAVAILABLE') }
     },
-    start({owner,serviceId,language}) {
+    start({owner,serviceId,language,recognitionRevision=getRevision()}) {
+      checkRevision(recognitionRevision)
       if (typeof owner !== 'string' || !owner.trim() || owner.length > 200) throw fail('ASR_OWNER_INVALID')
       if (language !== undefined && (typeof language !== 'string' || !LANGUAGE.test(language))) throw fail('ASR_LANGUAGE_INVALID')
       const service = serviceOf(serviceId)
       for(const row of sessions.values())if(row.owner===owner)cancel(row)
-      const row={id:id(),owner,serviceId:service.id,language:language || service.language || 'zh',controller:new AbortController(),audio:[],bytes:0,sequence:0,decoded:0,revision:0,text:'',done:false,final:false,error:null,timing:null,running:false,timer:null}
+      const row={id:id(),owner,recognitionRevision,serviceId:service.id,language:language || service.language || 'zh',controller:new AbortController(),audio:[],bytes:0,sequence:0,decoded:0,revision:0,text:'',done:false,final:false,error:null,timing:null,running:false,timer:null}
       sessions.set(row.id,row);touch(row);return snapshot(row)
     },
     append({owner,id:sessionId,sequence,audio,final=false}) {
       const row=owned(owner,sessionId)
+      checkRevision(row.recognitionRevision)
       if(row.done || row.final || sequence !== row.sequence + 1 || typeof final !== 'boolean')throw fail('ASR_SEQUENCE_INVALID')
       const bytes=recognitionAudio(audio)
       if(row.bytes+bytes.length>MAX_AUDIO)throw fail('ASR_AUDIO_TOO_LONG')
