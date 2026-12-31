@@ -294,6 +294,62 @@ for (const touch of [false, true]) test((touch ? '触屏' : '桌面') + '预设�
   assert.equal(calls.some(c => /^(?:set|update|manage|create|delete)/.test(c.method)), false)
 })
 
+test('同名预设条目和正则互不覆盖，快捷开关不提交草稿，保存失败可以原样重试', async t => {
+  const entry = { entryKey: 'same', sourcePromptIndex: 0, name: '场景', content: '林间', role: 'system', enabled: true, edit: { promptPath: ['a'], enabledPaths: ['on'] } }
+  const regex = { regexKey: 'same', name: '场景', findRegex: '林间', replaceString: '河畔', enabled: true }
+  const preset = { path: 'test.json', title: '预设', valid: true, recognized: true, entries: [entry],
+    dshPreset: { front: [{ source: { sourcePromptIndex: 0 } }] }, extractableRegexScripts: [regex] }
+  let retry = false
+  const { page, calls } = await openTavernSettings(t, {
+    section: 'dsh-tavern: preset library', sessionId: 'game',
+    respond(method, args) {
+      if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
+      if (method === 'getCardPersonas') return { cardPersonas: { items: [] } }
+      if (method === 'getSystemPrompts') return { systemPrompts: { prompts: [] } }
+      if (method === 'listPresets') return { presets: [preset] }
+      if (method === 'getPreset') return { preset }
+      if (method === 'updatePresetEntry') {
+        if (args.patch.content && !retry) { retry = true; throw new Error('临时保存失败') }
+        Object.assign(entry, args.patch)
+        return { preset: { ...preset, extractableRegexScripts: undefined } }
+      }
+      if (method === 'updatePresetRegex') { Object.assign(regex, args.patch); return { preset } }
+    }
+  })
+  await page.locator('.dsh-tavern-preset-hub-head').first().click()
+  await page.locator('.dsh-tavern-preset-row-main').click()
+  const row = page.locator('.dsh-tavern-prompt-row.role-system')
+  const script = page.locator('.dsh-tavern-prompt-row.role-regex')
+  for (const panel of [row, script]) await panel.locator('.dsh-tavern-prompt-title').click()
+  const text = row.locator('textarea')
+  const replacement = script.locator('textarea').last()
+  const saveEntry = row.getByRole('button', { name: '保存此条目' })
+  const saveRegex = script.getByRole('button', { name: '保存此正则' })
+  await text.fill('树下')
+  await replacement.fill('岸边')
+  await row.getByRole('switch').press('Space')
+  await row.locator('summary input:not(:checked):not([aria-disabled])').waitFor()
+  assert.deepEqual(calls.find(c => c.method === 'updatePresetEntry').args.patch, { enabled: false })
+  assert.equal(await text.inputValue(), '树下')
+  assert.equal(await row.getByRole('checkbox').isChecked(), false)
+  await saveEntry.click()
+  await page.getByText(/临时保存失败/).first().waitFor()
+  assert.equal(await text.inputValue(), '树下')
+  await saveEntry.click()
+  await row.locator('.dsh-tavern-prompt-title').getByText('树下').waitFor()
+  assert.equal(await replacement.inputValue(), '岸边')
+  assert.equal(regex.replaceString, '河畔')
+  await replacement.fill('河畔')
+  assert.ok(await saveRegex.isDisabled())
+  await replacement.fill('小溪边')
+  await saveRegex.click()
+  await script.locator('.dsh-tavern-prompt-editor-actions button:disabled').waitFor()
+  await page.locator('.dsh-ui-panel-back:enabled').waitFor()
+  assert.equal(regex.replaceString, '小溪边')
+  assert.equal(entry.content, '树下')
+  assert.equal(entry.enabled, false)
+})
+
 test('系统附加指令开关可连续键盘操作，保存时不丢焦点、不展开编辑器或重复写入', async t => {
   let finish
   const saving = new Promise(resolve => { finish = resolve })
