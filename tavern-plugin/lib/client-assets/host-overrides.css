@@ -3,6 +3,7 @@
    and source order apply without requiring !important.
    Never target @dsh-tavern/ui (.dt-scope) components here. */
 
+body.dsh-tavern-shell-active { -webkit-tap-highlight-color: transparent; }
 body.dsh-tavern-shell-active button[aria-label="新建会话"], body.dsh-tavern-shell-active button[aria-label="New session"] { display: none; }
 body.dsh-tavern-shell-active [data-turn-tail] > [data-slot="conversation.chat.turnTail"] + div > [data-slot="conversation.chat.assistant-actions"] + button { display: none; }
 body.dsh-tavern-shell-active [data-turn-tail]:where(:not([data-dsh-tavern-workbench-actions])) [data-slot="conversation.chat.assistant-actions"] > :where([data-slot-item]) > :where(:not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions)) { display: none; }
