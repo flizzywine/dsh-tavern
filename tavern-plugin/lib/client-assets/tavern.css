@@ -45,7 +45,7 @@ body.dsh-tavern-shell-active { -webkit-tap-highlight-color: transparent; }
   --dsh-ui-accent-border: color-mix(in srgb, var(--dsh-ui-accent) 42%, transparent);
   --dsh-ui-success: var(--live-green, #2f8f66);
   --dsh-ui-warn: #b9772f;
-  --dsh-ui-error: var(--dsw-static-red-500, #c64545);
+  --dsh-ui-error: var(--dsw-alias-state-error-primary, #c64545);
   --dsh-ui-error-soft: color-mix(in srgb, var(--dsh-ui-error) 12%, transparent);
 
   /* ---- Structure & Scale Tokens (shared across all skins) ---- */
@@ -117,6 +117,21 @@ body.dsh-tavern-shell-active { -webkit-tap-highlight-color: transparent; }
   --dsh-motion-ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.1);
   --dsh-tavern-font-display: var(--dsh-ui-font-serif);
   --dsh-tavern-font-sans: var(--dsh-ui-font-sans);
+}
+
+/* Keep error text readable on dark surfaces while honoring explicit light stages. */
+body[data-ds-dark-theme],
+[data-ds-dark-theme],
+:root[data-ds-dark-theme] > body,
+[data-theme="dark"],
+:root[data-theme="dark"] > body,
+[data-dsh-card-stage-scheme="dark"] {
+  --dsh-ui-error: var(--dsw-alias-state-error-primary, #f87171);
+}
+
+body[data-dsh-card-stage-scheme="light"],
+[data-dsh-card-stage-scheme="light"] {
+  --dsh-ui-error: var(--dsw-alias-state-error-primary, #c64545);
 }
 
 /* 纸上剧场的四套书页颜色也供独立试读页构建使用。只在阅读容器切换配色，道具继承同一张纸的颜色。 */
@@ -8932,7 +8947,7 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
   border: 1px solid var(--dsh-tavern-accent-hairline, var(--dsw-alias-border-l2));
   border-radius: 14px;
   background: var(--dsh-tavern-accent-cream, var(--dsw-alias-bg-layer-1));
-  box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-label-primary, #000) 6%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--dsw-alias-label-primary, var(--fork-ink, currentColor)) 6%, transparent);
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xxs-12);
 }
@@ -8949,7 +8964,7 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 }
 .dsh-tavern-wb-guide-btn:hover:not(:disabled) { background: var(--dsw-alias-fill-2); color: var(--dsw-alias-label-primary); }
 .dsh-tavern-wb-guide-btn:disabled { opacity: .45; cursor: default; }
-.dsh-tavern-wb-guide-error { margin: 0; color: var(--dsw-alias-status-danger, #c93b3b); font-size: 12px; }
+.dsh-tavern-wb-guide-error { margin: 0; color: var(--dsw-alias-status-danger, var(--fork-danger)); font-size: var(--fork-fs-meta, 12px); }
 .dsh-tavern-wb-queue-used {
   padding: 6px 8px; border-radius: 8px;
   background: color-mix(in srgb, var(--dsh-tavern-accent-hairline, var(--dsw-alias-border-l2)) 35%, transparent);
