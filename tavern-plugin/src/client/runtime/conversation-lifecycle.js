@@ -2,8 +2,8 @@ export function createPlayWorkspaceResolver(options) {
 	for (const method of ["currentWorkspaceId", "resourceRoot", "createWorkspace"]) {
 		if (!options || typeof options[method] !== "function") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.96df1cb9", { p0: method }) : ("Play Workspace Resolver 缺少 " + method + " adapter")));
 	}
-	return async function (_request, { allowCreate = true } = {}) {
-		const currentWorkspaceId = String(options.currentWorkspaceId() || "");
+	return async function (_request, { allowCreate = true, workspaceId } = {}) {
+		const currentWorkspaceId = String(workspaceId !== undefined && workspaceId !== null ? workspaceId : options.currentWorkspaceId() || "");
 		const root = await options.resourceRoot(currentWorkspaceId);
 		if (root && root.workspaceId) return root.workspaceId;
 		if (!allowCreate) return "";
@@ -306,14 +306,27 @@ export function createConversationPrewarmModule(options) {
     let active = null;
     function cancel() { active = null; }
     function begin(request) {
-        const record = { key: String(request.key || ""), promise: Promise.resolve().then(() => options.resolveWorkspace(request)) };
+        const record = {
+            key: String(request.key || ""),
+            sessionId: String(request.sessionId || ""),
+            workspaceId: String(request.workspaceId || ""),
+            promise: Promise.resolve().then(() => options.resolveWorkspace(request))
+        };
         active = record;
         record.promise.catch(() => {});
         return record.promise;
     }
-    async function claim(key) {
+    async function claim(key, owner = {}) {
         const record = active;
         if (!record || record.key !== String(key || "")) return "";
+        const currentSessionId = String(owner.sessionId || "");
+        const currentWorkspaceId = String(owner.workspaceId || "");
+        if (record.sessionId !== currentSessionId || record.workspaceId !== currentWorkspaceId) {
+            active = null;
+            throw Object.assign(new Error("会话或工作区已变化，请重新打开开局预览后再开始。"), {
+                code: "TAVERN_PREWARM_OWNER_CHANGED"
+            });
+        }
         active = null;
         return await record.promise;
     }

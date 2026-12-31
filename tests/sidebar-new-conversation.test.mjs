@@ -3,15 +3,17 @@ import assert from 'node:assert/strict'
 import vm from './fixtures/client-vm.mjs'
 import { readFileSync } from 'node:fs'
 import { sourceFunction } from './fixtures/source-function.mjs'
+import { createConversationPrewarmModule } from '../tavern-plugin/src/client/runtime/conversation-lifecycle.js'
 
 const source = readFileSync(new URL('../tavern-plugin/src/client/features/sidebar.js', import.meta.url), 'utf8')
-function fixture({ failCreate = false, failSend = false } = {}) {
+function fixture({ failCreate = false, failSend = false, prewarm, current = 'session-a', workspaceId = 'workspace-a' } = {}) {
   let transition = false
   const events = [], errors = [], busy = []
   const context = vm.createContext({
-    uiMode: 'play', openingPicker: { openings: [] },
+    uiMode: 'play', openingPicker: { openings: [] }, current, workspaceId,
     openingPerformance: { begin: () => ({ measure: (_name, run) => run(), finish() {} }) },
-    playPrewarmRef: { current: { claim: async () => '' } },
+    playPrewarmRef: { current: prewarm || { claim: async () => '' } },
+    call: async () => ({}),
     tavernSessionTransition: {
       begin() { transition = true; events.push('begin') },
       end() { assert.equal(transition, true); transition = false; events.push('end') }
@@ -36,7 +38,11 @@ function fixture({ failCreate = false, failSend = false } = {}) {
     window: { localStorage: { setItem() {} } }, console: { info() {}, warn() {} }
   })
   vm.runInContext(sourceFunction(source, 'newConversation'), context)
-  return { start: text => context.newConversation({ name: 'Fixture' }, 'story', 'primary', 'Player', text), events, errors, busy }
+  return {
+    start: text => context.newConversation({ name: 'Fixture' }, 'story', 'primary', 'Player', text),
+    events, errors, busy,
+    setOwner(sessionId, nextWorkspaceId) { context.current = sessionId; context.workspaceId = nextWorkspaceId }
+  }
 }
 
 test('greeting and no-greeting starts release the same transition before an optional first send', async () => {
@@ -56,4 +62,45 @@ test('failed creation and failed first send both release the transition exactly 
     assert.deepEqual(h.busy, [true, false])
     assert.ok(h.errors.at(-1).includes(options.failCreate ? 'create failed' : 'send failed'))
   }
+})
+
+test('预热成功后切换会话时丢弃旧结果，不开始新局', async () => {
+  let resolveWorkspace
+  const prewarm = createConversationPrewarmModule({
+    resolveWorkspace: () => new Promise(resolve => { resolveWorkspace = resolve })
+  })
+  const h = fixture({ prewarm })
+  const pending = prewarm.begin({ key: '', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  await Promise.resolve()
+  resolveWorkspace('workspace-a')
+  await pending
+  h.setOwner('session-b', 'workspace-b')
+  await h.start('')
+  assert.equal(h.events.includes('open'), false)
+  assert.ok(h.errors.at(-1).includes('重新打开开局预览'))
+})
+
+test('预热 403 后清空会话时丢弃旧结果，不使用默认工作区', async () => {
+  const prewarm = createConversationPrewarmModule({
+    async resolveWorkspace() { throw Object.assign(new Error('forbidden'), { code: 403 }) }
+  })
+  const h = fixture({ prewarm })
+  const pending = prewarm.begin({ key: '', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  pending.catch(() => {})
+  h.setOwner('', '')
+  await h.start('')
+  assert.equal(h.events.includes('open'), false)
+  assert.ok(h.errors.at(-1).includes('重新打开开局预览'))
+})
+
+test('预热失败时保留原始错误，不开始新局', async () => {
+  const prewarm = createConversationPrewarmModule({
+    async resolveWorkspace() { throw Object.assign(new Error('forbidden'), { code: 403 }) }
+  })
+  const h = fixture({ prewarm })
+  const pending = prewarm.begin({ key: '', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  pending.catch(() => {})
+  await h.start('')
+  assert.equal(h.events.includes('open'), false)
+  assert.ok(h.errors.at(-1).includes('forbidden'))
 })

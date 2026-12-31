@@ -1010,7 +1010,7 @@
                 playPrewarmRef.current = createConversationPrewarmModule({
                     // Opening a card is only a preview: never register the default
                     // resources workspace until the player confirms the start.
-                    resolveWorkspace: function (request) { return playWorkspaceResolverRef.current(request, { allowCreate: false }); }
+                    resolveWorkspace: function (request) { return playWorkspaceResolverRef.current(request, { allowCreate: false, workspaceId: request.workspaceId }); }
                 });
             }
 			if (sessionListRecoveryRef.current === null) {
@@ -1697,8 +1697,7 @@
 					const resolvedUserName = String(userName || "").trim();
 					let preparedWorkspaceId = "";
 					try {
-						try { preparedWorkspaceId = await timing.measure("claimPrewarm", () => playPrewarmRef.current.claim(card && card.path)); }
-						catch (prewarmError) { console.warn("dsh-tavern: 工作区预热不可用，改为正常创建", prewarmError); }
+						preparedWorkspaceId = await timing.measure("claimPrewarm", () => playPrewarmRef.current.claim(card && card.path, { sessionId: current, workspaceId: workspaceId }));
 						created = await conversationLifecycle.start({ kind: "play", targetMode: targetMode, card: card, preparationId: previousOpeningPicker && previousOpeningPicker.preparationId || "", openingId: openingId || "", userName: resolvedUserName, preparedWorkspaceId: preparedWorkspaceId });
 					} finally {
 						// Release the script owner before /trigger waits for its MVU initialization.
@@ -1717,7 +1716,15 @@
 					}
 					successful = true;
 					console.info("dsh-tavern: 开始游戏完成", (Date.now() - startedAt) + "ms", preparedWorkspaceId ? "工作区已就绪" : "即时创建");
-				} catch (err) { if (!created && !from) setOpeningPicker(previousOpeningPicker); setError((created ? (globalThis.__dshTavernT?.("sidebar.72cd5eba") ?? "游戏已创建，开局消息发送失败：") : String(err && err.phase || (globalThis.__dshTavernT?.("sidebar.ab35f0de") ?? "创建对话")) + (globalThis.__dshTavernT?.("common.8703d7ba") ?? "失败：")) + String(err && err.message || err)); if (initialMessage || (from && from.preparationId)) throw err; }
+				} catch (err) {
+					if (!created && err && err.code === "TAVERN_PREWARM_OWNER_CHANGED") {
+						const id = previousOpeningPicker && previousOpeningPicker.preparationId;
+						setOpeningPicker(null);
+						if (id && typeof call === "function") void call("releaseOpeningPreparation", { id: id }).catch(function () {});
+					} else if (!created && !from) setOpeningPicker(previousOpeningPicker);
+					setError((created ? (globalThis.__dshTavernT?.("sidebar.72cd5eba") ?? "游戏已创建，开局消息发送失败：") : String(err && err.phase || (globalThis.__dshTavernT?.("sidebar.ab35f0de") ?? "创建对话")) + (globalThis.__dshTavernT?.("common.8703d7ba") ?? "失败：")) + String(err && err.message || err));
+					if (initialMessage || (from && from.preparationId)) throw err;
+				}
 				finally { timing.finish(successful); setBusy(false); }
 			}
 			// toOpening: the player asked for a new game on the stage (its title page's 新游戏 on a saved chat), so a card with an
@@ -1776,7 +1783,7 @@
                 const timing = typeof openingPerformance !== "undefined" ? openingPerformance.begin("preparePreview") : null;
                 let successful = false;
 				let preparationId = "";
-				playPrewarmRef.current.begin({ key: card.path, kind: "play" });
+				playPrewarmRef.current.begin({ key: card.path, kind: "play", sessionId: current, workspaceId: workspaceId });
 				try {
 					setOpeningPicker({ card, openings: [], index: 0, preparing: true, replaces: replaces || null });
 					const response = await call("getCardOpenings", { previewTransport: "deferred-v1", path: card.path });

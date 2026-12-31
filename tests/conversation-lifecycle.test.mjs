@@ -194,6 +194,48 @@ test('开局预览预热不登记默认工作区，取消后也不创建', async
   assert.deepEqual(created, ['/tavern/data/resources'])
 })
 
+test('预热按开始时的 workspaceId 解析，不跟随之后切换的当前工作区', async () => {
+  const seen = []
+  let currentWorkspaceId = 'workspace-a'
+  const resolveWorkspace = createPlayWorkspaceResolver({
+    currentWorkspaceId: () => currentWorkspaceId,
+    async resourceRoot(id) { seen.push(id); return { workspaceId: id } },
+    async createWorkspace() { throw new Error('must not create during prewarm') }
+  })
+  const prewarm = createConversationPrewarmModule({
+    resolveWorkspace: request => resolveWorkspace(request, { allowCreate: false, workspaceId: request.workspaceId })
+  })
+  const pending = prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  currentWorkspaceId = 'workspace-b'
+  assert.equal(await pending, 'workspace-a')
+  assert.deepEqual(seen, ['workspace-a'])
+  assert.equal(await prewarm.claim('card', { sessionId: 'session-a', workspaceId: 'workspace-a' }), 'workspace-a')
+})
+
+test('预热归属变化时丢弃旧结果，避免沿用旧工作区', async () => {
+  const prewarm = createConversationPrewarmModule({
+    async resolveWorkspace() { return 'workspace-a' }
+  })
+  await prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  await assert.rejects(
+    () => prewarm.claim('card', { sessionId: 'session-b', workspaceId: 'workspace-b' }),
+    error => error.code === 'TAVERN_PREWARM_OWNER_CHANGED'
+  )
+  assert.equal(await prewarm.claim('card', { sessionId: 'session-a', workspaceId: 'workspace-a' }), '')
+})
+
+test('预热 403 后清空会话时丢弃旧结果，不落到默认目录', async () => {
+  const prewarm = createConversationPrewarmModule({
+    async resolveWorkspace() { throw Object.assign(new Error('forbidden'), { code: 403 }) }
+  })
+  const pending = prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  pending.catch(() => {})
+  await assert.rejects(
+    () => prewarm.claim('card', { sessionId: '', workspaceId: '' }),
+    error => error.code === 'TAVERN_PREWARM_OWNER_CHANGED'
+  )
+})
+
 test('当前会话没有所属工作区时不把列表第一项当默认工作区', () => {
   const host = createConversationHostAdapter({})
   const snapshot = {
