@@ -941,7 +941,8 @@ function createTavernStoryTranscriptFeature(deps) {
 				onFrameReady: undefined
 			}))
 			: null
-		const rawBody = rendered || markdown(row.text, { greeting: row.greeting, streaming: row.streaming })
+		const fallbackText = typeof stripPluginCardSlots === 'function' ? stripPluginCardSlots(row.text) : row.text
+		const rawBody = rendered || markdown(fallbackText, { greeting: row.greeting, streaming: row.streaming })
 		const legacyGreeting = !row.streaming && row.greeting && trustedCardMode && typeof mountTavernLegacyMessage === 'function'
 		const greetingSource = helper?.messages?.[0]?.message ?? row.text ?? ''
 		const bodyNode = legacyGreeting

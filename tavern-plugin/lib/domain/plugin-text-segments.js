@@ -150,7 +150,8 @@ function findFencedCodeSpans(source) {
 
 function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) {
   const source = String(text || '')
-  const codeSpans = markers.length ? findFencedCodeSpans(source) : []
+  const hasCardSlots = source.includes('[[card:')
+  const codeSpans = (markers.length || hasCardSlots) ? findFencedCodeSpans(source) : []
   const matches = []
   markers.forEach((pattern, marker) => {
     const regex = pluginGlobalPattern(pattern)
@@ -184,12 +185,13 @@ function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) 
     }
   }
   const slotSpans = []
-  if (source.includes('[[card:')) {
+  if (hasCardSlots) {
     pluginCardSlotGlobalRe.lastIndex = 0
     let slotMatch
     while ((slotMatch = pluginCardSlotGlobalRe.exec(source)) !== null) {
       const start = slotMatch.index
       const end = start + slotMatch[0].length
+      if (codeSpans.some(([s, e]) => start < e && s < end)) continue
       if (kept.some(m => m.start < end && start < m.end)) continue
       const slot = slotMatch[1]
       const bound = (slotToIds.get(slot) || []).filter(id => !placedSet.has(id))
@@ -253,4 +255,11 @@ function extractPluginMarkers(html, markers = []) {
   }
 }
 
-export { pluginAnchorInsertion, resolvePluginTextAnchors, segmentPluginText, extractPluginMarkers }
+/** Strip stray `[[card:slot]]` placeholders when no plugin text context runs. */
+function stripPluginCardSlots(text) {
+  const source = String(text || '')
+  if (!source.includes('[[card:')) return source
+  return segmentPluginText(source).segments.map(segment => segment.text || '').join('')
+}
+
+export { pluginAnchorInsertion, resolvePluginTextAnchors, segmentPluginText, extractPluginMarkers, stripPluginCardSlots }

@@ -185,3 +185,16 @@ test('工具返回 { text, inlineCard } 自动流式发布并在 turnSettled 落
 
   await fiber.dispose()
 })
+
+test('stripPluginCardSlots 在无插件上下文时也剥离未匹配 [[card:N]] 并保留代码块内容', async () => {
+  const { stripPluginCardSlots } = await import('../tavern-plugin/lib/domain/plugin-text-segments.js')
+  assert.equal(
+    stripPluginCardSlots('老僧合十道：“施主慢走。” [[card:1]]\n\n母亲轻声叮嘱。[[card:2]]'),
+    '老僧合十道：“施主慢走。”\n\n母亲轻声叮嘱。'
+  )
+  assert.equal(stripPluginCardSlots('普通正文没有任何占位符'), '普通正文没有任何占位符')
+  assert.equal(
+    stripPluginCardSlots('示例：\n```\n[[card:1]]\n```\n正文 [[card:2]]'),
+    '示例：\n```\n[[card:1]]\n```\n正文'
+  )
+})

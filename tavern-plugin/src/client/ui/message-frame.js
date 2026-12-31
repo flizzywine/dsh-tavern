@@ -709,7 +709,10 @@
 					const partKey = "markdown:" + String(markdownOrdinal++);
 					const baseMarkdown = options.renderMarkdown || function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
 					const scripted = Boolean(options.scriptLayer && !options.streaming);
-					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, baseMarkdown, scripted) : baseMarkdown(String(part.text || ""), options.scriptLayer ? index : partKey);
+					const rawText = String(part.text || "");
+					const markdown = options.plugin
+						? options.plugin.render(rawText, index, baseMarkdown, scripted)
+						: baseMarkdown(typeof stripPluginCardSlots === "function" ? stripPluginCardSlots(rawText) : rawText, options.scriptLayer ? index : partKey);
 					if (options.scriptLayer) {
 						// 流式期间先保留同结构外壳、不挂载脚本层，结束时就地激活，避免整棵正文树卸载重挂载闪烁。
 						return h(TavernScriptLayerPart, { key: partKey, layer: options.scriptLayer, active: scripted, partIndex: index, text: String(part.text || "") }, markdown);
@@ -796,7 +799,10 @@
 					else {
 						const partKey = "markdown:" + String(index);
 						const renderMarkdown = function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: input.sessionId, voiceScope: String(input.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: input.forkStageSource, stageParaBase: (input.blocks || []).slice(0, index).reduce((n, block) => n + (block.kind === "text" ? galParagraphCount(block.text) : 0), 0), stageParaOffset: pluginTextPosition(block.text, offset), interrupted: input.interrupted, voiceAuto: input.voiceAuto, text: text, streaming: input.streaming, labels: tavernMarkdownLabels(codeLabels), codeLabels: codeLabels, fileMentions: input.mentions }); };
-						const markdown = input.plugin ? input.plugin.render(String(block.text || ""), index, renderMarkdown) : renderMarkdown(String(block.text || ""), input.scriptLayer ? index : partKey);
+						const rawText = String(block.text || "");
+						const markdown = input.plugin
+							? input.plugin.render(rawText, index, renderMarkdown)
+							: renderMarkdown(typeof stripPluginCardSlots === "function" ? stripPluginCardSlots(rawText) : rawText, input.scriptLayer ? index : partKey);
 						const wrapped = input.scriptLayer
 							? h(TavernScriptLayerPart, { key: partKey, layer: input.scriptLayer, active: false, partIndex: index, text: String(block.text || "") }, markdown)
 							: (input.plugin ? h(React.Fragment, { key: partKey }, markdown) : markdown);
