@@ -1,0 +1,1276 @@
+{
+  "version": 2,
+  "entries": {
+    "letter:closed": {
+      "template": "letter",
+      "part": "closed",
+      "scale": 1.25,
+      "layers": {
+        "closed": {
+          "file": "letter-closed-5a6bf6574aa185a6.webp",
+          "width": 900,
+          "height": 595,
+          "bytes": 77026,
+          "w": 720,
+          "h": 476,
+          "d": 1.25,
+          "sha256": "5a6bf6574aa185a6f93b9a1587814c7aef1f2daa8019ab93ca7fcca0586bea45"
+        }
+      }
+    },
+    "letter:open": {
+      "template": "letter",
+      "part": "open",
+      "scale": 1.25,
+      "layers": {
+        "face": {
+          "file": "letter-face-da818d96291a25e4.webp",
+          "width": 760,
+          "height": 998,
+          "bytes": 97860,
+          "w": 608,
+          "h": 798,
+          "d": 1.25,
+          "sha256": "da818d96291a25e46818cedabc7e4973f8b4b85efb468d0deea555d28a104a00"
+        }
+      }
+    },
+    "letter:full": {
+      "template": "letter",
+      "part": "full",
+      "scale": 1.25,
+      "layers": {
+        "back": {
+          "file": "letter-back-f311b644ed9d96db.webp",
+          "width": 930,
+          "height": 613,
+          "bytes": 81468,
+          "w": 744,
+          "h": 490,
+          "d": 1.25,
+          "sha256": "f311b644ed9d96db63cf6a415056420c739d084f41d71b825058136d0165dffb"
+        },
+        "front": {
+          "file": "letter-front-f2a46ebc25aab696.webp",
+          "width": 825,
+          "height": 506,
+          "bytes": 61424,
+          "w": 660,
+          "h": 405,
+          "d": 1.25,
+          "sha256": "f2a46ebc25aab696d809ae961588281e765f1fe883dcedbd7886f0fb9c786ed3"
+        },
+        "lid": {
+          "file": "letter-lid-0a12ca8afc6213fe.webp",
+          "width": 825,
+          "height": 395,
+          "bytes": 35328,
+          "w": 660,
+          "h": 316,
+          "d": 1.25,
+          "sha256": "0a12ca8afc6213fe03e4f82ec71f21eddce2758c3caeb418056ecd2dea59ee52"
+        },
+        "liner": {
+          "file": "letter-liner-74b96111642371ae.webp",
+          "width": 825,
+          "height": 395,
+          "bytes": 27514,
+          "w": 660,
+          "h": 316,
+          "d": 1.25,
+          "sha256": "74b96111642371aeaf4f2fe6e79ccdfdb731594d5aa70380391336c14db996f4"
+        },
+        "face": {
+          "file": "letter-face-cf9d98cfbafa56b3.webp",
+          "width": 760,
+          "height": 998,
+          "bytes": 98686,
+          "w": 608,
+          "h": 798,
+          "d": 1.25,
+          "sha256": "cf9d98cfbafa56b327267a1ececdcfcfb810cbdd22163a3d588ff12f11487d1f"
+        },
+        "verso": {
+          "file": "letter-verso-6f00284124215ec2.webp",
+          "width": 760,
+          "height": 998,
+          "bytes": 71812,
+          "w": 608,
+          "h": 798,
+          "d": 1.25,
+          "sha256": "6f00284124215ec2ed38a74a05f5a2857acc3a1fdb767e0331f422f61601956d"
+        },
+        "closed": {
+          "file": "letter-closed-5a6bf6574aa185a6.webp",
+          "width": 900,
+          "height": 595,
+          "bytes": 77026,
+          "w": 720,
+          "h": 476,
+          "d": 1.25,
+          "sha256": "5a6bf6574aa185a6f93b9a1587814c7aef1f2daa8019ab93ca7fcca0586bea45"
+        }
+      }
+    },
+    "ticket:full": {
+      "template": "ticket",
+      "part": "full",
+      "scale": 1.125,
+      "layers": {
+        "base": {
+          "file": "ticket-base-60710e733091609a.webp",
+          "width": 956,
+          "height": 725,
+          "bytes": 146086,
+          "sha256": "60710e733091609a0766005b6924f4a4b18815cb0b79fd9fde82436f2805cdd5"
+        },
+        "stub": {
+          "file": "ticket-stub-b6832218c67865ae.webp",
+          "width": 331,
+          "height": 635,
+          "bytes": 55862,
+          "sha256": "b6832218c67865ae5113af5275caa397241daa6e9ec3372f141e9f50e10a291d"
+        },
+        "reverse": {
+          "file": "ticket-reverse-15bd6e8c7de9cdc9.webp",
+          "width": 331,
+          "height": 635,
+          "bytes": 40800,
+          "sha256": "15bd6e8c7de9cdc99534117f3f650cf8adcd70a42a440e89f4875f96c0cb34a3"
+        }
+      }
+    },
+    "telegram:full": {
+      "template": "telegram",
+      "part": "full",
+      "scale": 1.125,
+      "layers": {
+        "sheet": {
+          "file": "telegram-sheet-baad1c3d9f1cb0bd.webp",
+          "width": 900,
+          "height": 743,
+          "bytes": 122332,
+          "w": 800,
+          "h": 660,
+          "d": 1.125,
+          "sha256": "baad1c3d9f1cb0bdd57714ca4544fecd8fcb4ea59579ec088f15746d24d01f41"
+        },
+        "face": {
+          "file": "telegram-face-bda4aa73aae2abb9.webp",
+          "width": 763,
+          "height": 86,
+          "bytes": 9960,
+          "w": 678,
+          "h": 76,
+          "d": 1.125,
+          "sha256": "bda4aa73aae2abb918945fc8fc6e4192ec4a0e53c18838ae0c574aaa48ddba67"
+        },
+        "gum": {
+          "file": "telegram-gum-9104cd68d1f98e1a.webp",
+          "width": 763,
+          "height": 86,
+          "bytes": 8816,
+          "w": 678,
+          "h": 76,
+          "d": 1.125,
+          "sha256": "9104cd68d1f98e1adcf8b5e46b61e4ac40ce0a268603805a3b5993fabc2e147c"
+        }
+      }
+    },
+    "map:cover": {
+      "template": "map",
+      "part": "cover",
+      "scale": 1.125,
+      "layers": {
+        "cover": {
+          "file": "map-cover-0ee8a0c8745fdb5e.webp",
+          "width": 563,
+          "height": 725,
+          "bytes": 132250,
+          "sha256": "0ee8a0c8745fdb5ec2a8af3155b26ce203221c87131dd34c4c00d4e4dae248d8"
+        }
+      }
+    },
+    "map:chart": {
+      "template": "map",
+      "part": "chart",
+      "scale": 0.85,
+      "layers": {
+        "chart": {
+          "file": "map-chart-3746d65b3b63bed8.webp",
+          "width": 1800,
+          "height": 1160,
+          "bytes": 608192,
+          "sha256": "3746d65b3b63bed8a9c32f38d10697b05523d1195cf7ba2473685a74aa9bc4cd"
+        }
+      }
+    },
+    "diary:full": {
+      "template": "diary",
+      "part": "full",
+      "scale": 1.25,
+      "layers": {
+        "calf": {
+          "file": "diary-calf-62b30e50cc6810f2.webp",
+          "width": 415,
+          "height": 618,
+          "bytes": 24222,
+          "w": 332,
+          "h": 494,
+          "d": 1.25,
+          "sha256": "62b30e50cc6810f2f86e1265ed37ffcae11dd83460c43e415824443c45fdddba"
+        },
+        "cover": {
+          "file": "diary-cover-0d179d984107d58f.webp",
+          "width": 415,
+          "height": 618,
+          "bytes": 32826,
+          "w": 332,
+          "h": 494,
+          "d": 1.25,
+          "sha256": "0d179d984107d58fd9f3b5222d87a061f594b4d02758e89a5de84068b9b3c740"
+        },
+        "boardtrue": {
+          "file": "diary-boardtrue-a4ea52e4eec46347.webp",
+          "width": 415,
+          "height": 618,
+          "bytes": 5714,
+          "w": 332,
+          "h": 494,
+          "d": 1.25,
+          "sha256": "a4ea52e4eec46347fef5aa74bea2b1502595a05e264d1d30d574bc14970c1dee"
+        },
+        "boardfalse": {
+          "file": "diary-boardfalse-d8357fc61a6ac627.webp",
+          "width": 415,
+          "height": 618,
+          "bytes": 6110,
+          "w": 332,
+          "h": 494,
+          "d": 1.25,
+          "sha256": "d8357fc61a6ac62724553208a5b8c877dd68ece18bab1632b2cceed750a8acb1"
+        },
+        "rag": {
+          "file": "diary-rag-7dec381abcb236e3.webp",
+          "width": 415,
+          "height": 618,
+          "bytes": 12678,
+          "w": 332,
+          "h": 494,
+          "d": 1.25,
+          "sha256": "7dec381abcb236e3f37a470ecab3b6784c904b0e3222b1e921d1563e4f4c6e15"
+        },
+        "p0false": {
+          "file": "diary-p0false-f23dd01df4858266.webp",
+          "width": 400,
+          "height": 595,
+          "bytes": 14058,
+          "w": 320,
+          "h": 476,
+          "d": 1.25,
+          "sha256": "f23dd01df4858266270e8a5324d9d1262476ad60a792c46c497eda4f15ad5771"
+        },
+        "inside": {
+          "file": "diary-inside-5a9946956bb9e813.webp",
+          "width": 415,
+          "height": 618,
+          "bytes": 15368,
+          "w": 332,
+          "h": 494,
+          "d": 1.25,
+          "sha256": "5a9946956bb9e8138adaaeaf332f70f51fefe9eabe4ee89ae72042e17dacd03f"
+        }
+      }
+    },
+    "polaroid:full": {
+      "template": "polaroid",
+      "part": "full",
+      "scale": 1.125,
+      "layers": {
+        "face": {
+          "file": "polaroid-face-1070647742bb7a61.webp",
+          "width": 648,
+          "height": 788,
+          "bytes": 4946,
+          "w": 576,
+          "h": 700,
+          "d": 1.125,
+          "sha256": "1070647742bb7a616f92fc6e4719695f8ea28e0a7eb1c19a84e83fda41bd3e30"
+        },
+        "back": {
+          "file": "polaroid-back-3f536124a6ae02f0.webp",
+          "width": 648,
+          "height": 788,
+          "bytes": 19076,
+          "w": 576,
+          "h": 700,
+          "d": 1.125,
+          "sha256": "3f536124a6ae02f0f85eb180bd239c8d3fbf9946346bab14e3064b579ae37df9"
+        },
+        "sleeve": {
+          "file": "polaroid-sleeve-b49b19ca80812157.webp",
+          "width": 1113,
+          "height": 1106,
+          "bytes": 155450,
+          "w": 636,
+          "h": 632,
+          "d": 1.75,
+          "sha256": "b49b19ca8081215725deab031ba740aed760b914e9347832bcde9088b053a4e6"
+        },
+        "liner": {
+          "file": "polaroid-liner-3299f0cd97c526fc.webp",
+          "width": 716,
+          "height": 744,
+          "bytes": 6338,
+          "w": 636,
+          "h": 661,
+          "d": 1.125,
+          "sha256": "3299f0cd97c526fcf88daddcb52af3e0ba15e91349d27795c3a701d8ea782124"
+        },
+        "negative": {
+          "file": "polaroid-negative-cedccaf8e61af7ad.webp",
+          "width": 1024,
+          "height": 1024,
+          "bytes": 205144,
+          "w": 1024,
+          "h": 1024,
+          "d": 1,
+          "sha256": "cedccaf8e61af7ad4bf56397eec0825430fba22487684b56cee31ea41ce3b1d6"
+        }
+      }
+    },
+    "tarot:back:古典烫金棉纸": {
+      "template": "tarot",
+      "part": "back",
+      "scale": 0.85,
+      "skinPreset": "古典烫金棉纸",
+      "layers": {
+        "back": {
+          "file": "tarot-back-d05a1ff91b4829f2.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 89878,
+          "sha256": "d05a1ff91b4829f2df6043a74d11b4bd82cb35eab980c69d1c4566aba6e027a0"
+        },
+        "backMask": {
+          "file": "tarot-backMask-0149b1b2658495d9.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 181598,
+          "sha256": "0149b1b2658495d9ae47b2e7ff3e048268137bc5990df09b45e203f68bacaf18"
+        }
+      }
+    },
+    "tarot:back:黑夜暗金": {
+      "template": "tarot",
+      "part": "back",
+      "scale": 0.85,
+      "skinPreset": "黑夜暗金",
+      "layers": {
+        "back": {
+          "file": "tarot-back-a88ddc51ea34f8d4.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 83616,
+          "sha256": "a88ddc51ea34f8d41b2d8e983dbbbbc79c97dd66bdd06e7ba33dda4439337941"
+        },
+        "backMask": {
+          "file": "tarot-backMask-d86b979c7ee7b330.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 196096,
+          "sha256": "d86b979c7ee7b330b07dee1b6e99ef61ccfdd6edcd02b1afb0d481230bd9e2cf"
+        }
+      }
+    },
+    "tarot:back:冷银星图": {
+      "template": "tarot",
+      "part": "back",
+      "scale": 0.85,
+      "skinPreset": "冷银星图",
+      "layers": {
+        "back": {
+          "file": "tarot-back-028b1d846562c978.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 96754,
+          "sha256": "028b1d846562c9783d67b4aa82dcd751f378390c063c5ecd608cdda2ee222727"
+        },
+        "backMask": {
+          "file": "tarot-backMask-8fd0465fc8362f0e.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 182614,
+          "sha256": "8fd0465fc8362f0e686429b89ff296e6d4903e8deb5ae1b030d938c7a73fac39"
+        }
+      }
+    },
+    "tarot:back:东方宣纸水墨": {
+      "template": "tarot",
+      "part": "back",
+      "scale": 0.85,
+      "skinPreset": "东方宣纸水墨",
+      "layers": {
+        "back": {
+          "file": "tarot-back-74e2043c4414d26d.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 105070,
+          "sha256": "74e2043c4414d26deb6d63fddc24c5ebb3a2148f92ef4057aa5a1abac5d82635"
+        },
+        "backMask": {
+          "file": "tarot-backMask-92d901b94cc86720.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 182970,
+          "sha256": "92d901b94cc867203b183060456e3b286d14a2b06273690390411a9c8a6e7f02"
+        }
+      }
+    },
+    "tarot:back:现代全息覆膜": {
+      "template": "tarot",
+      "part": "back",
+      "scale": 0.85,
+      "skinPreset": "现代全息覆膜",
+      "layers": {
+        "back": {
+          "file": "tarot-back-0424b5bee9dadd17.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 77520,
+          "sha256": "0424b5bee9dadd174f096f8bf26925d5090cf573501d654dfcfe73126ca9742e"
+        },
+        "backMask": {
+          "file": "tarot-backMask-85991b636d5739e4.webp",
+          "width": 544,
+          "height": 898,
+          "bytes": 182366,
+          "sha256": "85991b636d5739e40eccb7d96f9b4de2e03fe35d0024de2c1a6b2d8a4e202659"
+        }
+      }
+    },
+    "archive:closed:kraft": {
+      "template": "archive",
+      "part": "closed",
+      "scale": 1,
+      "skinPreset": "kraft",
+      "meta": {
+        "d": 1,
+        "emblem": "compass",
+        "blank": true,
+        "total": 0
+      },
+      "layers": {
+        "back": {
+          "file": "archive-back-c69438e55a25c5a7.webp",
+          "width": 700,
+          "height": 668,
+          "bytes": 41184,
+          "sha256": "c69438e55a25c5a77bfacff1eed156763871618b560e172cfe9339081c7fd12d"
+        },
+        "front": {
+          "file": "archive-front-7e46916736d88a91.webp",
+          "width": 700,
+          "height": 550,
+          "bytes": 37010,
+          "sha256": "7e46916736d88a911abef7bf1659bef6821cab0617071e51b9cd32ec75fd4001"
+        },
+        "face": {
+          "file": "archive-face-cfbcdc957f4d2447.webp",
+          "width": 700,
+          "height": 240,
+          "bytes": 16962,
+          "sha256": "cfbcdc957f4d2447279bbfb8d2e3e5287a930fd452ed272cfd4eef0d956b213a"
+        }
+      }
+    },
+    "archive:closed:cotton": {
+      "template": "archive",
+      "part": "closed",
+      "scale": 1,
+      "skinPreset": "cotton",
+      "meta": {
+        "d": 1,
+        "emblem": "compass",
+        "blank": true,
+        "total": 0
+      },
+      "layers": {
+        "back": {
+          "file": "archive-back-4fc2bcfcd96a5d3a.webp",
+          "width": 700,
+          "height": 668,
+          "bytes": 37964,
+          "sha256": "4fc2bcfcd96a5d3a22d793902b0f76e1909779add9d45dbd6ddd991e69027704"
+        },
+        "front": {
+          "file": "archive-front-8887736f267ad373.webp",
+          "width": 700,
+          "height": 550,
+          "bytes": 35036,
+          "sha256": "8887736f267ad3732b44d920854c631732540b15dda8959d76b0838a93b85272"
+        },
+        "face": {
+          "file": "archive-face-1b7af4ddb5565986.webp",
+          "width": 700,
+          "height": 240,
+          "bytes": 16660,
+          "sha256": "1b7af4ddb5565986c782307f771670f4c58326cf3503f2c2814aa198f558b067"
+        }
+      }
+    },
+    "archive:closed:leather": {
+      "template": "archive",
+      "part": "closed",
+      "scale": 1,
+      "skinPreset": "leather",
+      "meta": {
+        "d": 1,
+        "emblem": "compass",
+        "blank": true,
+        "total": 0
+      },
+      "layers": {
+        "back": {
+          "file": "archive-back-32362d42cc24caff.webp",
+          "width": 700,
+          "height": 668,
+          "bytes": 60084,
+          "sha256": "32362d42cc24caff4ee8b52a44cf602614b300c2fc574a66c308cf863f1083a0"
+        },
+        "front": {
+          "file": "archive-front-cbcaee682441c77f.webp",
+          "width": 700,
+          "height": 550,
+          "bytes": 54002,
+          "sha256": "cbcaee682441c77f315d4829c2316b5f9c3e972c8a6236bad98229ff17ec5827"
+        },
+        "face": {
+          "file": "archive-face-5e7ee61928c8e69f.webp",
+          "width": 700,
+          "height": 240,
+          "bytes": 22546,
+          "sha256": "5e7ee61928c8e69fd0811edaba17ac883742f112d66f1b72b71b93ead24a56c2"
+        }
+      }
+    },
+    "archive:closed:white": {
+      "template": "archive",
+      "part": "closed",
+      "scale": 1,
+      "skinPreset": "white",
+      "meta": {
+        "d": 1,
+        "emblem": "compass",
+        "blank": true,
+        "total": 0
+      },
+      "layers": {
+        "back": {
+          "file": "archive-back-156d2e72bb0cb89a.webp",
+          "width": 700,
+          "height": 668,
+          "bytes": 8948,
+          "sha256": "156d2e72bb0cb89ab701657d9abba65d657bcc8d3463b1976d0eab9ddbb0ca7e"
+        },
+        "front": {
+          "file": "archive-front-5009ef6ba08330b2.webp",
+          "width": 700,
+          "height": 550,
+          "bytes": 10758,
+          "sha256": "5009ef6ba08330b21226a42188f64bb525bdcbf47507c96e681d0f302e7ce0de"
+        },
+        "face": {
+          "file": "archive-face-c91c875a83bbdfa2.webp",
+          "width": 700,
+          "height": 240,
+          "bytes": 9096,
+          "sha256": "c91c875a83bbdfa2d0058fc9d77f7f0ef31eb41b245b14a26a1e590a9999d86a"
+        }
+      }
+    },
+    "archive:closed:night": {
+      "template": "archive",
+      "part": "closed",
+      "scale": 1,
+      "skinPreset": "night",
+      "meta": {
+        "d": 1,
+        "emblem": "compass",
+        "blank": true,
+        "total": 0
+      },
+      "layers": {
+        "back": {
+          "file": "archive-back-71d4b0f7452285a5.webp",
+          "width": 700,
+          "height": 668,
+          "bytes": 45838,
+          "sha256": "71d4b0f7452285a53555bacb5af80d489f2eddf8d7b1d9e105f8afcb46584f5e"
+        },
+        "front": {
+          "file": "archive-front-0bf39f715ca30754.webp",
+          "width": 700,
+          "height": 550,
+          "bytes": 40214,
+          "sha256": "0bf39f715ca30754be5226e139579eb56582046732531fab67978963dc749f78"
+        },
+        "face": {
+          "file": "archive-face-37c4664a773573d3.webp",
+          "width": 700,
+          "height": 240,
+          "bytes": 19082,
+          "sha256": "37c4664a773573d3278aac6983215522a7cc7f86aa94c1d07f3e341527474e04"
+        }
+      }
+    },
+    "receipt:body:雾瓷白": {
+      "template": "receipt",
+      "part": "body",
+      "scale": 1,
+      "skinPreset": "雾瓷白",
+      "meta": {
+        "blankBody": true
+      },
+      "layers": {
+        "body": {
+          "file": "receipt-body-5162812f51e6b8a9.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 13970,
+          "sha256": "5162812f51e6b8a91ab7890c16ff28fd20873948f8302b56169082d69446eae5"
+        },
+        "paper": {
+          "file": "receipt-paper-c365fc50254eee32.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 74172,
+          "sha256": "c365fc50254eee320f02a1d337cf4b8cc2c8f37541600fb3718b84eb8241eea6"
+        },
+        "button": {
+          "file": "receipt-button-64de6b41ca06a48b.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 76824,
+          "sha256": "64de6b41ca06a48b3ce03856e806abdf3748680bdac2ef00fd5f4646e38e258f"
+        }
+      }
+    },
+    "receipt:body:曜石黑": {
+      "template": "receipt",
+      "part": "body",
+      "scale": 1,
+      "skinPreset": "曜石黑",
+      "meta": {
+        "blankBody": true
+      },
+      "layers": {
+        "body": {
+          "file": "receipt-body-a5c854ef44a263df.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 23592,
+          "sha256": "a5c854ef44a263df30c71423cab4081d5b2f9159327d5985847251e71b769d75"
+        },
+        "paper": {
+          "file": "receipt-paper-e5af84d83b143363.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 84764,
+          "sha256": "e5af84d83b143363ba1f35cd01a046f1ea660f27901faa04ed5090736cbcf537"
+        },
+        "button": {
+          "file": "receipt-button-64de6b41ca06a48b.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 76824,
+          "sha256": "64de6b41ca06a48b3ce03856e806abdf3748680bdac2ef00fd5f4646e38e258f"
+        }
+      }
+    },
+    "receipt:body:拉丝银": {
+      "template": "receipt",
+      "part": "body",
+      "scale": 1,
+      "skinPreset": "拉丝银",
+      "meta": {
+        "blankBody": true
+      },
+      "layers": {
+        "body": {
+          "file": "receipt-body-288cb6c3dc336d6c.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 16102,
+          "sha256": "288cb6c3dc336d6c86be5b13be612affa405b8d5b960a37125ba19118acb5a49"
+        },
+        "paper": {
+          "file": "receipt-paper-031ef526cf75c223.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 79874,
+          "sha256": "031ef526cf75c2236f3515ccdc3a1198a2470c7dbd4a4051125bec95d134779d"
+        },
+        "button": {
+          "file": "receipt-button-64de6b41ca06a48b.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 76824,
+          "sha256": "64de6b41ca06a48b3ce03856e806abdf3748680bdac2ef00fd5f4646e38e258f"
+        }
+      }
+    },
+    "receipt:body:冰川薄荷": {
+      "template": "receipt",
+      "part": "body",
+      "scale": 1,
+      "skinPreset": "冰川薄荷",
+      "meta": {
+        "blankBody": true
+      },
+      "layers": {
+        "body": {
+          "file": "receipt-body-70602a8bc58cd3d6.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 11404,
+          "sha256": "70602a8bc58cd3d636b3e1db7195fe3d1a31b9dcbdb54285fbc9605e6b5c048a"
+        },
+        "paper": {
+          "file": "receipt-paper-075eaac0b91c2024.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 72802,
+          "sha256": "075eaac0b91c2024953a8372d351556ebc9aa9c7ec98fc68c2ead47dabb35762"
+        },
+        "button": {
+          "file": "receipt-button-64de6b41ca06a48b.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 76824,
+          "sha256": "64de6b41ca06a48b3ce03856e806abdf3748680bdac2ef00fd5f4646e38e258f"
+        }
+      }
+    },
+    "receipt:body:深海蓝": {
+      "template": "receipt",
+      "part": "body",
+      "scale": 1,
+      "skinPreset": "深海蓝",
+      "meta": {
+        "blankBody": true
+      },
+      "layers": {
+        "body": {
+          "file": "receipt-body-d64f1fb936c03c64.webp",
+          "width": 640,
+          "height": 400,
+          "bytes": 15842,
+          "sha256": "d64f1fb936c03c6468e2c61926bec8b47853277b589175b9c994e62f8cec9bd8"
+        },
+        "paper": {
+          "file": "receipt-paper-be6b1da579717289.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 80648,
+          "sha256": "be6b1da5797172896506ba1ad2ecdf79c21e194c1bf5486f47a21bc8a02cda6c"
+        },
+        "button": {
+          "file": "receipt-button-64de6b41ca06a48b.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 76824,
+          "sha256": "64de6b41ca06a48b3ce03856e806abdf3748680bdac2ef00fd5f4646e38e258f"
+        }
+      }
+    },
+    "watch:shell:古旧黄铜": {
+      "template": "watch",
+      "part": "shell",
+      "scale": 1.25,
+      "skinPreset": "古旧黄铜",
+      "meta": {
+        "k": 0
+      },
+      "layers": {
+        "outer": {
+          "file": "watch-outer-f76fea1f29734824.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 68210,
+          "sha256": "f76fea1f297348247fa17fbc750bd9f5542750aaa651a86e8a24d19620543f96"
+        },
+        "face": {
+          "file": "watch-face-e5dc0c89d52e6db1.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 43738,
+          "sha256": "e5dc0c89d52e6db1759f5a21b105d68568a73ebb892f71d659a1c6945cdf0c2d"
+        }
+      }
+    },
+    "watch:shell:拉丝冷银": {
+      "template": "watch",
+      "part": "shell",
+      "scale": 1.25,
+      "skinPreset": "拉丝冷银",
+      "meta": {
+        "k": 1
+      },
+      "layers": {
+        "outer": {
+          "file": "watch-outer-48e7c361c3438539.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 47894,
+          "sha256": "48e7c361c3438539ef9a89fa276a0955cd311a4980264278c0c15756c3fd9386"
+        },
+        "face": {
+          "file": "watch-face-43397de043a3169c.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 33746,
+          "sha256": "43397de043a3169c3beba7a97a7e3cbff31d25968ee4079a0547c3de71db50d7"
+        }
+      }
+    },
+    "watch:shell:哑光黑铁": {
+      "template": "watch",
+      "part": "shell",
+      "scale": 1.25,
+      "skinPreset": "哑光黑铁",
+      "meta": {
+        "k": 2
+      },
+      "layers": {
+        "outer": {
+          "file": "watch-outer-b55bfcf1e23fc069.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 47654,
+          "sha256": "b55bfcf1e23fc069e781dd90e3708f54142f0a2a53191e191766070a4cc3d1df"
+        },
+        "face": {
+          "file": "watch-face-e57977dabd301cdb.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 34802,
+          "sha256": "e57977dabd301cdbbec3b09b8de35ccbde20c5473ba7bdbaec4c030de9ae2705"
+        }
+      }
+    },
+    "watch:shell:鎏金珐琅": {
+      "template": "watch",
+      "part": "shell",
+      "scale": 1.25,
+      "skinPreset": "鎏金珐琅",
+      "meta": {
+        "k": 3
+      },
+      "layers": {
+        "outer": {
+          "file": "watch-outer-276e0699b66380c5.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 61228,
+          "sha256": "276e0699b66380c5ba3df163a1b2b7cc841b72c38a55b846c185385f846381f4"
+        },
+        "face": {
+          "file": "watch-face-433328946dc6aa63.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 47150,
+          "sha256": "433328946dc6aa630e9963fa6e14eeac73c4ca383b30ffb7ef31c16fcaa83d2d"
+        }
+      }
+    },
+    "watch:shell:温润青玉镶嵌": {
+      "template": "watch",
+      "part": "shell",
+      "scale": 1.25,
+      "skinPreset": "温润青玉镶嵌",
+      "meta": {
+        "k": 4
+      },
+      "layers": {
+        "outer": {
+          "file": "watch-outer-09fea7f25346aa84.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 44154,
+          "sha256": "09fea7f25346aa8486c2202cd3c73b9c797961009e82964b869403317a7bcf91"
+        },
+        "face": {
+          "file": "watch-face-d2222bd42eb4172b.webp",
+          "width": 500,
+          "height": 500,
+          "bytes": 41208,
+          "sha256": "d2222bd42eb4172bc3fc9e2b19c318a24e36d45e3c5c590eb6490b4f8bd2f3c5"
+        }
+      }
+    },
+    "newspaper:tile:news": {
+      "template": "newspaper",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "news",
+      "meta": {
+        "key": "news"
+      },
+      "layers": {
+        "tile": {
+          "file": "newspaper-tile-dfc1edfd730a049f.webp",
+          "width": 384,
+          "height": 384,
+          "bytes": 148022,
+          "sha256": "dfc1edfd730a049f796071b72777f265437e339b25c05d82355d89363698d6f8"
+        }
+      }
+    },
+    "newspaper:tile:white": {
+      "template": "newspaper",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "white",
+      "meta": {
+        "key": "white"
+      },
+      "layers": {
+        "tile": {
+          "file": "newspaper-tile-65dc788e9db3681c.webp",
+          "width": 384,
+          "height": 384,
+          "bytes": 88096,
+          "sha256": "65dc788e9db3681c398887416e8fee33a3efba4c95060539a96ff760cf305a4a"
+        }
+      }
+    },
+    "newspaper:tile:kraft": {
+      "template": "newspaper",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "kraft",
+      "meta": {
+        "key": "kraft"
+      },
+      "layers": {
+        "tile": {
+          "file": "newspaper-tile-e9064f71d25729ff.webp",
+          "width": 384,
+          "height": 384,
+          "bytes": 163832,
+          "sha256": "e9064f71d25729ffdc3b8d922c0f9499a0bc880020ce13df73b80dc28d89441b"
+        }
+      }
+    },
+    "newspaper:tile:xuan": {
+      "template": "newspaper",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "xuan",
+      "meta": {
+        "key": "xuan"
+      },
+      "layers": {
+        "tile": {
+          "file": "newspaper-tile-6b9ae89273ec3ff3.webp",
+          "width": 384,
+          "height": 384,
+          "bytes": 141986,
+          "sha256": "6b9ae89273ec3ff3c42760702d30098f9a86e9696213ac949f2c3c85ea1b05f6"
+        }
+      }
+    },
+    "newspaper:tile:night": {
+      "template": "newspaper",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "night",
+      "meta": {
+        "key": "news"
+      },
+      "layers": {
+        "tile": {
+          "file": "newspaper-tile-dfc1edfd730a049f.webp",
+          "width": 384,
+          "height": 384,
+          "bytes": 148022,
+          "sha256": "dfc1edfd730a049f796071b72777f265437e339b25c05d82355d89363698d6f8"
+        }
+      }
+    },
+    "scroll:tile:parchment": {
+      "template": "scroll",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "parchment",
+      "meta": {
+        "key": "parchment"
+      },
+      "layers": {
+        "tile": {
+          "file": "scroll-tile-ff79966dc373e8a6.webp",
+          "width": 512,
+          "height": 512,
+          "bytes": 11486,
+          "sha256": "ff79966dc373e8a6b9f6f9c997a9ac009cbdfc8434e9f92b1a7d5340b29ce8ca"
+        }
+      }
+    },
+    "scroll:tile:xuan": {
+      "template": "scroll",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "xuan",
+      "meta": {
+        "key": "xuan"
+      },
+      "layers": {
+        "tile": {
+          "file": "scroll-tile-5cbf29f183d79bbe.webp",
+          "width": 512,
+          "height": 512,
+          "bytes": 13976,
+          "sha256": "5cbf29f183d79bbe3cae096e890e3ce74cbf1613d8e34170c8e64fb98644ed67"
+        }
+      }
+    },
+    "scroll:tile:cotton": {
+      "template": "scroll",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "cotton",
+      "meta": {
+        "key": "cotton"
+      },
+      "layers": {
+        "tile": {
+          "file": "scroll-tile-8a6c56e9ec45795c.webp",
+          "width": 512,
+          "height": 512,
+          "bytes": 18502,
+          "sha256": "8a6c56e9ec45795ca1d4792ecccda2acc79d4f59026d6773692d2c2c13c36c87"
+        }
+      }
+    },
+    "scroll:tile:night": {
+      "template": "scroll",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "night",
+      "meta": {
+        "key": "parchment"
+      },
+      "layers": {
+        "tile": {
+          "file": "scroll-tile-ff79966dc373e8a6.webp",
+          "width": 512,
+          "height": 512,
+          "bytes": 11486,
+          "sha256": "ff79966dc373e8a6b9f6f9c997a9ac009cbdfc8434e9f92b1a7d5340b29ce8ca"
+        }
+      }
+    },
+    "scroll:tile:draft": {
+      "template": "scroll",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "draft",
+      "meta": {
+        "key": "parchment"
+      },
+      "layers": {
+        "tile": {
+          "file": "scroll-tile-ff79966dc373e8a6.webp",
+          "width": 512,
+          "height": 512,
+          "bytes": 11486,
+          "sha256": "ff79966dc373e8a6b9f6f9c997a9ac009cbdfc8434e9f92b1a7d5340b29ce8ca"
+        }
+      }
+    },
+    "phone:tile:titanium": {
+      "template": "phone",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "titanium",
+      "meta": {
+        "key": "titanium"
+      },
+      "layers": {
+        "tile": {
+          "file": "phone-tile-c2cf95f00594bbfa.webp",
+          "width": 192,
+          "height": 192,
+          "bytes": 25906,
+          "sha256": "c2cf95f00594bbfaa63798e7e3e4c135dafc9ffffde8e8117830dff18e249e1b"
+        }
+      }
+    },
+    "phone:tile:graphite": {
+      "template": "phone",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "graphite",
+      "meta": {
+        "key": "graphite"
+      },
+      "layers": {
+        "tile": {
+          "file": "phone-tile-dbd7e903074667e5.webp",
+          "width": 192,
+          "height": 192,
+          "bytes": 45648,
+          "sha256": "dbd7e903074667e598ba8f1d772c0bc09cfd2b082fac138498e954a46eb992a6"
+        }
+      }
+    },
+    "phone:tile:ceramic": {
+      "template": "phone",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "ceramic",
+      "meta": {
+        "key": "ceramic"
+      },
+      "layers": {
+        "tile": {
+          "file": "phone-tile-5f161130af7bf7a4.webp",
+          "width": 192,
+          "height": 192,
+          "bytes": 34284,
+          "sha256": "5f161130af7bf7a4580a3e8fc8f6e72195625b6171857b899a5c3021d0ade48a"
+        }
+      }
+    },
+    "phone:tile:frost": {
+      "template": "phone",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "frost",
+      "meta": {
+        "key": "frost"
+      },
+      "layers": {
+        "tile": {
+          "file": "phone-tile-c89d7c9b96372abd.webp",
+          "width": 192,
+          "height": 192,
+          "bytes": 40358,
+          "sha256": "c89d7c9b96372abd442a41a2fb008c8609fd679b23c5dd0c8b1669483b838f4a"
+        }
+      }
+    },
+    "phone:tile:retro": {
+      "template": "phone",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "retro",
+      "meta": {
+        "key": "retro"
+      },
+      "layers": {
+        "tile": {
+          "file": "phone-tile-423a09463b54930c.webp",
+          "width": 192,
+          "height": 192,
+          "bytes": 49210,
+          "sha256": "423a09463b54930c32d8509c3a8916e43d6e370b1c1398b0c4c53c8947a2760c"
+        }
+      }
+    },
+    "vitals:tile:white": {
+      "template": "vitals",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "white",
+      "meta": {
+        "key": "white"
+      },
+      "layers": {
+        "tile": {
+          "file": "vitals-tile-4962bcce4f5119d4.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 91910,
+          "sha256": "4962bcce4f5119d41077da3827950ad7614db9a0841ce10d18fd9343db709271"
+        }
+      }
+    },
+    "vitals:tile:black": {
+      "template": "vitals",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "black",
+      "meta": {
+        "key": "black"
+      },
+      "layers": {
+        "tile": {
+          "file": "vitals-tile-cd98dd049c96ac0b.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 93044,
+          "sha256": "cd98dd049c96ac0bd26af6a56aa7910bbe90bb0446fff2e53b06c813b57b1fcf"
+        }
+      }
+    },
+    "vitals:tile:grey": {
+      "template": "vitals",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "grey",
+      "meta": {
+        "key": "grey"
+      },
+      "layers": {
+        "tile": {
+          "file": "vitals-tile-0a83c2e024c6d54f.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 84834,
+          "sha256": "0a83c2e024c6d54f99894a85aa4a03fdace7009abbf27c7d6321428cc96e2327"
+        }
+      }
+    },
+    "vitals:tile:crt": {
+      "template": "vitals",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "crt",
+      "meta": {
+        "key": "crt"
+      },
+      "layers": {
+        "tile": {
+          "file": "vitals-tile-01d415a1eb74c6d4.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 92138,
+          "sha256": "01d415a1eb74c6d4d62ce82b40ad815683b60dc6fd31929748db586559ca4665"
+        }
+      }
+    },
+    "vitals:tile:blue": {
+      "template": "vitals",
+      "part": "tile",
+      "scale": 1,
+      "skinPreset": "blue",
+      "meta": {
+        "key": "blue"
+      },
+      "layers": {
+        "tile": {
+          "file": "vitals-tile-b9a458a816c219eb.webp",
+          "width": 256,
+          "height": 256,
+          "bytes": 92824,
+          "sha256": "b9a458a816c219ebc45609769b58f61c8a0454a6573a3d3f842bea26b293e97d"
+        }
+      }
+    }
+  },
+  "source": "flizzywine/dsh-tavern@media-assets/paper-theater/prints",
+  "totalFiles": 91,
+  "totalBytes": 6267046
+}
