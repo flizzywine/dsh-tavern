@@ -294,6 +294,39 @@ for (const touch of [false, true]) test((touch ? '触屏' : '桌面') + '预设�
   assert.equal(calls.some(c => /^(?:set|update|manage|create|delete)/.test(c.method)), false)
 })
 
+test('系统附加指令开关可连续键盘操作，保存时不丢焦点、不展开编辑器或重复写入', async t => {
+  let finish
+  const saving = new Promise(resolve => { finish = resolve })
+  const { page, calls } = await openTavernSettings(t, {
+    section: 'dsh-tavern: preset library', sessionId: 'game',
+    async respond(method, args) {
+      if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
+      if (method === 'getSystemPrompts') return { systemPrompts: { prompts: [{ name: 'system-append', label: '附加指令', text: '示例' }] } }
+      if (method === 'getCardPersonas') return { cardPersonas: { items: [] } }
+      if (method === 'listPresets') return { presets: [] }
+      if (method === 'updateTavernSettings') {
+        await saving
+        return { settings: args.patch }
+      }
+    }
+  })
+  await page.locator('.dsh-tavern-preset-hub-head').nth(1).click()
+  const row = page.locator('.dsh-tavern-system-prompt-row')
+  const toggle = row.getByRole('switch', { name: '启用 system 附加指令' })
+  await toggle.press('Enter')
+  await row.locator('input[aria-disabled=true]').waitFor()
+  await page.keyboard.press('Space')
+  assert.ok(await toggle.evaluate(el => document.activeElement === el))
+  finish()
+  await row.locator('input:checked:not([aria-disabled])').waitFor()
+  await page.keyboard.press('Space')
+  await row.locator('input:not(:checked):not([aria-disabled])').waitFor()
+  assert.equal(await row.evaluate(el => el.open), false)
+  assert.deepEqual(calls.filter(c => c.method === 'updateTavernSettings').map(c => c.args.patch), [
+    { systemAppendEnabled: true }, { systemAppendEnabled: false }
+  ])
+})
+
 test('Skill 按说明与名称检索，搜索展开和原分组独立，同名多用途返回原行', async t => {
   const skill = { name: 'retell', description: '复述场景', agents: ['card', 'foreground'], source: 'user' }
   const { page, calls } = await openTavernSettings(t, {

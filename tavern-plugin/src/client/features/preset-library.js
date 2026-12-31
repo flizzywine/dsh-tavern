@@ -183,6 +183,13 @@
 					catch (err) { setError(String(err && err.message || err)); } finally { setBusy(false); }
 				}
 				const inCardMode = catalog.sessionMode === "card";
+				function presetSwitch(item, toggle, title) {
+					return h(Switch, {
+						compact: true, title, disabled: busy, checked: item.enabled === true,
+						label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.5864d27c", { p0: item.name }) : (item.name + "启用状态")),
+						onChange: () => toggle(item)
+					});
+				}
 				function entryRow(entry) {
 					const groups = presetGroups;
 					const phase = ["front", "middle", "back"].find(phase => groups[phase].some(item => item.entryKey === entry.entryKey));
@@ -193,7 +200,9 @@
 						onDragEnd: event => { event.stopPropagation(); dragEntry.current = null; setDragging(false); event.currentTarget.closest(".dsh-tavern-presets")?.querySelectorAll(".is-drop-target").forEach(node => node.classList.remove("is-drop-target")); }
 					}, "⠿") : null;
 					const draft = entryDraft(entry); const editable = entry.marker !== true && entry.edit && entry.edit.promptPath; const toggleable = entry.marker !== true && entry.edit && Array.isArray(entry.edit.enabledPaths) && entry.edit.enabledPaths.length > 0; const dirty = JSON.stringify(draft) !== JSON.stringify(entryValue(entry));
-					const state = toggleable ? h("button", { type: "button", role: "switch", className: "dsh-tavern-prompt-state is-toggle " + (entry.enabled ? "on" : "off"), disabled: busy, title: entry.enabled ? (globalThis.__dshTavernT?.("presetLibrary.e6b51b43") ?? "点击停用此条目") : (globalThis.__dshTavernT?.("presetLibrary.55e34408") ?? "点击启用此条目"), "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.5864d27c", { p0: entry.name }) : (entry.name + "启用状态")), "aria-checked": entry.enabled === true, onClick: function (event) { event.preventDefault(); event.stopPropagation(); togglePresetEntry(entry); } }) : h("span", { className: "dsh-tavern-prompt-state " + (entry.enabled ? "on" : "off"), title: (globalThis.__dshTavernT?.("presetLibrary.0b6b8c76") ?? "系统占位状态只读") }, entry.enabled ? (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用") : (globalThis.__dshTavernT?.("common.d989e551") ?? "停用"));
+					const state = toggleable ? presetSwitch(entry, togglePresetEntry,
+						entry.enabled ? (globalThis.__dshTavernT?.("presetLibrary.e6b51b43") ?? "点击停用此条目") : (globalThis.__dshTavernT?.("presetLibrary.55e34408") ?? "点击启用此条目"))
+						: h("span", { className: "dsh-tavern-prompt-state " + (entry.enabled ? "on" : "off"), title: (globalThis.__dshTavernT?.("presetLibrary.0b6b8c76") ?? "系统占位状态只读") }, entry.enabled ? (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用") : (globalThis.__dshTavernT?.("common.d989e551") ?? "停用"));
 					const rowKey = "entry:" + entry.entryKey;
 					return h("details", { key: entry.entryKey, className: "dsh-tavern-prompt-row role-" + String(entry.role || "system"), ...rowToggle(rowKey), ...(phase ? presetDropHandlers(phase, entry.entryKey) : {}) },
 						h("summary", { className: "dsh-tavern-prompt-head dsh-tavern-preset-entry-head" + (phase ? " has-drag" : "") }, handle, h("span", { className: "dsh-tavern-prompt-title" }, h("b", null, entry.name), h("span", null, String(entry.content || "").slice(0, 400).replace(/\s+/g, " ").trim() || (entry.marker ? (globalThis.__dshTavernT?.("presetLibrary.6ffce629") ?? "系统占位") : (globalThis.__dshTavernT?.("presetLibrary.9f1f04ea") ?? "空条目")))), state),
@@ -211,7 +220,8 @@
 				}
 				function regexRow(script) {
 					const draft = regexDraft(script); const dirty = JSON.stringify(draft) !== JSON.stringify(regexValue(script));
-					const state = h("button", { type: "button", role: "switch", className: "dsh-tavern-prompt-state is-toggle " + (script.enabled ? "on" : "off"), disabled: busy, title: script.enabled ? (globalThis.__dshTavernT?.("presetLibrary.a83e623d") ?? "点击停用此正则") : (globalThis.__dshTavernT?.("presetLibrary.d49df6f6") ?? "点击启用此正则"), "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.5864d27c", { p0: script.name }) : (script.name + "启用状态")), "aria-checked": script.enabled === true, onClick: function (event) { event.preventDefault(); event.stopPropagation(); togglePresetRegex(script); } });
+					const state = presetSwitch(script, togglePresetRegex,
+						script.enabled ? (globalThis.__dshTavernT?.("presetLibrary.a83e623d") ?? "点击停用此正则") : (globalThis.__dshTavernT?.("presetLibrary.d49df6f6") ?? "点击启用此正则"));
 					const rowKey = "regex:" + script.regexKey;
 					return h("details", { key: script.regexKey, className: "dsh-tavern-prompt-row role-regex", ...rowToggle(rowKey) },
 						h("summary", { className: "dsh-tavern-prompt-head dsh-tavern-preset-regex-head" }, h("span", { className: "dsh-tavern-prompt-role" }, "REGEX"), h("span", { className: "dsh-tavern-prompt-title" }, h("b", null, script.name), h("span", null, script.findRegex || (globalThis.__dshTavernT?.("common.eda73729") ?? "空查找规则"))), state),

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
+import { clientControls } from './fixtures/native-controls.mjs'
 
 import {
   applyTavernSettingsPatch,
@@ -300,6 +301,7 @@ test('白手套侧栏面板顶部注入「默认开启白手套（新对局生�
   }
   const ui = vm.runInNewContext(factory + '; createTavernUiExtensions()', {
     React: ReactMock,
+    Switch: clientControls(ReactMock).Switch,
     tavernPluginBoundary: () => 'Boundary',
     tavernPluginAllowed: () => true,
     DshUi: { IconCordisPluginOutlineRegular: 'PluginIcon' },
@@ -353,7 +355,8 @@ test('白手套侧栏面板顶部注入「默认开启白手套（新对局生�
   assert.equal(tree.props.className, 'dsh-local-settings dsh-white-glove-global-default')
   assert.equal(tree.props.className.includes('dsh-tavern-status'), false, '顶部全局开关容器不得带 height:100% 的 dsh-tavern-status 类')
   const labelNode = tree.children[0].children[0]
-  const inputNode = labelNode.children[1]
+  const toggle = labelNode.children[1]
+  const inputNode = toggle.type(toggle.props)
   assert.equal(inputNode.props.role, 'switch')
   assert.equal(inputNode.props['aria-label'], '默认开启白手套（新对局生效）')
   assert.equal(inputNode.props.checked, false)

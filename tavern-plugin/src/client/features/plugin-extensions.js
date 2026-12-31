@@ -703,13 +703,12 @@
 						return React.createElement("div", { className: "dsh-local-settings dsh-white-glove-global-default" },
 							React.createElement("div", { className: "dsh-local-section" },
 								React.createElement("label", { className: "dsh-tavern-background-task" }, "默认开启白手套（新对局生效）",
-									React.createElement("input", {
-										type: "checkbox",
-										role: "switch",
-										"aria-label": "默认开启白手套（新对局生效）",
+									React.createElement(Switch, {
+										bare: true,
+										label: "默认开启白手套（新对局生效）",
 										checked: enabled === true,
 										disabled: enabled === null || saving,
-										onChange: function (event) { void toggle(event.target.checked); }
+										onChange: toggle
 									})),
 								error ? React.createElement("p", { role: "alert", className: "dsh-local-warning" }, error) : null));
 					}

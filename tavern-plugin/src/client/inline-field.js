@@ -689,23 +689,28 @@ function EmptyState(props) {
 }
 // the one switch — the native checkbox with role=switch,
 // here at the outer level so the panels' SwitchRow and the chat-side settings rows (调试视图, card scripts)
-// share it. <Switch checked onChange(bool) label id title disabled className bare>: `bare` returns the input alone for a
-// row that wraps it in its own <label> (SwitchRow); otherwise the chat skin, <label.dsh-tavern-settings-switch> input + track.
+// share it. Use `bare` inside an existing label and `compact` for an independent control in a summary.
 function Switch(props) {
     const h = React.createElement, p = props || {};
     // Saving temporarily disables every switch in the section. A native disabled
-    // checkbox drops keyboard focus to the page. Keep just the focused desktop
+    // checkbox drops keyboard focus to the page. Keep just the focused
     // control in the tab order until the user leaves it, without allowing writes.
     const [keepFocus, setKeepFocus] = React.useState(false);
     const input = h("input", {
         id: p.id, type: "checkbox", role: "switch", "aria-label": p.label, checked: !!p.checked,
         disabled: !!p.disabled && !keepFocus,
         "aria-disabled": p.disabled && keepFocus || undefined,
-        onFocus: e => setKeepFocus(e.currentTarget.matches(":root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-tavern-rx-switch) input")),
+        onFocus: e => setKeepFocus(p.compact || e.currentTarget.matches(":root[data-dsh-desktop-ui] :is(.dsh-session-settings, .dsh-tavern-global-settings, .dsh-tavern-rx-switch) input")),
         onBlur: () => setKeepFocus(false),
+        onKeyDown: p.compact ? e => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            if (!p.disabled && !e.repeat) e.currentTarget.click();
+        } : undefined,
         onChange: e => { if (!p.disabled) p.onChange(e.target.checked); }
     });
     if (p.bare) return input;
+    if (p.compact) return h("label", { className: "dsh-tavern-switch-row", title: p.title, onClick: e => e.stopPropagation() }, input);
     return h("label", { className: "dsh-tavern-settings-switch" + (p.className ? " " + p.className : ""), title: p.title || undefined }, input, h("span", { className: "dsh-tavern-settings-track", "aria-hidden": true }));
 }
 // the one segmented choice, here at the outer level so the stage (CONFIG)
