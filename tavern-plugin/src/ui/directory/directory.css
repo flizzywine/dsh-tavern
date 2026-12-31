@@ -82,3 +82,36 @@
   cursor: progress;
   background: var(--dsh-ui-hover);
 }
+
+.dt-update-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px 4px;
+  border-top: 1px solid var(--dsh-ui-border);
+  flex: none;
+}
+.dt-update-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.dt-update-identity {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dt-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.dt-update-status {
+  padding: 0 2px;
+  line-height: 1.4;
+}

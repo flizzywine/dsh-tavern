@@ -241,3 +241,4 @@ export {
 export type { TavernClientBridge }
 
 export { SessionDirectory } from './directory/SessionDirectory'
+export { SidebarUpdateFooter } from './directory/SidebarUpdateFooter'

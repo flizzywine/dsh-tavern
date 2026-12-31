@@ -76,6 +76,61 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
 
 /* Let host controls wrap without rearranging the composer slots. */
 @media (max-width: 767px) {
+  /* Align mobile conversation header: symmetric 36px left/right sidebar toggles,
+     centered on the 40px title row, and vertically center the view-tabs overflow button. */
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) {
+    padding: 4px 12px 0;
+    min-height: 0;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_titleRow"] {
+    min-height: 40px;
+    padding-inline: 0;
+    padding-inline-start: 42px;
+    gap: 6px;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_headerCorner"] {
+    margin-left: 4px;
+    margin-right: 0;
+    width: 36px;
+    height: 36px;
+    justify-content: center;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_headerCorner"] button {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_leadingSeat"] {
+    top: calc(6px + var(--dsh-safe-top, 0px));
+    left: calc(12px + var(--dsh-safe-left, 0px));
+  }
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_leadingSeat"] button {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
+    align-items: center;
+    margin-top: 4px;
+  }
+  body.dsh-tavern-shell-active .dsh-tavern_viewsMore {
+    width: 28px;
+    height: 28px;
+    margin-top: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
   body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] { flex-wrap: wrap; row-gap: 2px; min-width: 0; }
   body.dsh-tavern-shell-active [data-composer-card] > [class*="_row"] { flex-wrap: wrap; row-gap: 4px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] > [class*="_trailing"] { margin-inline-start: auto; max-width: 100%; }
