@@ -228,6 +228,11 @@
 :root[data-dsh-desktop-ui] .dsh-tavern-card-picker.is-gallery .dsh-tavern-card-picker-head { margin-bottom: var(--dsh-ui-space-3); }
 
 /* Status owns the toolbar and labels. Cards and plugins own their bodies. */
+/* A panel action can also live in a form portalled outside the sidebar. */
+:root .dsh-ui-btn.dsh-tavern-btn {
+  min-height: var(--dsh-ui-control-height);
+  padding-block: 0;
+}
 :root .dsh-ui-actions {
   display: flex;
   align-items: center;

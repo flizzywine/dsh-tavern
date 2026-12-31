@@ -233,22 +233,35 @@ test('列表返回按资料本身定位，重排后仍可见，删除或焦点�
   }
 })
 
+function openPresetHub(t, { touch, preset, prompts = [], cardPersonas = { items: [] }, respond }) {
+  return openTavernSettings(t, {
+    contextOptions: touch ? { hasTouch: true, viewport: { width: 390, height: 844 } } : {},
+    section: 'dsh-tavern: preset library', sessionId: 'game',
+    respond(method, args) {
+      if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
+      if (method === 'getSystemPrompts') return { systemPrompts: { prompts } }
+      if (method === 'getCardPersonas') return { cardPersonas }
+      if (method === 'listPresets') return { presets: preset ? [preset] : [], activePresetPath: '' }
+      if (method === 'getPreset') return { preset }
+      return respond?.(method, args)
+    }
+  })
+}
+
 for (const touch of [false, true]) test((touch ? '触屏' : '桌面') + '预设逐级返回，保护未保存的修改，窄栏仍能读到默认值', async t => {
   const entry = { entryKey: 'a', sourcePromptIndex: 0, name: '场景', content: '林间', role: 'system', enabled: true, edit: { promptPath: ['a'] } }
   const preset = { path: 'test.json', title: '测试预设', valid: true, recognized: true, regexCount: 0,
     entries: [entry], dshPreset: { front: [{ source: { sourcePromptIndex: 0 } }] } }
-  const { page, calls } = await openTavernSettings(t, {
-    contextOptions: touch ? { hasTouch: true, viewport: { width: 390, height: 844 } } : {},
-    section: 'dsh-tavern: preset library', sessionId: 'game',
-    respond(method) {
-      if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
-      if (method === 'getSystemPrompts') return { systemPrompts: { prompts: [{ name: 'a', label: '示例', text: '用语' }] } }
-      if (method === 'getCardPersonas') return { cardPersonas: { items: [{ id: 'a', name: '示例', text: '简练' }], activeId: 'a' } }
-      if (method === 'listPresets') return { presets: [preset], activePresetPath: '' }
-      if (method === 'getPreset') return { preset }
-    }
+  const { page, calls } = await openPresetHub(t, {
+    touch, preset, prompts: [{ name: 'a', label: '示例', text: '用语' }],
+    cardPersonas: { items: [{ id: 'a', name: '示例', text: '简练' }], activeId: 'a' }
   })
-  await page.evaluate(() => { document.body.classList.add('dsh-tavern-shell-active'); document.querySelector('main').style.cssText = 'width:300px;height:700px' })
+  await page.evaluate(() => {
+    document.body.classList.add('dsh-tavern-shell-active')
+    const panel = document.querySelector('main')
+    panel.setAttribute('data-sidebar-right-panel', '')
+    panel.style.cssText = 'width:300px;height:700px'
+  })
   for (const name of ['tavern', 'theme', 'panels']) await page.addStyleTag({ content: await read('lib/client-assets/' + name + '.css') })
   const sections = page.locator('.dsh-tavern-preset-hub-head')
   const row = page.locator('.dsh-tavern-preset-row-main')
@@ -265,6 +278,15 @@ for (const touch of [false, true]) test((touch ? '触屏' : '桌面') + '预设�
       assert.ok(await page.getByLabel('新游戏默认预设', { exact: true }).evaluate(el => el.offsetWidth > 200))
       assert.equal(await page.locator('.dsh-tavern-preset-row button').count(), 1)
       await row.press('Enter')
+      const add = page.locator('.dsh-tavern-preset-detail').getByRole('button', { name: '新建条目', exact: true })
+      assert.equal(await add.evaluate(el => el.offsetHeight), touch ? 40 : 32)
+      await add.click()
+      const form = page.locator('.dsh-tavern-new-entry-form')
+      await form.waitFor()
+      assert.equal(await form.locator('[type=submit]').evaluate(el => el.offsetHeight), touch ? 40 : 32)
+      assert.deepEqual(await form.locator('button').evaluateAll(nodes => nodes.map(node => node.type)), ['button', 'submit'])
+      await form.getByRole('button', { name: '取消' }).click()
+      await form.waitFor({ state: 'detached' })
       const help = page.locator('.dsh-tavern-preset-detail .dsh-tavern-help')
       await help.getByText(/拖动调整顺序会自动保存/).waitFor()
       assert.equal(await help.getAttribute('open'), null)
@@ -300,14 +322,9 @@ test('同名预设条目和正则互不覆盖，快捷开关不提交草稿，�
   const preset = { path: 'test.json', title: '预设', valid: true, recognized: true, entries: [entry],
     dshPreset: { front: [{ source: { sourcePromptIndex: 0 } }] }, extractableRegexScripts: [regex] }
   let retry = false
-  const { page, calls } = await openTavernSettings(t, {
-    section: 'dsh-tavern: preset library', sessionId: 'game',
+  const { page, calls } = await openPresetHub(t, {
+    preset,
     respond(method, args) {
-      if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
-      if (method === 'getCardPersonas') return { cardPersonas: { items: [] } }
-      if (method === 'getSystemPrompts') return { systemPrompts: { prompts: [] } }
-      if (method === 'listPresets') return { presets: [preset] }
-      if (method === 'getPreset') return { preset }
       if (method === 'updatePresetEntry') {
         if (args.patch.content && !retry) { retry = true; throw new Error('临时保存失败') }
         Object.assign(entry, args.patch)
@@ -353,13 +370,9 @@ test('同名预设条目和正则互不覆盖，快捷开关不提交草稿，�
 test('系统附加指令开关可连续键盘操作，保存时不丢焦点、不展开编辑器或重复写入', async t => {
   let finish
   const saving = new Promise(resolve => { finish = resolve })
-  const { page, calls } = await openTavernSettings(t, {
-    section: 'dsh-tavern: preset library', sessionId: 'game',
+  const { page, calls } = await openPresetHub(t, {
+    prompts: [{ name: 'system-append', label: '附加指令', text: '示例' }],
     async respond(method, args) {
-      if (method === 'getSession') return { view: { mode: 'story', sessionId: 'game' } }
-      if (method === 'getSystemPrompts') return { systemPrompts: { prompts: [{ name: 'system-append', label: '附加指令', text: '示例' }] } }
-      if (method === 'getCardPersonas') return { cardPersonas: { items: [] } }
-      if (method === 'listPresets') return { presets: [] }
       if (method === 'updateTavernSettings') {
         await saving
         return { settings: args.patch }

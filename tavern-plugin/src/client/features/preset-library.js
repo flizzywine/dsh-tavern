@@ -220,7 +220,7 @@
 							h("input", { type: "checkbox", checked: value.enabled, disabled: busy, onChange: e => edit("enabled", e.target.checked) }),
 							regex ? (globalThis.__dshTavernT?.("presetLibrary.e7c4100d") ?? "启用此正则") : (globalThis.__dshTavernT?.("presetLibrary.bf9c712b") ?? "启用此条目")),
 						h("div", { className: "dsh-tavern-prompt-editor-actions" },
-							h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || !edits, onClick: () => saveRow(row, value) },
+							h(DshButton, { panel: true, disabled: busy || !edits, onClick: () => saveRow(row, value) },
 								regex ? (globalThis.__dshTavernT?.("presetLibrary.9f9bb20f") ?? "保存此正则") : (globalThis.__dshTavernT?.("presetLibrary.94f0c2d7") ?? "保存此条目"))));
 				}
 				function entryRow(entry) {
@@ -283,7 +283,7 @@
 							h("p", null, (globalThis.__dshTavernT?.("presetLibrary.ec614608") ?? "保存后可在“本局设置”中选择预设，让已保存的提示词和正则从下一轮生效；这会使提示词缓存失效。")),
 							h("p", null, (globalThis.__dshTavernT?.("presetLibrary.2541441e") ?? "预设会影响游玩时的正文生成。DSH 和酒馆的工作方式不同，同一份预设不一定有同样的效果。")),
 							h("p", null, (globalThis.__dshTavernT?.("presetLibrary.427bb0e0") ?? "在卡片模式里引用预设，只是让 Agent 帮你查看或修改它；负责后台工作的 Agent 默认不使用这些预设，如需附加可在“本局设置 → 功能”开启“后台任务附加预设”。"))),
-						h("div", { className: "dsh-tavern-preset-detail-actions" }, h("button", { className: "dsh-tavern-btn primary", disabled: busy, onClick: openNewEntry }, (globalThis.__dshTavernT?.("presetLibrary.65f2e5d1") ?? "新建条目")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { exportFile(preset); } }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")), h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { rename(preset); } }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")), h("button", { className: "dsh-tavern-btn danger", disabled: busy, onClick: function () { remove(preset); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))),
+						h("div", { className: "dsh-tavern-preset-detail-actions" }, h(DshButton, { panel: true, variant: "primary", disabled: busy, onClick: openNewEntry }, (globalThis.__dshTavernT?.("presetLibrary.65f2e5d1") ?? "新建条目")), h(DshButton, { panel: true, disabled: busy, onClick: function () { exportFile(preset); } }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出")), h(DshButton, { panel: true, disabled: busy, onClick: function () { rename(preset); } }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")), h(DshButton, { panel: true, variant: "danger", disabled: busy, onClick: function () { remove(preset); } }, (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))),
 						h("div", { className: "dsh-tavern-preset-section-title" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.7d4d551b", { p0: (preset.entries || []).length }) : ("提示词三段 · " + (preset.entries || []).length + " 个源条目"))),
 						phaseSection("front", (globalThis.__dshTavernT?.("presetLibrary.c3bfc086") ?? "前段"), (globalThis.__dshTavernT?.("presetLibrary.086a9e5b") ?? "放在系统提示词的开头，在 DSH 自带说明和聊天历史之前。适合写模型身份、世界背景和通用规则。"), entryGroups.front),
 						phaseSection("middle", (globalThis.__dshTavernT?.("presetLibrary.10b8b0e6") ?? "中段"), (globalThis.__dshTavernT?.("presetLibrary.4058f878") ?? "放进每轮的任务说明里，和这一轮的写作要求一起发给模型。适合写需要每轮提醒的叙事和文风要求。"), entryGroups.middle),
@@ -306,8 +306,8 @@
 									h("textarea", { value: newEntry.content, disabled: newEntry.busy, placeholder: (globalThis.__dshTavernT?.("presetLibrary.0f5e7c19") ?? "写入要在中段注入的提示词……"), onChange: function (event) { patchNewEntry({ content: event.target.value }); } })),
 								newEntry.error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, newEntry.error) : null,
 								h("div", { className: "dsh-tavern-preset-detail-actions" },
-									h("button", { type: "button", className: "dsh-tavern-btn", disabled: newEntry.busy, onClick: closeNewEntry }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-									h("button", { type: "submit", className: "dsh-tavern-btn primary", disabled: newEntry.busy }, newEntry.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("presetLibrary.65f2e5d1") ?? "新建条目"))))) : null);
+									h(DshButton, { panel: true, disabled: newEntry.busy, onClick: closeNewEntry }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+									h(DshButton, { type: "submit", panel: true, variant: "primary", disabled: newEntry.busy }, newEntry.busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("presetLibrary.65f2e5d1") ?? "新建条目"))))) : null);
 				}
 				// Same source as the dropdown options: the button edits exactly what is selected there.
 				const editablePreset = catalog.activePresetPath ? catalog.presets.find(function (item) { return item.path === catalog.activePresetPath && item.valid === true && item.recognized === true; }) || null : null;
@@ -315,12 +315,12 @@
 					h(DshPanelHeader, {
 						title: globalThis.__dshTavernT?.("presetLibrary.62edb1ba") ?? "酒馆预设库",
 						back: props.back?.(busy)
-					}, h("button", { className: "dsh-tavern-btn primary", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, (globalThis.__dshTavernT?.("presetLibrary.02e07ac3") ?? "导入酒馆预设")), h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } })),
+					}, h(DshButton, { panel: true, variant: "primary", disabled: busy, onClick: function () { importInput.current && importInput.current.click(); } }, (globalThis.__dshTavernT?.("presetLibrary.02e07ac3") ?? "导入酒馆预设")), h("input", { ref: importInput, type: "file", accept: ".json,application/json", style: { display: "none" }, onChange: function (event) { const file = event.target.files && event.target.files[0]; importFile(file); event.target.value = ""; } })),
 					h("div", { className: "dsh-tavern-preset-list", ref: navigation.ref }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null,
 						h("div", { className: "dsh-tavern-preset-selector" }, h("span", { className: "dsh-tavern-preset-selector-label" }, (globalThis.__dshTavernT?.("common.e764fd0e") ?? "新游戏默认预设")),
 							h("div", { className: "dsh-tavern-preset-selector-controls" },
 								h("select", { value: catalog.activePresetPath, disabled: busy, "aria-label": (globalThis.__dshTavernT?.("common.e764fd0e") ?? "新游戏默认预设"), onChange: function (event) { selectPreset(event.target.value); } }, h("option", { value: "" }, (globalThis.__dshTavernT?.("common.3ff56450") ?? "不使用酒馆预设（默认）")), catalog.presets.filter(function (item) { return item.valid === true && item.recognized === true; }).map(function (item) { return h("option", { key: item.path, value: item.path }, item.title); })),
-								h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || !editablePreset, title: editablePreset ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.8544a166", { p0: editablePreset.title }) : ("打开“" + editablePreset.title + "”，修改它的提示词和正则")) : (globalThis.__dshTavernT?.("presetLibrary.bf2d35af") ?? "先选择一个酒馆预设，再编辑它"), onClick: function () { if (editablePreset) loadPreset(editablePreset.path); } }, (globalThis.__dshTavernT?.("presetLibrary.01d92624") ?? "编辑当前预设")))),
+								h(DshButton, { panel: true, disabled: busy || !editablePreset, title: editablePreset ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.8544a166", { p0: editablePreset.title }) : ("打开“" + editablePreset.title + "”，修改它的提示词和正则")) : (globalThis.__dshTavernT?.("presetLibrary.bf2d35af") ?? "先选择一个酒馆预设，再编辑它"), onClick: function () { if (editablePreset) loadPreset(editablePreset.path); } }, (globalThis.__dshTavernT?.("presetLibrary.01d92624") ?? "编辑当前预设")))),
 						h("details", { className: "dsh-tavern-preset-summary dsh-tavern-external-preset-notice dsh-tavern-help" },
 						h("summary", null, h("strong", null, catalog.activePresetPath ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("presetLibrary.c8c73610", { p0: catalog.activePresetTitle }) : ("当前预设：" + catalog.activePresetTitle)) : (globalThis.__dshTavernT?.("presetLibrary.40f8fe5b") ?? "当前使用内置设置")), h("span", null, (globalThis.__dshTavernT?.("presetLibrary.15683f6c") ?? "使用说明"))),
 						h("p", { className: "dsh-tavern-preset-warning" }, h("strong", null, (globalThis.__dshTavernT?.("presetLibrary.925d2cfb") ?? "使用建议：")), (globalThis.__dshTavernT?.("presetLibrary.d3dbb452") ?? "一般用内置设置就够了。想改文风或写法，可以在卡片模式里让 Agent 修改人物卡，也可以在游玩时用 Guide 告诉它你的要求。酒馆预设也会影响模型怎么写，使用前先看看里面写了什么。")),

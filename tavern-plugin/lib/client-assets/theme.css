@@ -1326,7 +1326,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-bubble-settings .fork-bubble-link:hover:not(:disabled) { background: var(--fork-hover); }
 .fork-bubble-settings .fork-bubble-link:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .fork-bubble-settings .fork-bubble-link:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-bubble-settings .dsh-tavern-btn { min-height: 28px; padding: 3px 10px; font-size: var(--fork-fs-meta); }
+.fork-bubble-settings .dsh-tavern-btn:not(.dsh-ui-btn) { min-height: 28px; padding: 3px 10px; font-size: var(--fork-fs-meta); }
 /* "?" help badge: text appears on hover, keyboard focus or tap. */
 .fork-help-tip { position: relative; display: inline-flex; align-self: center; font-weight: 400; }
 /* the one (?) look everywhere — a small borderless glyph at

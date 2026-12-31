@@ -8611,8 +8611,9 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
   .dsh-ui-btn:disabled {
     opacity: var(--dsh-ui-disabled-opacity);
     cursor: not-allowed;
-    pointer-events: none;
   }
+  /* Panel buttons keep their disabled tooltip and block clicks on the row beneath them. */
+  .dsh-ui-btn:disabled:not(.dsh-tavern-btn) { pointer-events: none; }
   .dsh-ui-btn.is-primary {
     border-color: transparent;
     background: var(--dsh-ui-accent);

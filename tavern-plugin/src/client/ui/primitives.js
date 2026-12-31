@@ -163,6 +163,9 @@ function DshButton(props) {
     const size = p.size || "md";
     const cls = [
         "dsh-ui-btn",
+        // Panel skins and touch sizing still select the original class names.
+        p.panel ? "dsh-tavern-btn" : "",
+        p.panel && variant !== "secondary" ? variant : "",
         "is-" + variant,
         "is-" + size,
         p.loading ? "is-loading" : "",
