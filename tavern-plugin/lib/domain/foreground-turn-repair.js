@@ -1,6 +1,8 @@
 import { canFinishReservationTurn, sessionEvents, sessionScanState } from './session-events.js'
 import { refreshCompactionSourceDigests, verifiedCompactionVolumes } from './chat-compaction.js'
 import { ensureMessageUid } from './message-uid.js'
+import { storyRoundInputIndex } from './player-input-content.js'
+import { isScopedMessages } from './scoped-messages.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -77,6 +79,38 @@ function moveKeyedMap(map, moves) {
   return true
 }
 
+function resolveSharedLegacyCommitIndexes(chat, moves, ambiguousTurns) {
+  if (ambiguousTurns.size === 0) return false
+  const originalTurns = new Map(moves.map(move => [move.messageIndex, move.fromTurn]))
+  const candidates = new Map()
+  for (const [index, row] of chat.messages.entries()) {
+    if (row?.role !== 'assistant' || row.placeholder === true) continue
+    const turn = originalTurns.get(index) ?? assistantTurnOf(row)
+    const entry = chat.nativeCommits[String(turn)]
+    if (!ambiguousTurns.has(turn) || !entry || typeof entry !== 'object'
+      || Number.isSafeInteger(entry.messageIndex) || entry.storyTurnOwnerUnknown === true) continue
+    const user = chat.messages[storyRoundInputIndex(chat.messages, index)]
+    if (user?.role !== 'user') continue
+    const requestId = str(entry.requestId).trim(), userRequestId = str(user.source?.rpcId).trim()
+    const text = str(entry.userText).trim()
+    const matches = requestId && userRequestId
+      ? requestId === userRequestId
+      : text !== '' && [user.text, user.sourceText].some(value => str(value).trim() === text)
+    if (!matches) continue
+    const matchesTurn = candidates.get(turn) || []
+    matchesTurn.push(index)
+    candidates.set(turn, matchesTurn)
+  }
+  let changed = false
+  for (const [turn, indexes] of candidates) {
+    if (indexes.length !== 1) continue
+    const key = String(turn)
+    chat.nativeCommits[key] = { ...chat.nativeCommits[key], messageIndex: indexes[0] }
+    changed = true
+  }
+  return changed
+}
+
 function moveNativeCommits(chat, moves, ambiguousTurns) {
   const commits = chat.nativeCommits
   if (!commits || typeof commits !== 'object' || Array.isArray(commits)) return false
@@ -84,20 +118,32 @@ function moveNativeCommits(chat, moves, ambiguousTurns) {
   for (const move of moves) {
     const oldKey = String(move.fromTurn)
     const entry = commits[oldKey]
-    if (!entry || typeof entry !== 'object') continue
-    const belongs = Number.isSafeInteger(entry.messageIndex)
-      ? entry.messageIndex === move.messageIndex
-      : !ambiguousTurns.has(move.fromTurn) && Number(entry.turn) === move.fromTurn
-    if (!belongs) continue
-    staged.push({ oldKey, newKey: String(move.toTurn), turn: move.toTurn, entry })
+    if (!entry || typeof entry !== 'object' || entry.storyTurnOwnerUnknown === true) continue
+    if (!commitAllowsMove(chat, move, ambiguousTurns)) continue
+    staged.push({ oldKey, newKey: String(move.toTurn), turn: move.toTurn, messageIndex: move.messageIndex, entry })
   }
-  if (staged.length === 0) return false
   const byOld = new Map(staged.map(entry => [entry.oldKey, entry]))
   const movable = staged.filter(entry => canPlaceKeyedMove(commits, entry, byOld))
-  if (movable.length === 0) return false
+  const movedKeys = new Set(movable.map(move => move.oldKey))
+  let changed = movable.length > 0
+  // A reused key no longer proves ownership. Keep the old record and make
+  // the uncertainty explicit for consumers after the floors have new turns.
+  const reusedKeys = new Set([...Array.from(ambiguousTurns, String), ...moves.map(move => String(move.toTurn))])
+  for (const key of reusedKeys) {
+    const entry = commits[key]
+    if (!entry || typeof entry !== 'object' || movedKeys.has(key) || Number.isSafeInteger(entry.messageIndex)) continue
+    const owner = byOld.get(key)
+    if (owner) {
+      commits[key] = { ...entry, messageIndex: owner.messageIndex }
+      changed = true
+    } else if (entry.storyTurnOwnerUnknown !== true) {
+      commits[key] = { ...entry, storyTurnOwnerUnknown: true }
+      changed = true
+    }
+  }
   for (const move of movable) delete commits[move.oldKey]
-  for (const move of movable) commits[move.newKey] = { ...move.entry, turn: move.turn }
-  return true
+  for (const move of movable) commits[move.newKey] = { ...move.entry, turn: move.turn, messageIndex: move.messageIndex }
+  return changed
 }
 
 // A native commit can block attribution of the other per-turn records. When
@@ -106,6 +152,7 @@ function moveNativeCommits(chat, moves, ambiguousTurns) {
 function commitAllowsMove(chat, move, ambiguousTurns) {
   const entry = chat.nativeCommits?.[String(move.fromTurn)]
   if (!entry || typeof entry !== 'object') return true
+  if (entry.storyTurnOwnerUnknown === true) return false
   if (Number.isSafeInteger(entry.messageIndex)) return entry.messageIndex === move.messageIndex
   return !ambiguousTurns.has(move.fromTurn) && Number(entry.turn) === move.fromTurn
 }
@@ -410,12 +457,15 @@ export function repairChatTurnOrder(chat) {
     if (row.turn !== next) { row.turn = next; changed = true }
     for (let userIndex = previousAssistant + 1; userIndex < index; userIndex++) {
       const user = messages[userIndex]
-      if (user?.role === 'user' && user.placeholder !== true && user.turn !== next) { user.turn = next; changed = true }
+      if (user?.role !== 'user' || user.placeholder === true) continue
+      if (user.turn !== next) { user.turn = next; changed = true }
+      if (before > 0 && Number(user.inputTurn) === before) { user.inputTurn = next; changed = true }
     }
     previousAssistant = index
   }
   if (moves.length) {
     const ambiguousTurns = new Set(moves.map(move => move.fromTurn).filter(turn => (sourceTurnCounts.get(turn) || 0) > 1))
+    if (chat.nativeCommits && resolveSharedLegacyCommitIndexes(chat, moves, ambiguousTurns)) changed = true
     const allowedMoves = moves.filter(move => commitAllowsMove(chat, move, ambiguousTurns))
     if (moveNativeCommits(chat, moves, ambiguousTurns)) changed = true
     const uniqueMoves = moves.filter(move => (sourceTurnCounts.get(move.fromTurn) || 0) === 1)
@@ -448,7 +498,7 @@ function isMissingNativeSessionError(error) {
  * rotateSession fallback to move the chat onto a freshly reserved track.
  */
 export function createForegroundTurnRepair({
-  readChat, updateChat, readNativeEvents, reserveSessionTurns, rotateSession = null,
+  readChat, readTurnSummaries, updateChat, readNativeEvents, reserveSessionTurns, rotateSession = null,
   isSessionBusy = () => false,
   requestSessionRepair = null,
   logger = console
@@ -529,15 +579,29 @@ export function createForegroundTurnRepair({
     const current = chat && Array.isArray(chat.messages) ? chat : null
     if (!current || !isPlay(current)) return
     const nativeTurn = Math.max(0, Number(turn) || 0)
-    let maxTurn = normalizedMaxAssistantTurn(current)
     let latest = current
-    if (chatTurnOrderNeedsRepair(current)) {
+    let history = current
+    if (isScopedMessages(current.messages)) {
+      const summary = await readTurnSummaries?.(current.id)
+      if (summary?.from === 0 && summary.messages?.length === summary.messageCount
+        && summary.revision === current._storageRevision) {
+        history = { messages: summary.messages }
+      } else {
+        latest = await readChat(current.id)
+        if (!latest) throw new Error('找不到要校验轮次的酒馆对话')
+        history = latest
+      }
+    }
+    let maxTurn = normalizedMaxAssistantTurn(history)
+    if (chatTurnOrderNeedsRepair(history)) {
       // Normalize committed floors even when nativeTurn already clears the old
       // max: bumping an out-of-order tail can raise the effective max to or
       // past the turn that is about to open.
-      const report = await repairChat(current, { reason: 'guard', allowSessionRepair: false })
+      if (history !== latest) latest = await readChat(current.id)
+      if (!latest) throw new Error('找不到要修复轮次的酒馆对话')
+      const report = await repairChat(latest, { reason: 'guard', allowSessionRepair: false })
       maxTurn = Math.max(maxTurn, Number(report?.maxTurn) || 0)
-      latest = report?.chat || current
+      latest = report?.chat || latest
     }
     if (nativeTurn > maxTurn) return { chat: latest }
     // The current native turn is already open, so only persisted chat turns can
@@ -596,29 +660,13 @@ function resumeAgentInput(agent, captured = []) {
     agent.wakeDriver()
     return true
   }
-  if (typeof agent.send !== 'function') return false
-  // Fallback for hosts without wakeDriver: re-queue from the earliest retained
-  // slot in each boundary, preserving the original order of that boundary.
-  let woke = false
-  for (const target of ['next-step', 'next-turn']) {
-    const list = target === 'next-turn' ? agent.inbox.nextTurn : agent.inbox.nextStep
-    if (!Array.isArray(list)) continue
-    const start = list.findIndex(message => wanted.has(String(message.id)))
-    if (start < 0) continue
-    const tail = list.slice(start)
-    for (const message of tail) {
-      if (typeof agent.inbox.remove === 'function') agent.inbox.remove(message.id)
-    }
-    for (const message of tail) {
-      agent.send(message, target, !woke)
-      woke = true
-    }
+  // Without an in-place wake, keep retained messages on their original
+  // boundaries. Sending a retained message requires removing durable input.
+  if (retained || typeof agent.send !== 'function') return false
+  for (const [index, message] of missing.entries()) {
+    agent.send(message, 'next-turn', index === missing.length - 1)
   }
-  for (const message of missing) {
-    agent.send(message, 'next-turn', !woke)
-    woke = true
-  }
-  return woke || retained
+  return missing.length > 0
 }
 
 function agentIsIdle(agent) {
@@ -639,12 +687,13 @@ export function createTurnRepairScheduler({ getAgent, repair, logger = console }
   const pending = new Map()
   const inputs = new Map()
   const MAX_ATTEMPTS = 3
-  return function scheduleTurnRepair(sessionId, chatId, inputMessages) {
+  function scheduleTurnRepair(sessionId, chatId, inputMessages) {
     const sid = str(sessionId), cid = str(chatId)
     if (!sid || !cid || typeof repair !== 'function') return Promise.resolve()
     const key = sid + '\n' + cid
     if (Array.isArray(inputMessages) && inputMessages.length) inputs.set(key, inputMessages)
-    if (pending.has(key)) return pending.get(key)
+    if (pending.has(key)) return pending.get(key).promise
+    const discarded = new Set()
     let captured = []
     let attempts = 0
     const task = (async () => {
@@ -666,7 +715,8 @@ export function createTurnRepairScheduler({ getAgent, repair, logger = console }
           logger.warn?.('dsh-tavern: 延后修复会话轮次失败', cid, str(error?.message || error))
           report = null
         }
-        if (captured.length === 0) return report
+        captured = captured.filter(message => !discarded.has(message?.id))
+        if (captured.length === 0 && !report?.session?.retry && !report?.session?.busy && !report?.skippedBusy) return report
         if (repairCompleted(report)) {
           const targetId = str(report.session?.sessionId) || sid
           let targetAgent = targetId === sid ? agent : undefined
@@ -689,16 +739,23 @@ export function createTurnRepairScheduler({ getAgent, repair, logger = console }
           return report
         }
         attempts += 1
-        await new Promise(resolve => {
-          const timer = setTimeout(resolve, 50)
-          timer.unref?.()
-        })
+        await new Promise(resolve => setTimeout(resolve, 50))
         const nextInput = inputs.get(key)
         if (Array.isArray(nextInput) && nextInput.length) captured = nextInput
       }
     })()
-    const tracked = task.finally(() => { if (pending.get(key) === tracked) pending.delete(key) })
-    pending.set(key, tracked)
+    const tracked = task.finally(() => { if (pending.get(key)?.promise === tracked) pending.delete(key) })
+    pending.set(key, { sessionId: sid, promise: tracked, discarded })
     return tracked
   }
+  scheduleTurnRepair.discardInput = (sessionId, messageId) => {
+    if (!messageId) return
+    for (const [key, task] of pending) {
+      if (task.sessionId !== sessionId) continue
+      task.discarded.add(messageId)
+      const queued = inputs.get(key)
+      if (queued) inputs.set(key, queued.filter(message => message?.id !== messageId))
+    }
+  }
+  return scheduleTurnRepair
 }

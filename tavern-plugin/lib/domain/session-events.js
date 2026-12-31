@@ -368,25 +368,22 @@ export function canFinishReservationTurn(events) {
 
 export function reserveStoryTurns(session, lastStoryTurn, agent) {
   const initial = sessionScanState(session)
-  if (initial.openTurn !== null) {
-    if (!canFinishReservationTurn(sessionEvents(session))) return
-    // A previous reservation wrote turn/start and stopped before turn/end.
-    // Close that empty boundary before reserving the remaining turns.
-    appendSessionEvent(session, 'turn/end', { turn: initial.openTurn, reason: { kind: 'completed' } })
-  }
-  const lastNativeTurn = sessionScanState(session).lastTurnEnd
-  if (lastNativeTurn >= lastStoryTurn) return
+  if (initial.openTurn !== null && !canFinishReservationTurn(sessionEvents(session))) return
   reservingTurns.add(session)
   try {
-    for (let turn = lastNativeTurn + 1; turn <= lastStoryTurn; turn++) {
+    // A previous reservation may have written only turn/start.
+    if (initial.openTurn !== null) {
+      appendSessionEvent(session, 'turn/end', { turn: initial.openTurn, reason: { kind: 'completed' } })
+    }
+    for (let turn = sessionScanState(session).lastTurnEnd + 1; turn <= lastStoryTurn; turn++) {
       appendSessionEvent(session, 'turn/start', { turn })
       appendSessionEvent(session, 'turn/end', { turn, reason: { kind: 'completed' } })
     }
   } finally {
     reservingTurns.delete(session)
-  }
-  if (agent?.phase?.kind === 'idle') {
-    agent.phase.lastTurn = Math.max(Number(agent.phase.lastTurn) || 0, lastStoryTurn)
+    if (agent?.phase?.kind === 'idle') {
+      agent.phase.lastTurn = Math.max(Number(agent.phase.lastTurn) || 0, sessionScanState(session).lastTurnEnd)
+    }
   }
 }
 

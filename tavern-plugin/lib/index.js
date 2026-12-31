@@ -1169,6 +1169,7 @@ export async function apply(ctx, config) {
   const chatReads = createChatReads({ links: readSessionMap, persistence: chatPersistence, whole: chatForSession, allow: wholeReads.allow })
   const { header: chatHeaderForSession, recentSummaries: recentStateForSession, latestFloors: chatHeaderWithLatestFloors, floors: chatSliceForSession } = chatReads
   const boundedHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow })
+  const readTurnSummaries = (id, revision) => chatPersistence.readRecentSummaries(id, Infinity, { revision })
   // The stage's turn views, read on storage's pinned snapshots (stage-read-projection.js).
   const stageReads = createStageReads({ open: chatJournalStore.openSnapshot, whole: chatJournalStore.read })
   const readStageChat = createStageChatCache({
@@ -2833,7 +2834,7 @@ export async function apply(ctx, config) {
     diagnostics: mvuDiagnostics,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     chats: { read: readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, forSession: chatForSession, readCard: readChatCard,
-      readRevision: readChatRevision, write: writeChat, update: updateChat, patch: patchChat,
+      readRevision: readChatRevision, write: writeChat, update: updateChat, patch: patchChat, readTurnSummaries,
       readRecent: async chatId => {
         const selected = await boundedHistory.read(chatId, undefined, { storyRows: 2, lastAssistant: true })
         return selected && normalizeChat(selected.chat)
@@ -3045,8 +3046,13 @@ export async function apply(ctx, config) {
     repair: chatId => foregroundTurnRepair.repairChatById(chatId, { reason: 'guard-retry', deferIfBusy: false }),
     logger: console
   })
+  ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    scheduleTurnRepair.discardInput(agent?.session?.id, message?.id)
+  })
   foregroundTurnRepair = createForegroundTurnRepair({
-    readChat, updateChat, readNativeEvents: id => readNativeEvents(id),
+    readChat: id => wholeReads.allow('校验前台轮次', () => readChat(id)),
+    readTurnSummaries,
+    updateChat, readNativeEvents: id => readNativeEvents(id),
     reserveSessionTurns: (sessionId, maxTurn, { reason } = {}) => withForegroundTaskAgent(sessionId, async agent => {
       const session = agent?.session
       if (!session) throw new Error('找不到要修复轮次的前台会话')

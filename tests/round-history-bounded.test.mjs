@@ -120,6 +120,7 @@ async function fixture(t, bounded, { earlyInput = false } = {}) {
           return p.patch(...args)
         },
         readRecent: async id => (await history.read(id, undefined, { storyRows: 2, lastAssistant: true }))?.chat,
+        readTurnSummaries: (id, revision) => p.readRecentSummaries(id, Infinity, { revision }),
         changedSince: (id, revision) => p.readChangedIndices(id, revision),
         rowsAt: (id, revision, indices) => readRowsAt(p.readWindow, id, revision, indices)
       } : {}) },

@@ -562,6 +562,18 @@ test('共享旧轮且原生提交缺少 messageIndex 时保留旧记录，不覆
   assert.deepEqual(chat.userInputEdits, { 2: { text: '错位输入2', id: 'e2' }, 3: { text: '目标已有', id: 'e3' } })
 })
 
+test('共享旧键的无索引提交可由唯一的原始输入认领', () => {
+  const chat = {
+    messages: [
+      message(0, 'user', 2, { text: '较早输入' }), message(1, 'assistant', 2),
+      message(2, 'user', 2, { text: '显示输入', sourceText: '原始输入' }), message(3, 'assistant', 2)
+    ],
+    nativeCommits: { 2: { turn: 2, userText: '原始输入' } }
+  }
+  repairChatTurnOrder(chat)
+  assert.deepEqual(chat.nativeCommits, { 3: { turn: 3, messageIndex: 3, userText: '原始输入' } })
+})
+
 test('目标轮已有运行输入时不覆盖，保留旧键记录', () => {
   const chat = {
     mode: 'story',
@@ -753,14 +765,15 @@ test('宿主保留本轮输入时原位唤醒，不把队列顺序改成后面�
   assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['A', 'B'])
 })
 
-test('无 wakeDriver 的旧宿主按原顺序重排保留输入', async () => {
+test('无原位唤醒能力时保留两个队列的边界和顺序', async () => {
   const calls = []
   const input = { id: 'A', role: 'user', content: [{ type: 'text', text: '本轮输入' }], source: { kind: 'human' } }
   const later = { id: 'B', role: 'user', content: [{ type: 'text', text: '后发输入' }], source: { kind: 'human' } }
+  const steer = { id: 'C', role: 'user', content: [{ type: 'text', text: '待插入输入' }], source: { kind: 'human' } }
   const agent = {
     phase: { kind: 'idle' },
     inbox: {
-      nextTurn: [input, later], nextStep: [],
+      nextTurn: [input, later], nextStep: [steer],
       remove(id) {
         calls.push(['remove', id])
         const index = agent.inbox.nextTurn.findIndex(message => message.id === id)
@@ -779,7 +792,9 @@ test('无 wakeDriver 的旧宿主按原顺序重排保留输入', async () => {
     logger: { warn() {} }
   })
   await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(calls, [])
   assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['A', 'B'])
+  assert.deepEqual(agent.inbox.nextStep.map(message => message.id), ['C'])
 })
 
 test('延后修复在宿主丢弃输入时补发保留的输入一次', async () => {
@@ -887,12 +902,13 @@ test('可见最大轮等于开放空轮时仍收尾半条 turn/start', async () 
     id: 'chat-1', mode: 'story', requestMode: 'dsh', sessionId: 'session-1',
     messages: [message(0, 'assistant', 14)]
   }
+  const agent = { phase: { kind: 'idle', lastTurn: 13 } }
   const repair = createForegroundTurnRepair({
     readChat: async () => structuredClone(chat),
     updateChat: async (_id, mutate) => mutate(structuredClone(chat)),
     readNativeEvents: async () => events,
     reserveSessionTurns: async (_sessionId, maxTurn) => {
-      reserveStoryTurns(session, maxTurn, { phase: { kind: 'idle', lastTurn: 14 } })
+      reserveStoryTurns(session, maxTurn, agent)
       return true
     },
     logger: { warn() {} }
@@ -901,6 +917,7 @@ test('可见最大轮等于开放空轮时仍收尾半条 turn/start', async () 
   assert.equal(result.session.reserved, true)
   assert.equal(events.at(-1).type, 'turn/end')
   assert.equal(events.at(-1).data.turn, 14)
+  assert.equal(agent.phase.lastTurn, 14)
 })
 
 test('目标轮已有重生成映射时保留旧键与目标映射', () => {

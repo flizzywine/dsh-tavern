@@ -1,11 +1,219 @@
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
-import { createForegroundTurnRepair, createTurnRepairScheduler } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
+import { createBoundedHistory } from '../tavern-plugin/lib/domain/bounded-history.js'
+import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
+import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
+import { createForegroundTurnRepair, createTurnRepairScheduler, repairChatTurnOrder } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
+import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { canFinishReservationTurn, reserveStoryTurns, sessionEvents, sessionScanState } from '../tavern-plugin/lib/domain/session-events.js'
+import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
+
+test('原生轨和磁盘 Chat 回退错位尾楼时保留冲突的提交记录', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  const opening = await h.open().start(h.input)
+  await h.continueInPlace()
+  const { agent, session } = h.target
+  const timeline = createStoryTimeline()
+  await h.persistence.update(opening.id, chat => {
+    chat.messages.push({ role: 'user', turn: 2, text: '较早的输入' }, { role: 'assistant', turn: 2, text: '较早的正文' },
+      { role: 'user', turn: 2, text: '继续。' }, { role: 'assistant', turn: 2, text: '继续故事。' })
+    chat.nativeCommits = {
+      2: { turn: 2, messageIndex: 4, userText: '继续。', before: { posture: '本轮之前' } },
+      3: { turn: 3, messageIndex: 2, userText: '较早的输入', before: { posture: '另一轮之前' } }
+    }
+    repairChatTurnOrder(chat)
+    return chat
+  }, { source: 'test.seed' })
+  const history = createRoundHistory({
+    chatBackedPlay: true,
+    chats: {
+      read: h.persistence.read, update: h.persistence.update,
+      readCard: async () => ({ name: '角色' })
+    },
+    sessions: { get: () => agent },
+    scripts: { dispatchEvent: async () => {} },
+    timeline,
+    present: async chat => chat
+  })
+  await history.rollback(session.id, opening.id, 3)
+  const saved = await h.persistence.read(opening.id)
+  assert.deepEqual(Object.keys(saved.nativeCommits), ['3'])
+  assert.equal(saved.nativeCommits[3].before.posture, '另一轮之前')
+  assert.equal(saved.posture, '本轮之前')
+  assert.equal(saved.messages.at(-1).text, '较早的正文')
+})
+
+for (const maxTurn of [14, 17]) {
+  test('半条原生轮收尾后继续生成，目标边界 ' + maxTurn, native, async t => {
+    const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+    t.after(() => h.dispose())
+    await h.open().start(h.input)
+    let { session, agent } = h.target
+    reserveStoryTurns(session, 13, agent)
+    session.append('turn/start', { turn: 14 })
+    await h.checkpoint()
+
+    if (maxTurn > 14) {
+      await h.restoreDetached()
+      session = h.target.session
+      agent = h.target.agent
+    }
+    assert.equal(sessionScanState(session).openTurn, 14)
+    reserveStoryTurns(session, maxTurn, agent)
+    assert.equal(sessionScanState(session).openTurn, null)
+    assert.equal(sessionScanState(session).lastTurnEnd, maxTurn)
+    if (agent) {
+      assert.equal(agent.phase.lastTurn, maxTurn)
+      await h.continueInPlace()
+    } else {
+      await h.checkpoint()
+      await h.continueWithAgent()
+    }
+    const starts = sessionEvents(h.target.session).filter(event => event.type === 'turn/start').map(event => event.data.turn)
+    assert.deepEqual(starts, Array.from({ length: maxTurn + 1 }, (_, index) => index + 1))
+    assert.equal(h.requests.length, 1)
+  })
+}
+
+test('有界历史的生成守卫仍计入窗口以前的可见轮次', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'turn-alignment-'))
+  const store = createChatJournalStore({ dataRoot: root, newConversations: true })
+  t.after(async () => { await store.closeAll(); await rm(root, { recursive: true, force: true }) })
+  const persistence = createChatPersistence({ store })
+  const messages = [{ role: 'assistant', greeting: true, turn: 1, text: '开场' }]
+  for (let index = 0; index < 30; index++) {
+    const turn = index === 0 ? 70 : index + 1
+    messages.push({ role: 'user', turn, text: '输入' }, { role: 'assistant', turn, text: '正文' })
+  }
+  await persistence.write({ id: 'chat', sessionId: 'session', mode: 'story', backgroundConfigVersion: 1,
+    conversationFeaturesVersion: 1, messages }, { source: 'create' })
+  const bounded = createBoundedHistory({ readWindow: persistence.readWindow })
+  const { chat, from } = await bounded.read('chat', 'session', { lastAssistant: true })
+  assert.ok(from > 2)
+  let completeReads = 0
+  const repair = createForegroundTurnRepair({
+    readTurnSummaries: id => persistence.readRecentSummaries(id, Infinity),
+    readChat: id => { completeReads++; return persistence.read(id) },
+    updateChat: persistence.update,
+    logger: { warn() {} }
+  })
+  await assert.rejects(repair.assertTurnAlignment({ sessionId: 'session', chat, turn: 31 }),
+    error => error.code === 'TAVERN_TURN_OUT_OF_ORDER' && error.details.maxTurn === 99)
+  const healed = await bounded.read('chat', 'session', { lastAssistant: true })
+  const beforeHealthyRead = completeReads
+  const allowed = await repair.assertTurnAlignment({ sessionId: 'session', chat: healed.chat, turn: 100 })
+  assert.equal(allowed.chat, healed.chat)
+  assert.equal(completeReads, beforeHealthyRead)
+})
+
+test('忙转空闲后即使没有待补发输入，暂时 EIO 仍在原轨重试', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  const opening = await h.open().start(h.input)
+  const { session, agent } = h.target
+  const nativeSync = { status: 'stale', reason: 'test' }
+  const rollbackUndo = { id: 'test-undo' }
+  await h.persistence.update(opening.id, chat => {
+    chat.messages.push({ role: 'assistant', turn: 7, text: '旧正文' })
+    chat.nativeSync = nativeSync
+    chat.rollbackUndo = rollbackUndo
+    return chat
+  }, { source: 'test.seed' })
+  let scheduled, reads = 0, rotations = 0
+  const repair = createForegroundTurnRepair({
+    readChat: h.persistence.read,
+    updateChat: h.persistence.update,
+    readNativeEvents() {
+      if (++reads === 1) throw Object.assign(new Error('temporary read failure'), { code: 'EIO' })
+      return sessionEvents(session)
+    },
+    reserveSessionTurns: async (_sessionId, maxTurn) => {
+      reserveStoryTurns(session, maxTurn, agent)
+      await h.checkpoint()
+    },
+    rotateSession: () => { rotations++ },
+    isSessionBusy: () => agent.phase.kind !== 'idle',
+    requestSessionRepair: (sessionId, chatId) => { scheduled = schedule(sessionId, chatId) },
+    logger: { warn() {} }
+  })
+  const schedule = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: id => repair.repairChatById(id, { deferIfBusy: false }),
+    logger: { warn() {} }
+  })
+  const gate = Promise.withResolvers()
+  const maintenance = agent.runMaintenance(() => gate.promise)
+  try {
+    const report = await repair.repairChatById(opening.id)
+    assert.equal(report.skippedBusy, true)
+    assert.equal(reads, 0)
+  } finally {
+    gate.resolve()
+    await maintenance
+  }
+  assert.equal((await scheduled).session.reserved, true)
+  const stored = await h.persistence.read(opening.id)
+  assert.equal(reads, 2)
+  assert.equal(rotations, 0)
+  assert.equal(stored.sessionId, session.id)
+  assert.deepEqual(stored.nativeSync, nativeSync)
+  assert.deepEqual(stored.rollbackUndo, rollbackUndo)
+  assert.equal(sessionScanState(session).lastTurnEnd, 7)
+  assert.equal(h.requests.length, 0)
+})
+
+test('没有原位唤醒能力时保留原生队列，取消后修复不会补发', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  await h.open().start(h.input)
+  const { agent, session } = h.target
+  const stop = h.ctx.on('agent/pre-step', () => { throw new Error('guard rejection') })
+  const input = { id: 'canceled-input', role: 'user', content: [{ type: 'text', text: '继续。' }], source: { kind: 'human' } }
+  agent.followup(input)
+  await agent.whenIdle()
+  stop()
+  if (!agent.inbox.hasPending) return t.skip('此宿主不保留被拒绝的输入供取消')
+
+  const steer = { ...input, id: 'unrelated-steer' }
+  agent.inject(steer)
+  const withoutWake = createTurnRepairScheduler({
+    getAgent: () => ({ phase: agent.phase, inbox: agent.inbox, send: agent.send.bind(agent) }),
+    repair: async () => ({ session: { reserved: true } }),
+    logger: { warn() {} }
+  })
+  const before = sessionEvents(session).length
+  await withoutWake(session.id, 'chat', [input])
+  assert.equal(sessionEvents(session).length, before)
+  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), [input.id])
+  assert.deepEqual(agent.inbox.nextStep.map(message => message.id), [steer.id])
+
+  const gate = Promise.withResolvers()
+  const schedule = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => {
+      await gate.promise
+      return { session: { reserved: true } }
+    }
+  })
+  const off = h.ctx.on('agent/inbox/discarded', ({ agent, message }) => schedule.discardInput(agent.session.id, message.id))
+  t.after(() => off())
+  const pending = schedule(session.id, 'chat', [input])
+  agent.cancel({ kind: 'user' })
+  gate.resolve()
+  await pending
+  await agent.whenIdle()
+  assert.equal(agent.inbox.hasPending, false)
+  assert.equal(h.requests.length, 0)
+  assert.equal(sessionScanState(session).lastTurn, 2)
+})
 
 test('原生修复把绑定会话的空轮号边界推到可见最大轮次，下一轮从其后续号开始', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
