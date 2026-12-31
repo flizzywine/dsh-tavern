@@ -43,7 +43,7 @@ import { bindPlayerInbox, registerTurnLifecycleHooks } from './hooks/turn-lifecy
 import { createPaperTheater } from './paper-theater/service.js'
 import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
-import { isSurfaceEditTurn, reserveStoryTurns, sessionScanState } from './domain/session-events.js'
+import { canFinishReservationTurn, isSurfaceEditTurn, reserveStoryTurns, sessionScanState } from './domain/session-events.js'
 import { createNarrativeDamper, normalizeDamperGameOverride } from './domain/narrative-damper.js'
 import { createDamperSettings, DAMPER_GAME_DATA_OWNER } from './domain/damper-settings.js'
 import { createPlayerActions } from './domain/player-actions.js'
@@ -3052,7 +3052,7 @@ export async function apply(ctx, config) {
       if (!session) throw new Error('找不到要修复轮次的前台会话')
       if ((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running') return false
       const scan = sessionScanState(session)
-      if (scan.openTurn !== null || scan.lastTurnStartIndex > scan.lastTurnEndIndex || scan.compactionOpen) return false
+      if (scan.compactionOpen || !canFinishReservationTurn(sessionEvents(session))) return false
       reserveStoryTurns(session, maxTurn, agent)
       await sessionStore.flush(session)
       return true
@@ -3062,7 +3062,7 @@ export async function apply(ctx, config) {
       const agent = agentRegistry.get(str(sessionId))
       return Boolean((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running')
     },
-    requestSessionRepair: (sessionId, chatId) => scheduleTurnRepair?.(sessionId, chatId),
+    requestSessionRepair: (sessionId, chatId, inputMessages) => scheduleTurnRepair?.(sessionId, chatId, inputMessages),
     logger: console
   })
 

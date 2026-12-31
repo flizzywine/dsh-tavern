@@ -348,7 +348,32 @@ export function isReservingStoryTurns(session) {
 // A story fork replays multiple saved replies in one edit turn. New player
 // turns use native numbers as story IDs, so reserve the inherited range with
 // empty boundaries. DSH's persisted log requires consecutive native turns.
+export function canFinishReservationTurn(events) {
+  const list = Array.isArray(events) ? events : []
+  const state = sessionScanState(list)
+  if (state.compactionOpen) return false
+  if (state.openTurn === null) return state.lastTurnStartIndex <= state.lastTurnEndIndex
+  if (state.openStep !== null) return false
+  const openTurn = Number(state.openTurn)
+  let open = false
+  for (const event of list) {
+    const turn = Number(event?.data?.turn)
+    if (event?.type === 'turn/start' && turn === openTurn) { open = true; continue }
+    if (!open) continue
+    if (event?.type === 'turn/end' && turn === openTurn) { open = false; continue }
+    if (['step/start', 'step/end', 'assistant/message', 'user/message', 'tool/call', 'tool/result'].includes(event?.type)) return false
+  }
+  return open
+}
+
 export function reserveStoryTurns(session, lastStoryTurn, agent) {
+  const initial = sessionScanState(session)
+  if (initial.openTurn !== null) {
+    if (!canFinishReservationTurn(sessionEvents(session))) return
+    // A previous reservation wrote turn/start and stopped before turn/end.
+    // Close that empty boundary before reserving the remaining turns.
+    appendSessionEvent(session, 'turn/end', { turn: initial.openTurn, reason: { kind: 'completed' } })
+  }
   const lastNativeTurn = sessionScanState(session).lastTurnEnd
   if (lastNativeTurn >= lastStoryTurn) return
   reservingTurns.add(session)

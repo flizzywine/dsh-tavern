@@ -41,7 +41,7 @@ function rowUid(row, index) {
 
 // An older summary's boundary UID identifies the last floor, but does not change
 // when an earlier floor is edited. Bind public coverage to the complete input prefix.
-function compactionSourceDigests(chat, turns) {
+export function compactionSourceDigests(chat, turns) {
   const throughTurn = Math.max(0, ...turns)
   const hash = createHash('sha256'), digests = new Map()
   for (const [index, row] of chat.messages.entries()) {
@@ -78,6 +78,34 @@ export function readVerifiedStorySummaries(chat, throughTurn) {
       source: 'story-compaction', visibility: 'may-include-private-context'
     }] : []
   })
+}
+
+/** Ids of volumes whose stored source digest verifies against the current chat. */
+export function verifiedCompactionVolumeIds(chat) {
+  const compaction = normalizeChatCompaction(chat?.compaction)
+  if (!compaction || !Array.isArray(chat?.messages)) return []
+  const volumes = compaction.volumes.filter(volume => volume?.sourceRange && Number.isSafeInteger(Number(volume.throughTurn)))
+  if (!volumes.length) return []
+  const digests = compactionSourceDigests(chat, new Set(volumes.map(volume => Number(volume.throughTurn))))
+  return volumes.filter(volume => verifiedSource(volume, digests)).map(volume => volume.id).filter(id => id !== undefined)
+}
+
+/** Rebind previously verified source digests after a turn-number repair. */
+export function refreshCompactionSourceDigests(chat, ids) {
+  const wanted = new Set(Array.isArray(ids) ? ids : [])
+  if (!wanted.size || !Array.isArray(chat?.compaction?.volumes) || !Array.isArray(chat?.messages)) return false
+  const targets = chat.compaction.volumes.filter(volume => volume?.sourceRange && wanted.has(volume.id))
+  if (!targets.length) return false
+  const digests = compactionSourceDigests(chat, new Set(targets.map(volume => Number(volume.throughTurn))))
+  let changed = false
+  for (const volume of targets) {
+    const digest = digests.get(Number(volume.throughTurn))?.digest
+    if (digest && volume.sourceRange.digest !== digest) {
+      volume.sourceRange.digest = digest
+      changed = true
+    }
+  }
+  return changed
 }
 
 /** 保守 CJK Token 估算（与 model-stream.js 准入估算同口径）。 */

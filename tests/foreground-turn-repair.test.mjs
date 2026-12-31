@@ -10,6 +10,8 @@ import {
   repairChatTurnOrder,
   sessionTurnFloor
 } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
+import { compactionSourceDigests, readVerifiedStorySummaries } from '../tavern-plugin/lib/domain/chat-compaction.js'
+import { reserveStoryTurns } from '../tavern-plugin/lib/domain/session-events.js'
 
 function message(index, role, turn, extra = {}) {
   return {
@@ -529,4 +531,218 @@ test('旧轮共享时运行输入按原始 source 文本认领，不拿宏展开
   const report = repairChatTurnOrder(chat)
   assert.deepEqual(report.moves.map(move => [move.messageIndex, move.fromTurn, move.toTurn]), [[4, 2, 3]])
   assert.deepEqual(chat.runtimeInputs, { '3': { source: '错位输入2', text: '展开后的输入' } })
+})
+
+test('共享旧轮且原生提交缺少 messageIndex 时保留旧记录，不覆盖目标运行输入', () => {
+  const chat = {
+    mode: 'story',
+    messages: [
+      message(0, 'assistant', 1, { greeting: true }),
+      message(1, 'user', 2, { text: '旧输入2' }), message(2, 'assistant', 2),
+      message(3, 'user', 2, { text: '错位输入2' }), message(4, 'assistant', 2)
+    ],
+    nativeCommits: { 2: { turn: 2 } },
+    timeline: {
+      schemaVersion: 1, branchId: 'b1',
+      operations: { 'op-new': { id: 'op-new', kind: 'body', status: 'completed', turn: 2, userText: '错位输入2', createdAt: 100 } },
+      checkpoints: [{ id: 'cp-new', operationId: 'op-new', turn: 2, userText: '错位输入2' }]
+    },
+    foregroundFrames: { 'op-new': { kind: 'foreground', operationId: 'op-new', turn: 2, branchId: 'b1' } },
+    runtimeInputs: { 2: { source: '错位输入2', text: 'p' }, 3: { source: '目标已有', text: 'keep' } },
+    userInputEdits: { 2: { text: '错位输入2', id: 'e2' }, 3: { text: '目标已有', id: 'e3' } }
+  }
+  const report = repairChatTurnOrder(chat)
+  assert.deepEqual(report.moves.map(move => [move.messageIndex, move.fromTurn, move.toTurn]), [[4, 2, 3]])
+  assert.equal(chat.nativeCommits['2'].turn, 2)
+  assert.equal(chat.timeline.operations['op-new'].turn, 2)
+  assert.equal(chat.timeline.checkpoints[0].turn, 2)
+  assert.equal(chat.foregroundFrames['op-new'].turn, 2)
+  assert.deepEqual(chat.runtimeInputs, { 2: { source: '错位输入2', text: 'p' }, 3: { source: '目标已有', text: 'keep' } })
+  assert.deepEqual(chat.userInputEdits, { 2: { text: '错位输入2', id: 'e2' }, 3: { text: '目标已有', id: 'e3' } })
+})
+
+test('目标轮已有运行输入时不覆盖，保留旧键记录', () => {
+  const chat = {
+    mode: 'story',
+    messages: [
+      message(0, 'assistant', 1, { greeting: true }),
+      message(1, 'user', 2, { text: '旧输入2' }), message(2, 'assistant', 2),
+      message(3, 'user', 2, { text: '错位输入2' }), message(4, 'assistant', 2)
+    ],
+    nativeCommits: { 2: { turn: 2, messageIndex: 4 } },
+    runtimeInputs: { 2: { source: '错位输入2', text: 'p' }, 3: { source: '目标已有', text: 'keep' } },
+    userInputEdits: { 2: { text: '错位输入2', id: 'e2' }, 3: { text: '目标已有', id: 'e3' } }
+  }
+  const report = repairChatTurnOrder(chat)
+  assert.deepEqual(report.moves.map(move => [move.messageIndex, move.fromTurn, move.toTurn]), [[4, 2, 3]])
+  assert.equal(chat.nativeCommits['3'].messageIndex, 4)
+  assert.deepEqual(chat.runtimeInputs, { 2: { source: '错位输入2', text: 'p' }, 3: { source: '目标已有', text: 'keep' } })
+  assert.deepEqual(chat.userInputEdits, { 2: { text: '错位输入2', id: 'e2' }, 3: { text: '目标已有', id: 'e3' } })
+})
+
+test('改轮号后仍可读取原存档中有效的分卷摘要', () => {
+  const chat = {
+    mode: 'story',
+    messages: [
+      message(0, 'assistant', 1, { greeting: true }),
+      message(1, 'user', 2, { text: '旧输入2' }),
+      message(2, 'assistant', 2),
+      message(3, 'user', 2, { text: '错位输入2' }),
+      message(4, 'assistant', 2, { messageUid: 'bad-2' })
+    ],
+    compaction: {
+      version: 1, throughMessageUid: 'bad-2', throughTurn: 2,
+      volumes: [{ id: 'v1', fromTurn: 2, throughTurn: 2, throughMessageUid: 'bad-2',
+        text: '【剧情摘要】前情',
+        sourceRange: { kind: 'volume', fromTurn: 2, digest: '' } }]
+    }
+  }
+  const digest = compactionSourceDigests(chat, new Set([2])).get(2).digest
+  chat.compaction.volumes[0].sourceRange.digest = digest
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 1)
+  repairChatTurnOrder(chat)
+  assert.equal(chat.compaction.volumes[0].throughTurn, 3)
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 1)
+})
+
+test('reserveStoryTurns 收尾半条 turn/start 并继续预留', () => {
+  const events = [{ seq: 0, type: 'turn/start', data: { turn: 14 } }]
+  const session = {
+    events,
+    append(type, data) {
+      const event = { seq: events.length, type, data }
+      events.push(event)
+      return event
+    }
+  }
+  const agent = { phase: { kind: 'idle', lastTurn: 14 } }
+  reserveStoryTurns(session, 17, agent)
+  assert.deepEqual(events.map(event => [event.type, event.data.turn]), [
+    ['turn/start', 14], ['turn/end', 14],
+    ['turn/start', 15], ['turn/end', 15],
+    ['turn/start', 16], ['turn/end', 16],
+    ['turn/start', 17], ['turn/end', 17]
+  ])
+  assert.equal(agent.phase.lastTurn, 17)
+})
+
+test('repairChat 在部分落盘失败后再次修复可以继续', async () => {
+  const events = [{ seq: 0, type: 'turn/start', data: { turn: 14 } }]
+  let failOnce = true
+  const session = {
+    events,
+    append(type, data) {
+      const event = { seq: events.length, type, data }
+      events.push(event)
+      if (failOnce && type === 'turn/start' && data.turn === 15) {
+        failOnce = false
+        throw new Error('half turn/start')
+      }
+      return event
+    }
+  }
+  const chat = {
+    id: 'chat-1', mode: 'story', requestMode: 'dsh', sessionId: 'session-1',
+    messages: [message(0, 'assistant', 17)]
+  }
+  const repair = createForegroundTurnRepair({
+    readChat: async () => structuredClone(chat),
+    updateChat: async (_id, mutate) => mutate(structuredClone(chat)),
+    readNativeEvents: async () => events,
+    reserveSessionTurns: async (_sessionId, maxTurn) => { reserveStoryTurns(session, maxTurn, { phase: { kind: 'idle', lastTurn: 14 } }); return true },
+    logger: { warn() {} }
+  })
+  await assert.rejects(() => repair.repairChatById('chat-1', { reason: 'startup' }), /half turn\/start/)
+  const result = await repair.repairChatById('chat-1', { reason: 'startup' })
+  assert.equal(result.session.reserved, true)
+  assert.equal(result.session.floor, 17)
+  assert.equal(events.at(-1).type, 'turn/end')
+  assert.equal(events.at(-1).data.turn, 17)
+})
+
+test('原生事件暂时读取失败不换轨，下次修复继续', async () => {
+  let attempts = 0
+  const rotated = []
+  const reserved = []
+  const chat = {
+    id: 'chat-1', mode: 'story', requestMode: 'dsh', sessionId: 'session-1',
+    messages: [message(0, 'assistant', 1), message(1, 'assistant', 3)]
+  }
+  const repair = createForegroundTurnRepair({
+    readChat: async () => structuredClone(chat),
+    updateChat: async (_id, mutate) => mutate(structuredClone(chat)),
+    readNativeEvents: async () => {
+      attempts += 1
+      if (attempts === 1) throw Object.assign(new Error('i/o'), { code: 'EIO' })
+      return [{ type: 'turn/start', data: { turn: 1 } }, { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } }]
+    },
+    reserveSessionTurns: async () => { reserved.push(1) },
+    rotateSession: async () => { rotated.push(1); return { sessionId: 'session-new' } },
+    logger: { warn() {} }
+  })
+  const first = await repair.repairChatById('chat-1', { reason: 'startup' })
+  assert.equal(first.session.rotated, false)
+  assert.equal(first.session.unavailable, true)
+  assert.equal(first.session.retry, true)
+  assert.deepEqual(rotated, [])
+  const second = await repair.repairChatById('chat-1', { reason: 'startup' })
+  assert.equal(second.session.reserved, true)
+  assert.equal(second.session.rotated, false)
+  assert.equal(reserved.length, 1)
+})
+
+test('assertTurnAlignment 通过时返回修复后的聊天状态', async () => {
+  let stored = {
+    id: 'chat-1', mode: 'story', requestMode: 'dsh', sessionId: 'session-old',
+    messages: [message(0, 'assistant', 1), message(1, 'assistant', 2), message(2, 'assistant', 3), message(3, 'assistant', 2)]
+  }
+  const repair = createForegroundTurnRepair({
+    readChat: async () => structuredClone(stored),
+    updateChat: async (_id, mutate) => {
+      const next = mutate(stored)
+      if (next) stored = next
+      return next
+    },
+    readNativeEvents: async () => [],
+    reserveSessionTurns: async () => { throw new Error('guard should not reserve') },
+    logger: { warn() {} }
+  })
+  const result = await repair.assertTurnAlignment({ sessionId: 'session-old', turn: 5, chat: structuredClone(stored) })
+  assert.deepEqual(result.chat.messages.map(row => row.turn), [1, 2, 3, 4])
+})
+
+test('延后修复在宿主保留输入时只唤醒一次，不新增输入', async () => {
+  const calls = []
+  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
+  const agent = {
+    phase: { kind: 'idle' },
+    inbox: { nextTurn: [input], nextStep: [], remove(id) { calls.push(['remove', id]) } },
+    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
+    whenIdle: async () => {}
+  }
+  const scheduler = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => ({ session: { reserved: true } }),
+    logger: { warn() {} }
+  })
+  await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(calls, [['remove', 'm1'], ['send', 'm1', 'next-turn', true]])
+})
+
+test('延后修复在宿主丢弃输入时补发保留的输入一次', async () => {
+  const calls = []
+  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
+  const agent = {
+    phase: { kind: 'idle' },
+    inbox: { nextTurn: [], nextStep: [], remove(id) { calls.push(['remove', id]) } },
+    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
+    whenIdle: async () => {}
+  }
+  const scheduler = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => ({ session: { reserved: true } }),
+    logger: { warn() {} }
+  })
+  await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(calls, [['send', 'm1', 'next-turn', true]])
 })

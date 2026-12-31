@@ -765,7 +765,8 @@ export function createNativePlayOrchestrationStrategy(options) {
     const previousTurn = frozenTurnContexts.get(sessionId)
     const sameTurn = play && !firstStep && previousTurn?.turn === turn && previousTurn.branchId === branchId && previousTurn.chat?.id === input.chat?.id
     if (play && firstStep && !sameTurn && typeof options.assertTurnAlignment === 'function') {
-      await options.assertTurnAlignment({ sessionId, turn, chat: input.chat })
+      const aligned = await options.assertTurnAlignment({ sessionId, turn, chat: input.chat, messages: initialInputs })
+      if (aligned?.chat) input.chat = aligned.chat
     }
     const regenerate = payload.messages?.some(message => inputKind(message) === 'regenerate') || input.chat?.regenInProgress === true
     let historyPolicy = sameTurn ? previousTurn.historyPolicy : null

@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createInitializationNative } from './fixtures/conversation-initialization-native.mjs'
-import { createForegroundTurnRepair } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
-import { reserveStoryTurns, sessionEvents, sessionScanState } from '../tavern-plugin/lib/domain/session-events.js'
+import { createForegroundTurnRepair, createTurnRepairScheduler } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
+import { canFinishReservationTurn, reserveStoryTurns, sessionEvents, sessionScanState } from '../tavern-plugin/lib/domain/session-events.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }
 
@@ -108,5 +108,57 @@ test('生成前守卫拒绝后，空闲延后修复完成，后续输入从新�
   assert.deepEqual(starts.slice(0, 7), [1, 2, 3, 4, 5, 6, 7])
   assert.ok(starts.slice(7).length >= 1)
   assert.ok(starts.slice(7).every(turn => turn > 7))
+  assert.equal(agent.inbox.hasPending, false)
+})
+
+test('守卫拒绝后延后修复只执行同一条输入一次', native, async t => {
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+  t.after(() => h.dispose())
+  const opening = await h.open().start(h.input)
+  const session = h.target.session
+  const agent = h.target.agent
+  const chat = await h.persistence.update(opening.id, current => {
+    current.messages = [
+      ...current.messages,
+      { role: 'user', turn: 7, text: '旧输入7', ts: 1 },
+      { role: 'assistant', turn: 7, text: '旧回复7', messageUid: 'old-7', ts: 2 }
+    ]
+    return current
+  }, { source: 'test.seed' })
+  let blocked = true
+  const off = h.ctx.on('agent/pre-step', async (_payload, next) => {
+    if (blocked) throw Object.assign(new Error('会话轮次错位，本轮已取消'), { code: 'TAVERN_TURN_OUT_OF_ORDER' })
+    return next()
+  })
+  t.after(() => off())
+  const input = { id: 'blocked-input', role: 'user', content: [{ type: 'text', text: '继续。' }], source: { kind: 'human' } }
+  agent.followup(input)
+  await agent.whenIdle()
+  blocked = false
+  let scheduler
+  const repair = createForegroundTurnRepair({
+    readChat: id => h.persistence.read(id),
+    updateChat: (id, mutation, metadata) => h.persistence.update(id, mutation, metadata),
+    readNativeEvents: () => sessionEvents(session),
+    reserveSessionTurns: async (_sessionId, maxTurn) => {
+      if (agent.phase.kind !== 'idle') return false
+      const scan = sessionScanState(agent.session)
+      if (scan.compactionOpen || !canFinishReservationTurn(sessionEvents(agent.session))) return false
+      reserveStoryTurns(agent.session, maxTurn, agent)
+      await h.ctx.sessions.flush(agent.session)
+      return true
+    },
+    requestSessionRepair: (sessionId, chatId, messages) => scheduler(sessionId, chatId, messages),
+    logger: { warn() {} }
+  })
+  scheduler = createTurnRepairScheduler({
+    getAgent: id => id === h.input.sessionId ? agent : undefined,
+    repair: chatId => repair.repairChatById(chatId, { reason: 'guard-retry', deferIfBusy: false }),
+    logger: { warn() {} }
+  })
+  await scheduler(h.input.sessionId, chat.id, [input])
+  await agent.whenIdle()
+  assert.equal(h.requests.length, 1, '同一条输入只触发一次模型请求')
+  assert.equal(sessionEvents(session).filter(event => event.type === 'turn/start').at(-1).data.turn, 8)
   assert.equal(agent.inbox.hasPending, false)
 })
