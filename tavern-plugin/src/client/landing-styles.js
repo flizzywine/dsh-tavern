@@ -176,9 +176,15 @@ function installTavernLandingStyles(doc) {
   }
   doc.addEventListener('pointerdown', onTouchPointerDown, { capture: true, passive: true });
 
-  // Prevent host drawer auto-focus on hidden/off-screen toggle buttons from forcing
-  // a synchronous full-document layout flush on Frame 1 of touch drawer open/close.
+  // Prevent host drawer auto-focus & bulk `inert` toggling on mobile touch screens
+  // from forcing full-document layout + AXTree recalculation on Frame 1 of drawer slides.
   const htmlProto = win && win.HTMLElement && win.HTMLElement.prototype;
+  const elProto = win && win.Element && win.Element.prototype;
+  const isTouchMobile = () => Boolean(win && win.innerWidth <= 767 && win.matchMedia && win.matchMedia('(pointer: coarse)').matches);
+  const isDrawerFrameCol = (el) => Boolean(
+    el && el.nodeType === 1 && el.parentElement &&
+    el.parentElement.hasAttribute && el.parentElement.hasAttribute('data-sidebar-drawer')
+  );
   const origFocus = htmlProto && typeof htmlProto.focus === 'function' ? htmlProto.focus : null;
   const patchedFocus = origFocus ? function tavernMobileDrawerFocusGuard(options) {
     if (
@@ -198,9 +204,54 @@ function installTavernLandingStyles(doc) {
     try { htmlProto.focus = patchedFocus; } catch (_) {}
   }
 
+  const origSetAttr = elProto && typeof elProto.setAttribute === 'function' ? elProto.setAttribute : null;
+  const origRemoveAttr = elProto && typeof elProto.removeAttribute === 'function' ? elProto.removeAttribute : null;
+  const inertDesc = htmlProto ? Object.getOwnPropertyDescriptor(htmlProto, 'inert') : null;
+  const patchedSetAttr = origSetAttr ? function tavernMobileInertSetAttr(name, value) {
+    if (name === 'inert' && isTouchMobile() && isDrawerFrameCol(this)) return;
+    return origSetAttr.call(this, name, value);
+  } : null;
+  const patchedRemoveAttr = origRemoveAttr ? function tavernMobileInertRemoveAttr(name) {
+    if (name === 'inert' && isTouchMobile() && isDrawerFrameCol(this) && !this.hasAttribute('inert')) return;
+    return origRemoveAttr.call(this, name);
+  } : null;
+  if (patchedSetAttr && elProto) {
+    try { elProto.setAttribute = patchedSetAttr; } catch (_) {}
+  }
+  if (patchedRemoveAttr && elProto) {
+    try { elProto.removeAttribute = patchedRemoveAttr; } catch (_) {}
+  }
+  if (inertDesc && inertDesc.configurable && typeof inertDesc.set === 'function' && htmlProto) {
+    try {
+      Object.defineProperty(htmlProto, 'inert', {
+        configurable: true,
+        enumerable: inertDesc.enumerable,
+        get: inertDesc.get,
+        set: function tavernMobileInertSetter(v) {
+          if (isTouchMobile() && isDrawerFrameCol(this)) return;
+          return inertDesc.set.call(this, v);
+        }
+      });
+    } catch (_) {}
+  }
+  if (isTouchMobile()) {
+    for (const col of doc.querySelectorAll('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [inert]')) {
+      if (origRemoveAttr) origRemoveAttr.call(col, 'inert');
+    }
+  }
+
   return function () {
     if (patchedFocus && htmlProto && htmlProto.focus === patchedFocus) {
       try { htmlProto.focus = origFocus; } catch (_) {}
+    }
+    if (patchedSetAttr && elProto && elProto.setAttribute === patchedSetAttr) {
+      try { elProto.setAttribute = origSetAttr; } catch (_) {}
+    }
+    if (patchedRemoveAttr && elProto && elProto.removeAttribute === patchedRemoveAttr) {
+      try { elProto.removeAttribute = origRemoveAttr; } catch (_) {}
+    }
+    if (inertDesc && inertDesc.configurable && htmlProto) {
+      try { Object.defineProperty(htmlProto, 'inert', inertDesc); } catch (_) {}
     }
     doc.removeEventListener('scroll', onScrollCapture, true);
     doc.removeEventListener('pointerdown', onTouchPointerDown, true);
