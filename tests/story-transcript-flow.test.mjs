@@ -380,37 +380,57 @@ test('游玩 → 卡片 → 游玩保留原生条目的子槽能力', async t =>
 		return props.renderSlot('conversation.chat.node', { text: '卡片工作台对话' })
 	}
 	const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
-	const entry = { component: NativeFlow, children }
-	let entries = [entry], notify, dispose
+	const native = { component: NativeFlow, children }
+	let entries = [native], notify, dispose
 	feature.register({ ctx: { effect: run => { dispose = run() } }, slots: {
 		inject: (_key, contribute) => contribute(), entries: () => entries,
 		subscribe: (_key, listener) => { notify = listener; return () => {} },
-		register: () => assert.fail('已有的子槽不能重复注册')
+		register: (options, component) => {
+			const wrapper = { component, options: { priority: options.priority }, registrant: options.registrant }
+			if (options.inject !== undefined) wrapper.inject = options.inject
+			if (options.store !== undefined) wrapper.store = options.store
+			if (options.locale !== undefined) wrapper.locale = options.locale
+			entries.push(wrapper)
+			return () => {
+				const index = entries.indexOf(wrapper)
+				if (index >= 0) entries.splice(index, 1)
+			}
+		}
 	} })
-	assert.notEqual(entry.component, NativeFlow)
-	assert.equal(entry.children, children)
-	const flow = sessionId => React.createElement(entry.component, {
+	const activeEntry = () => entries.find(entry => entry.options?.priority === -1) || entries[0]
+	assert.equal(native.component, NativeFlow)
+	assert.notEqual(activeEntry().component, NativeFlow)
+	assert.equal(activeEntry().children, children)
+	const flow = sessionId => React.createElement(activeEntry().component, {
 		sessionId,
 		// The host only supplies renderSlot to the entry declaring these children.
-		renderSlot: entry.children && ((name, owner) => {
-			assert.ok(entry.children[name])
-			return React.createElement('div', { 'data-native-node': '' }, owner.text)
+		renderSlot: activeEntry().children && ((name, owner) => {
+			assert.ok(activeEntry().children[name])
+			return React.createElement('div', { 'data-native-node': '' }, owner.text || owner.node?.key || '')
 		}),
-		useChat: selector => selector({ legacy: {} }), useSession: selector => selector({ running: false })
+		useChat: selector => selector({
+			legacy: {}, order: ['n1'], nodes: new Map([['n1', { key: 'n1', kind: 'compaction' }]])
+		}),
+		useSession: selector => selector({ running: false })
 	})
 	const root = await mount(p, flow('play-session'))
 	assert.match(p.dom.window.document.querySelector('main').textContent, /正文/)
+	assert.equal(p.dom.window.document.querySelector('[data-native-node]').textContent, 'n1')
 	await act(async () => root.render(flow('card-session')))
 	assert.equal(p.dom.window.document.querySelector('[data-native-node]').textContent, '卡片工作台对话')
 	await act(async () => root.render(flow('play-session')))
 	assert.match(p.dom.window.document.querySelector('main').textContent, /正文/)
-	assert.equal(p.dom.window.document.querySelector('[data-native-node]'), null)
+	assert.equal(p.dom.window.document.querySelector('[data-native-node]').textContent, 'n1')
 	const replacement = { component: NativeFlow, children }
 	entries = [replacement]
 	notify()
-	assert.equal(entry.component, NativeFlow)
-	assert.notEqual(replacement.component, NativeFlow)
+	assert.equal(native.component, NativeFlow)
+	assert.equal(replacement.component, NativeFlow)
+	const replacementEntry = activeEntry()
+	assert.notEqual(replacementEntry.component, NativeFlow)
+	assert.equal(replacementEntry.children, children)
 	dispose()
+	assert.equal(replacementEntry.children, undefined)
 	assert.equal(replacement.component, NativeFlow)
 })
 

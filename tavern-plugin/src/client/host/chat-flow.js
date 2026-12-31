@@ -17,11 +17,15 @@ function installTavernHostChatFlow(slots, renderFlow) {
 			installing = true
 			try {
 				detach()
-				const entries = slots.entries(key).filter(entry => entry.component)
+				const allEntries = slots.entries(key)
+				const entries = allEntries.filter(entry => entry.component)
 				const expanded = entry => entry.children ?? entry.options?.children
 				const native = entries.find(entry => expanded(entry)?.['conversation.chat.node']) || entries[0]
 				if (!native) return
 				const nativeChildren = expanded(native)
+				// Another override already owns a negative priority; keep it
+				// active instead of throwing on the single-slot priority conflict.
+				if (allEntries.some(entry => (entry.options?.priority ?? 0) < 0)) return
 				// Register an earlier single-slot occupant so the host's own render
 				// path and version notify carry Tavern's flow without mutating the
 				// native registration. On hosts that expose live entries, share the
@@ -36,7 +40,15 @@ function installTavernHostChatFlow(slots, renderFlow) {
 				const TavernHostChatFlow = function (props) {
 					return renderFlow(props, () => React.createElement(native.component, props))
 				}
-				const registeredDispose = slots.register(registration, TavernHostChatFlow)
+				let registeredDispose
+				try {
+					registeredDispose = slots.register(registration, TavernHostChatFlow)
+				} catch (error) {
+					// A concurrent registration may win the priority between the
+					// check and register; leave it in place and retry on slot changes.
+					if (/already has (?:a|an) (?:registration|entry)/i.test(String(error?.message || ''))) return
+					throw error
+				}
 				const wrapper = slots.entries(key).find(entry => entry !== native && entry.component === TavernHostChatFlow)
 				let released = false
 				if (wrapper && nativeChildren !== undefined) {

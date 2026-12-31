@@ -28,12 +28,12 @@ function slotsWith(entries) {
 function liveSlotsWith(entries) {
   const registered = []
   const releasedChildren = []
-  let listener = null
+  const listeners = new Set()
   return {
     registered,
     releasedChildren,
     entries(name) { assert.equal(name, key); return entries },
-    subscribe(name, fn) { assert.equal(name, key); listener = fn; return () => { listener = null } },
+    subscribe(name, fn) { assert.equal(name, key); listeners.add(fn); return () => { listeners.delete(fn) } },
     register(options, component) {
       const entry = { component, options: { priority: options.priority }, registrant: options.registrant }
       if (options.inject !== undefined) entry.inject = options.inject
@@ -53,7 +53,7 @@ function liveSlotsWith(entries) {
       return rawDispose
     },
     inject(name, fn) { assert.equal(name, key); return fn() },
-    notify() { listener?.() },
+    notify() { for (const fn of listeners) fn() },
   }
 }
 
@@ -161,4 +161,70 @@ test('原生 flow 条目被替换后重新绑定新条目', () => {
   stop()
   assert.equal(slots.registered[1].disposed, true)
   assert.deepEqual(slots.releasedChildren, [])
+})
+
+test('同一注册表重复挂载不抛错并保留已有覆盖，首个卸载后可接管', () => {
+  const Native = function Native() {}
+  const inject = function inject() { return {} }
+  const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+  const native = { component: Native, children, inject, registrant: 'host' }
+  const slots = liveSlotsWith([native])
+  const stopOne = install(slots, () => null)
+  const stopTwo = install(slots, () => null)
+  assert.equal(slots.registered.length, 1)
+  assert.equal(slots.registered[0].entry.children, children)
+  assert.equal(native.children, children)
+  stopOne()
+  assert.equal(slots.registered[0].disposed, true)
+  slots.notify()
+  assert.equal(slots.registered.length, 2)
+  assert.equal(slots.registered[1].entry.children, children)
+  assert.equal(native.children, children)
+  stopTwo()
+  assert.equal(slots.registered[1].disposed, true)
+  assert.deepEqual(slots.releasedChildren, [])
+})
+
+test('已有其他插件同优先级覆盖时不抢占且不抛错', () => {
+  const Native = function Native() {}
+  const Other = function Other() {}
+  const inject = function inject() { return {} }
+  const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+  const otherChildren = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+  const native = { component: Native, children, inject, registrant: 'host' }
+  const other = { component: Other, options: { priority: -1 }, children: otherChildren, inject, registrant: 'other' }
+  const slots = liveSlotsWith([native, other])
+  const stop = install(slots, () => null)
+  assert.equal(slots.registered.length, 0)
+  assert.ok(slots.entries(key).includes(other))
+  assert.equal(other.children, otherChildren)
+  assert.equal(native.children, children)
+  slots.entries(key).splice(slots.entries(key).indexOf(other), 1)
+  slots.notify()
+  assert.equal(slots.registered.length, 1)
+  assert.equal(slots.registered[0].entry.children, children)
+  stop()
+  assert.equal(slots.registered[0].disposed, true)
+  assert.deepEqual(slots.releasedChildren, [])
+})
+
+test('注册竞态抛优先级冲突时不向外抛错', () => {
+  const Native = function Native() {}
+  const inject = function inject() { return {} }
+  const slots = slotsWith([{ component: Native, children: { 'conversation.chat.node': {} }, inject }])
+  let conflict = true, attempts = 0
+  slots.register = () => {
+    attempts += 1
+    if (conflict) {
+      conflict = false
+      throw new Error('single slot "conversation.chat.flow" already has a registration at priority -1')
+    }
+    return () => {}
+  }
+  let stop
+  assert.doesNotThrow(() => { stop = install(slots, () => null) })
+  assert.equal(attempts, 1)
+  slots.notify()
+  assert.equal(attempts, 2)
+  stop()
 })
