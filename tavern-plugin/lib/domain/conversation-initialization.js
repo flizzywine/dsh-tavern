@@ -1,6 +1,6 @@
 import { applyOpeningCommand } from './opening-command.js'
 import { ensureOpeningTurn, releaseOpeningTurn, sessionEvents, appendSessionEvent, sessionScanState, withSurfaceEditTurn } from './session-events.js'
-import { nativeOpeningMessageId } from './native-opening.js'
+import { nativeOpeningMessageId, nativeOpeningStages, openingFrame } from './native-opening.js'
 import { cardOpeningChoices } from './card-openings.js'
 import { isDisplayOnlyGreeting, openingMacroContext, projectOpeningGreeting } from './opening-greeting.js'
 import { projectOpeningCommit } from './runtime-content-projection.js'
@@ -346,34 +346,27 @@ export function createConversationInitialization(options) {
     // DSH adds a seed boundary on restore; it is not part of the opening turn.
     const openingEvents = () => sessionEvents(session).filter(event => event.type !== 'session/end-seed')
     const messageId = openingId(chat)
-    const message = { id: messageId, role: 'assistant', content: [{ type: 'text', text }],
-      source: { kind: 'model', provider: 'dsh-tavern', model: 'character-card' } }
-    const intent = { surfaceOp: 'append', sourceEventSeqs: [] }
+    const stages = nativeOpeningStages(chat.id, text)
     // Older starts closed the reserved turn after discarding a UI-only greeting.
     // Restore its anchor using the host's existing edit-turn protocol.
     const prior = openingEvents()
-    if (recovering && isDisplayOnlyGreeting(chat.messages?.[0], text)
-      && prior.some(event => event.type === 'turn/end' && event.data?.turn === 1)
-      && !prior.some(event => event.type === 'assistant/message' && event.data?.turn === 1 && event.data?.message?.id === messageId)) {
-      if (!prior.some(event => event.type === 'assistant/message' && event.data?.message?.id === messageId)) {
-        withSurfaceEditTurn(session, agent, (turn, step) => appendSessionEvent(session, 'assistant/message', { turn, step, message }, intent))
-      }
+    const frame = openingFrame(prior)
+    if (frame < 0 || sessionScanState(session).compactionOpen) return false
+    if (frame === 4 && recovering && isDisplayOnlyGreeting(chat.messages?.[0], text)
+      && !prior.some(event => event.type === 'assistant/message' && event.data?.message?.id === messageId)) {
+      const [type, { message }, intent] = stages[0]
+      withSurfaceEditTurn(session, agent, (turn, step) => appendSessionEvent(session, type, { turn, step, message }, intent))
       return true
     }
     // The reserved opening turn/step was opened with the system head on V3+;
     // a legacy archive without that head opens it here, before the greeting.
     ensureOpeningTurn(session)
     const events = openingEvents()
-    const stages = [
-      ['assistant/message', { turn: 1, step: 1, message }, intent],
-      ['step/end', { turn: 1, step: 1 }],
-      ['turn/end', { turn: 1, reason: { kind: 'completed' } }]
-    ]
     const messageIndex = openingMessageIndex(events, chat, text, recovering)
     const start = messageIndex >= 0 ? messageIndex : events.length
     let missingIndex = stages.length
     for (let index = 0; index < stages.length; index++) {
-      const [type, data, intent] = stages[index]
+      const [type, data] = stages[index]
       const existing = events[start + index]
       if (existing) {
         if (existing.type !== type || existing.data?.turn !== 1 || (data.step !== undefined && existing.data.step !== 1)) throw new Error('开场白事件不完整且已被其他操作推进，拒绝重复写入')
@@ -401,7 +394,8 @@ export function createConversationInitialization(options) {
   async function appendNativeOpening(sessionId, chat, card, readyTarget, recovering = false) {
     let text = null
     let target = readyTarget
-    if (chat.nativeOpeningAppended === true) {
+    const marked = chat.nativeOpeningAppended === true
+    if (marked) {
       if (!recovering) return
       // A restored chat can carry the chat's nativeOpeningAppended marker without
       // the DSH session's opening event. Trusting the marker alone leaves the
@@ -422,23 +416,39 @@ export function createConversationInitialization(options) {
       const hasLaterTurn = events.some(event => ['turn/start', 'turn/end', 'step/start'].includes(event.type) && Number(event.data?.turn) > 1)
       const turn1Closed = events.some(event => event.type === 'turn/end' && Number(event.data?.turn) === 1)
       if (hasMessages || hasLaterTurn || turn1Closed) return
-      logger.warn('dsh-tavern: 恢复会话缺少原生开场白，补写开场事件', { sessionId })
     }
     if (text === null) text = openingText(chat, card)
     target ??= await native.wait(sessionId)
-    if (groupOfMode(chat.mode) === 'play' && chat.requestMode !== 'sillytavern') {
+    const { session, agent } = target
+    const canWritePrefix = () => {
+      const frame = openingFrame(sessionEvents(session))
+      return frame >= 0 && frame <= 2 && agent?.phase?.kind !== 'running' && !sessionScanState(session).compactionOpen
+    }
+    const events = sessionEvents(session)
+    const frame = openingFrame(events)
+    if (!canWritePrefix() && !(frame >= 3 && agent?.phase?.kind !== 'running' &&
+      (openingMessageIndex(events, chat, text, recovering) >= 0
+        || (frame === 4 && recovering && isDisplayOnlyGreeting(chat.messages?.[0], text))))) return
+    if (marked) logger.warn('dsh-tavern: 恢复会话缺少原生开场白，补写开场事件', { sessionId })
+
+    if (canWritePrefix() && groupOfMode(chat.mode) === 'play' && chat.requestMode !== 'sillytavern') {
       const prefix = await trace.stage('nativeSnapshot', () => snapshots.ensure(chat, card))
-      await trace.stage('nativePrefix', () => native.ensurePrefix(target.session, prefix, Number(chat.cardContextRevision) || 0))
+      if (!canWritePrefix()) return
+      await trace.stage('nativePrefix', () => native.ensurePrefix(session, prefix, Number(chat.cardContextRevision) || 0, canWritePrefix))
       await trace.stage('nativeFlush', () => native.flush(target.session))
     }
     if (groupOfMode(chat.mode) === 'card') {
       const prefix = await trace.stage('nativeSnapshot', () => snapshots.ensure(chat, card))
-      await trace.stage('nativePrefix', () => native.ensurePrefix(target.session, prefix))
+      if (!canWritePrefix()) return
+      await trace.stage('nativePrefix', () => native.ensurePrefix(session, prefix, undefined, canWritePrefix))
       // A card-edit session mirrors the play session's prefix (prompt cache); the plain
       // workbench needs no scripted exchange: its role comes from the system prompt.
-      if (chat.cardEditContext?.version === 1) await trace.stage('nativeCardWorkspace', () => native.ensureCardWorkspace(target.session, chat))
+      if (chat.cardEditContext?.version === 1 && canWritePrefix()) {
+        await trace.stage('nativeCardWorkspace', () => native.ensureCardWorkspace(session, chat, canWritePrefix))
+      }
       await trace.stage('nativeFlush', () => native.flush(target.session))
     }
+    if (agent?.phase?.kind === 'running') return
     let appended = true
     if (text !== '') {
       if (target.agent === undefined) logger.warn('dsh-tavern: Agent 尚未注册，直接使用已绑定 Session 写入开场白', { sessionId })
@@ -448,6 +458,7 @@ export function createConversationInitialization(options) {
         await trace.stage('nativeFlush', () => native.flush(target.session))
       }
     } else {
+      if (!canWritePrefix()) return
       // No greeting fills the reserved opening turn, so close it here and publish it as
       // used: the Agent numbers its next turn from the turn it can read, so it continues
       // after the reserved one instead of colliding with a turn left open.
@@ -458,6 +469,11 @@ export function createConversationInitialization(options) {
       logger.warn('dsh-tavern: 开场白事件顺序不完整，跳过补写', { sessionId })
       return
     }
+    await publishNativeOpening(chat)
+  }
+
+  async function publishNativeOpening(chat) {
+    if (chat.nativeOpeningAppended === true) return
     // Publish the marker in memory only after durable save succeeds. This is one
     // header field, not another whole-Chat clone/diff on a phone. Legacy adapters
     // retain their original full-write recovery contract.
@@ -475,10 +491,19 @@ export function createConversationInitialization(options) {
     Object.assign(chat, committed)
   }
 
-  async function recover(sessionId, chat) {
+  async function recover(sessionId, chat, checkStored = false) {
     chat ??= await chats.resolve(sessionId)
     if (chat === undefined) return null
     const card = (chat.mode || 'story') === 'card' && str(chat.cardPath) === '' ? null : await cards.readChat(chat)
+    if (checkStored && native.hasLive && !native.hasLive(sessionId) && groupOfMode(chat.mode) === 'play') {
+      // The client checks an opening-only save before selecting it. Only the
+      // stored writer can still extend its original turn at this point.
+      if (chat.sessionId === sessionId && chat.requestMode === 'dsh' && chat.messages?.length === 1 && chat.messages[0].greeting === true
+        && typeof chat.openingText === 'string' && chat.openingText !== '') {
+        if (await native.recoverStoredOpening(sessionId, chat.id, chat.openingText)) await publishNativeOpening(chat)
+      }
+      return await present(chat, card)
+    }
     if (card && ['story', 'script'].includes(chat.mode) && chat.requestMode === 'dsh' && chat.messages.length === 0
       && chat.openingText === '' && !chat.openingPrepared && typeof chats.update === 'function') {
       const choices = cardOpeningChoices(card)
@@ -512,7 +537,7 @@ export function createConversationInitialization(options) {
   return Object.freeze({
     start: input => serialize(input.sessionId, () => initialize(input)),
     prepareImport: input => serialize(input.sessionId, () => initialize({ ...input, mode: 'play', requestMode: 'dsh', importDraft: true })),
-    ensureOpening: sessionId => serialize(sessionId, () => recover(sessionId)),
+    ensureOpening: sessionId => serialize(sessionId, () => recover(sessionId, undefined, true)),
     switchOpening: opening.switchOpening,
     setPlayerName: opening.setPlayerName,
     setPlayerPersona: opening.setPlayerPersona,

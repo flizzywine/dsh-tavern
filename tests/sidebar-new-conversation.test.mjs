@@ -61,6 +61,7 @@ test('failed creation and failed first send both release the transition exactly 
 test('正常侧栏重开游玩会话也调用 ensureOpening，即使宿主 blank 为 false 且预览有消息', async () => {
   const calls = []
   const context = vm.createContext({
+    AbortController, savedOpenRef: { current: null }, sidebarStartupHandled: false,
     summaries: { 's1': { blank: false } },
     isPlayMode: mode => mode === 'story',
     openSessionWhenReady: async id => { calls.push(['open', id]) },
@@ -69,5 +70,38 @@ test('正常侧栏重开游玩会话也调用 ensureOpening，即使宿主 blank
   })
   vm.runInContext(sourceFunction(source, 'openSavedConversation'), context)
   await context.openSavedConversation({ sessionId: 's1', mode: 'story', preview: { messageCount: 1 } })
-  assert.deepEqual(calls, [['open', 's1'], ['ensureOpening', 's1']])
+  assert.deepEqual(calls, [['ensureOpening', 's1'], ['open', 's1'], ['ensureOpening', 's1']])
+})
+
+test('opening recovery failing before selection does not prevent a normal history open', async () => {
+  const calls = []
+  const context = vm.createContext({
+    AbortController, savedOpenRef: { current: null }, sidebarStartupHandled: false,
+    summaries: { s1: { blank: false } },
+    isPlayMode: mode => mode === 'story',
+    openSessionWhenReady: async id => { calls.push(['open', id]) },
+    call: async method => { calls.push([method]); throw new Error('opening RPC unavailable') },
+  })
+  vm.runInContext(sourceFunction(source, 'openSavedConversation'), context)
+  await assert.rejects(context.openSavedConversation({ sessionId: 's1', mode: 'story', preview: { messageCount: 1 } }),
+    /opening RPC unavailable/)
+  assert.deepEqual(calls, [['ensureOpening'], ['open', 's1']])
+})
+
+test('a slow opening recovery cannot replace a more recently selected history item', async () => {
+  let release
+  const opened = []
+  const context = vm.createContext({
+    AbortController, savedOpenRef: { current: null }, sidebarStartupHandled: false,
+    summaries: {}, isPlayMode: () => true,
+    async openSessionWhenReady(id, signal) { signal.throwIfAborted(); opened.push(id) },
+    call: (_method, { sessionId }) => sessionId === 's1' ? new Promise(resolve => { release = resolve }) : Promise.resolve(),
+    liveTavernView: { invalidate() {} }
+  })
+  vm.runInContext(sourceFunction(source, 'openSavedConversation'), context)
+  const first = context.openSavedConversation({ sessionId: 's1', mode: 'story', preview: { messageCount: 1 } })
+  await context.openSavedConversation({ sessionId: 's2', mode: 'story', preview: { messageCount: 1 } })
+  release()
+  await assert.rejects(first, { name: 'AbortError' })
+  assert.deepEqual(opened, ['s2'])
 })
