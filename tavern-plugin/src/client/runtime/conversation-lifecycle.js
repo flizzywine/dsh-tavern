@@ -2,11 +2,12 @@ export function createPlayWorkspaceResolver(options) {
 	for (const method of ["currentWorkspaceId", "resourceRoot", "createWorkspace"]) {
 		if (!options || typeof options[method] !== "function") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.96df1cb9", { p0: method }) : ("Play Workspace Resolver 缺少 " + method + " adapter")));
 	}
-	return async function () {
-		const currentWorkspaceId = String(options.currentWorkspaceId() || "");
+	return async function (_request, { allowCreate = true, workspaceId } = {}) {
+		const currentWorkspaceId = String(workspaceId !== undefined && workspaceId !== null ? workspaceId : options.currentWorkspaceId() || "");
 		const root = await options.resourceRoot(currentWorkspaceId);
-		if (root.workspaceId) return root.workspaceId;
-		const created = await options.createWorkspace({ path: root.path });
+		if (root && root.workspaceId) return root.workspaceId;
+		if (!allowCreate) return "";
+		const created = root && root.path ? await options.createWorkspace({ path: root.path }) : null;
 		if (!created || !created.workspaceId) throw new Error((globalThis.__dshTavernT?.("conversationLifecycle.33e3b022") ?? "无法创建 DSH Tavern Workspace"));
 		return created.workspaceId;
 	};
@@ -135,7 +136,10 @@ export function createConversationHostAdapter(ctx) {
 		workspaceId: function (snapshot, sessionId) {
 			const items = snapshot.items || [];
 			const owner = sessionId && items.find(function (item) { return (item.sessionIds || []).includes(sessionId); });
-			return (owner || items[0] || {}).workspaceId || "";
+			// Without an owning workspace the caller has no specific workspace in mind; let the
+			// play workspace resolver ask for Tavern's resources root instead of trusting list
+			// order, whose first item can be a workspace copied from another platform.
+			return (owner && owner.workspaceId) || "";
 		},
 		// uiWorkspace.connectWorkspace may reuse a blank Session that already has a
 		// Tavern opening and a locked preset. New conversations must have their own Session.
@@ -301,17 +305,54 @@ export function createConversationLifecycleModule(options) {
 export function createConversationPrewarmModule(options) {
     let active = null;
     function cancel() { active = null; }
+    function ownerChangedError() {
+        const message = globalThis.__dshTavernT
+            ? globalThis.__dshTavernT("conversationLifecycle.prewarmOwnerChanged")
+            : "会话或工作区已变化，请重新打开开局预览后再开始。";
+        return Object.assign(new Error(message), { code: "TAVERN_PREWARM_OWNER_CHANGED" });
+    }
+    function sameOwner(record, owner) {
+        return record.sessionId === String(owner && owner.sessionId || "")
+            && record.workspaceId === String(owner && owner.workspaceId || "");
+    }
+    function liveOwner() {
+        if (typeof options.currentOwner !== "function") return null;
+        const value = options.currentOwner() || {};
+        return { sessionId: value.sessionId, workspaceId: value.workspaceId };
+    }
     function begin(request) {
-        const record = { key: String(request.key || ""), promise: Promise.resolve().then(() => options.resolveWorkspace(request)) };
+        const record = {
+            key: String(request.key || ""),
+            sessionId: String(request.sessionId || ""),
+            workspaceId: String(request.workspaceId || ""),
+            request,
+            promise: Promise.resolve().then(() => options.resolveWorkspace(request))
+        };
         active = record;
         record.promise.catch(() => {});
         return record.promise;
     }
-    async function claim(key) {
+    async function claim(key, owner = {}) {
         const record = active;
         if (!record || record.key !== String(key || "")) return "";
-        active = null;
-        return await record.promise;
+        if (!sameOwner(record, owner)) {
+            active = null;
+            throw ownerChangedError();
+        }
+        // Keep the preview's owner on retry and repeat a failed lookup for that owner.
+        const pending = record.promise ||= Promise.resolve().then(() => options.resolveWorkspace(record.request));
+        try {
+            return await pending;
+        } catch (error) {
+            if (record.promise === pending) record.promise = null;
+            throw error;
+        } finally {
+            const after = liveOwner();
+            if (active !== record || (after && !sameOwner(record, after))) {
+                if (active === record) active = null;
+                throw ownerChangedError();
+            }
+        }
     }
     return Object.freeze({ begin, claim, cancel });
 }

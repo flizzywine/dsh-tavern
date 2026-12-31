@@ -158,7 +158,7 @@ test('切换游玩 / 卡片时回到该模式下最近用过的对话，而不�
   Object.assign(ctx, {
     pluginModeByTask: new Map([[pluginTask, { task: pluginTask }]]),
     summaries: { 'card-old': { updatedAt: 500 } }, groupOfMode: mode => mode === 'card' ? 'card' : 'play',
-    openSessionWhenReady: async sessionId => { opened.push(sessionId) },
+    openSavedConversation: async item => { opened.push(item.sessionId) },
     unarchivedHistory: [
       { sessionId: 'card-new', mode: 'card', createdAt: 300, updatedAt: 300, lastOpenedAt: 300 },
       { sessionId: 'card-old', mode: 'card', createdAt: 100, updatedAt: 100, lastOpenedAt: 100 },
