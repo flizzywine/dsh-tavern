@@ -72,8 +72,8 @@ importers:
         version: 4.6.5
     devDependencies:
       '@dsh-tavern/ui':
-        specifier: https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.11/dsh-tavern-ui-0.2.11.tgz
-        version: https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.11/dsh-tavern-ui-0.2.11.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
+        specifier: https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.12/dsh-tavern-ui-0.2.12.tgz
+        version: https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.12/dsh-tavern-ui-0.2.12.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)
       '@types/react':
         specifier: 19.3.4
         version: 19.3.4
@@ -262,9 +262,9 @@ packages:
   '@deepseek-ai/schemastery@3.18.5':
     resolution: {integrity: sha512-Mnobvqf9rHsZYv4g5edj5ddxS1oF1kIdSlz0DunUgnY3LWG5F26MqvH3YOOsSaodCgyzJ16OMN9O99/s5Crtdw==}
 
-  '@dsh-tavern/ui@https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.11/dsh-tavern-ui-0.2.11.tgz':
-    resolution: {integrity: sha512-07bpgdqXePP3zll+lExuuo/foiVYO1YDYop2/xK1pvzBBjlSNOVE/b8M+pGeMUg66WLDsg/rRyhX/ek0gGtviA==, tarball: https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.11/dsh-tavern-ui-0.2.11.tgz}
-    version: 0.2.11
+  '@dsh-tavern/ui@https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.12/dsh-tavern-ui-0.2.12.tgz':
+    resolution: {integrity: sha512-Ik8IInBKHdPKlzkThfi1Yjwsoq354zTL+aIBSHdMqMEaNjtDJfMtflsYsSNyidsorbGRVBH2pDmHbtBnW4M4Aw==, tarball: https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.12/dsh-tavern-ui-0.2.12.tgz}
+    version: 0.2.12
     peerDependencies:
       react: ^18.2.0 || ^19
       react-dom: ^18.2.0 || ^19
@@ -1849,7 +1849,7 @@ snapshots:
       '@deepseek-ai/cosmokit': 1.8.6
       '@standard-schema/spec': 1.1.0
 
-  '@dsh-tavern/ui@https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.11/dsh-tavern-ui-0.2.11.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
+  '@dsh-tavern/ui@https://github.com/timelic/dsh-tavern-ui/releases/download/v0.2.12/dsh-tavern-ui-0.2.12.tgz(react-dom@19.2.0(react@19.2.0))(react@19.2.0)':
     dependencies:
       react: 19.2.0
       react-dom: 19.2.0(react@19.2.0)
