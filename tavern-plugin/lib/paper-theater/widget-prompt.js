@@ -281,7 +281,14 @@ export function normalizeWidgetSpec(raw = {}) {
   }
 }
 
-const performanceRequirements = `### 性能与集成（硬性要求）
+const drawingGuidance = `根据用户想要的外观、动作和已有素材，逐个部件判断用生图、程序绘制还是直接复用。可以全用程序，也可以混合制作。考虑哪些细节值得保留、哪些位置必须精确、哪些内容会变化。例如浮雕表盖可以用整张透明图，由程序控制翻转。刻度、指针和可改文字可由程序精确绘制或排版。`
+
+const performanceRequirements = `### 部件绘制与适配
+
+${drawingGuidance}
+按部件的实际轮廓和转轴对齐图层，图片、程序图形与触控热区共用坐标变换。检查不同宽度和拖动中途的接缝与触点。
+
+### 性能与集成（硬性要求）
 
 保留物理骨架、表面材质、任意剧情文字三层解耦，精美实物质感、4～5 套材质、可选纹理、五态、离线单 HTML 和现有宿主接口。示例仅作数据。先在 HTML 注释中写出初始化、静止、动画、拖拽、离屏各阶段的工作、触发条件、像素与耗时预算、缓存失效和释放时机。
 
@@ -452,7 +459,8 @@ export function buildWidgetSpecAssistPrompt(idea) {
 材质预设请按道具物理形态从以下材质族选取或自行设计 4~5 套贴合的预设（格式为 {"key":"英文短横线键","label":"中文名"}）：
 ${familyList}
 
-只为需要替换的底图或活动部件分配 textureSlots，最多 6 个。每个 description 描述一张预制无字素材，包含构图、固定细节、留白和边缘要求。可改文字由 fields 和 labels 提供。
+${drawingGuidance}
+只为需要生成或替换的底图和部件分配 textureSlots，最多 6 个。每个 description 描述一张预制无字素材，包含构图、固定细节、留白和边缘要求。可改文字由 fields 和 labels 提供。
 可用徽章键：${Object.keys(WIDGET_EMBLEM_PRESETS).join(', ')}
 
 请只输出严格合法的 JSON 对象（不要附加解释文字），字段结构如下：
