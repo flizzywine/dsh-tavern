@@ -719,6 +719,7 @@ test('延后修复在宿主保留输入时只唤醒一次，不新增输入', as
     phase: { kind: 'idle' },
     inbox: { nextTurn: [input], nextStep: [], remove(id) { calls.push(['remove', id]) } },
     send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
+    wakeDriver() { calls.push(['wake']) },
     whenIdle: async () => {}
   }
   const scheduler = createTurnRepairScheduler({
@@ -727,7 +728,58 @@ test('延后修复在宿主保留输入时只唤醒一次，不新增输入', as
     logger: { warn() {} }
   })
   await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [['remove', 'm1'], ['send', 'm1', 'next-turn', true]])
+  assert.deepEqual(calls, [['wake']])
+  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['m1'])
+})
+
+test('宿主保留本轮输入时原位唤醒，不把队列顺序改成后面的无关输入在前', async () => {
+  const calls = []
+  const input = { id: 'A', role: 'user', content: [{ type: 'text', text: '本轮输入' }], source: { kind: 'human' } }
+  const later = { id: 'B', role: 'user', content: [{ type: 'text', text: '后发输入' }], source: { kind: 'human' } }
+  const agent = {
+    phase: { kind: 'idle' },
+    inbox: { nextTurn: [input, later], nextStep: [], remove(id) { calls.push(['remove', id]) } },
+    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
+    wakeDriver() { calls.push(['wake']) },
+    whenIdle: async () => {}
+  }
+  const scheduler = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => ({ session: { reserved: true } }),
+    logger: { warn() {} }
+  })
+  await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(calls, [['wake']])
+  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['A', 'B'])
+})
+
+test('无 wakeDriver 的旧宿主按原顺序重排保留输入', async () => {
+  const calls = []
+  const input = { id: 'A', role: 'user', content: [{ type: 'text', text: '本轮输入' }], source: { kind: 'human' } }
+  const later = { id: 'B', role: 'user', content: [{ type: 'text', text: '后发输入' }], source: { kind: 'human' } }
+  const agent = {
+    phase: { kind: 'idle' },
+    inbox: {
+      nextTurn: [input, later], nextStep: [],
+      remove(id) {
+        calls.push(['remove', id])
+        const index = agent.inbox.nextTurn.findIndex(message => message.id === id)
+        if (index >= 0) agent.inbox.nextTurn.splice(index, 1)
+      }
+    },
+    send(message, target, wakeup) {
+      calls.push(['send', message.id, target, wakeup])
+      if (target === 'next-turn') agent.inbox.nextTurn.push(message)
+    },
+    whenIdle: async () => {}
+  }
+  const scheduler = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => ({ session: { reserved: true } }),
+    logger: { warn() {} }
+  })
+  await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['A', 'B'])
 })
 
 test('延后修复在宿主丢弃输入时补发保留的输入一次', async () => {
@@ -902,4 +954,29 @@ test('忙碌跳过报告不会恢复旧输入', async () => {
   })
   await scheduler('session-1', 'chat-1', [input])
   assert.deepEqual(calls, [])
+})
+
+test('分卷 throughTurn 为字符串时改轮号后仍可读取摘要', () => {
+  const chat = {
+    mode: 'story',
+    messages: [
+      message(0, 'assistant', 1, { greeting: true }),
+      message(1, 'user', 2, { text: '旧输入2' }),
+      message(2, 'assistant', 2),
+      message(3, 'user', 2, { text: '错位输入2' }),
+      message(4, 'assistant', 2, { messageUid: 'bad-2' })
+    ],
+    compaction: {
+      version: 1, throughMessageUid: 'bad-2', throughTurn: '2',
+      volumes: [{ id: 'v1', fromTurn: 2, throughTurn: '2', throughMessageUid: 'bad-2',
+        text: '【剧情摘要】前情',
+        sourceRange: { kind: 'volume', fromTurn: 2, digest: '' } }]
+    }
+  }
+  const digest = compactionSourceDigests(chat, new Set([2])).get(2).digest
+  chat.compaction.volumes[0].sourceRange.digest = digest
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 1)
+  repairChatTurnOrder(chat)
+  assert.equal(Number(chat.compaction.volumes[0].throughTurn), 3)
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 1)
 })

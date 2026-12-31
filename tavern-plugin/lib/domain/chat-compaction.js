@@ -83,10 +83,23 @@ export function readVerifiedStorySummaries(chat, throughTurn) {
 /** Volumes whose stored source digest verifies against the current chat. */
 export function verifiedCompactionVolumes(chat) {
   if (!Array.isArray(chat?.compaction?.volumes) || !Array.isArray(chat?.messages)) return []
-  const volumes = chat.compaction.volumes.filter(volume => volume?.sourceRange && Number.isSafeInteger(Number(volume.throughTurn)))
+  const normalized = normalizeChatCompaction(chat.compaction)
+  if (!normalized) return []
+  // normalizeChatCompaction drops empty volumes and coerces turn numbers; keep
+  // the raw references aligned with the normalized list so the caller can
+  // refresh the persisted objects without relying on ids.
+  const rawVolumes = chat.compaction.volumes.filter(volume => {
+    if (!volume || typeof volume !== 'object') return false
+    return Boolean(str(volume.text).trim())
+  })
+  const volumes = normalized.volumes.filter(volume => volume.sourceRange && Number.isSafeInteger(volume.throughTurn))
   if (!volumes.length) return []
-  const digests = compactionSourceDigests(chat, new Set(volumes.map(volume => Number(volume.throughTurn))))
-  return volumes.filter(volume => verifiedSource(volume, digests))
+  const digests = compactionSourceDigests(chat, new Set(volumes.map(volume => volume.throughTurn)))
+  return normalized.volumes.flatMap((volume, index) => {
+    if (!volume?.sourceRange || !Number.isSafeInteger(volume.throughTurn) || !verifiedSource(volume, digests)) return []
+    const raw = rawVolumes[index]
+    return raw ? [raw] : []
+  })
 }
 
 /** Rebind previously verified source digests after a turn-number repair. */

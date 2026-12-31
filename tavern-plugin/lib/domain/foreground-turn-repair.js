@@ -567,32 +567,58 @@ function pendingAgentInputs(agent) {
 }
 
 function resumeAgentInput(agent, captured = []) {
-  if (!agent || typeof agent.send !== 'function' || !agent.inbox) return false
+  if (!agent || !agent.inbox) return false
   const capturedMessages = captured.filter(message => message && typeof message === 'object')
   if (capturedMessages.length === 0) return false
   const wanted = new Set(capturedMessages.map(message => String(message.id)))
   const pending = pendingAgentInputs(agent)
-  const byId = new Map()
-  for (const item of pending) {
-    const id = String(item.message?.id)
-    if (!wanted.has(id)) continue
-    byId.set(id, item)
-    if (typeof agent.inbox.remove === 'function') agent.inbox.remove(item.message.id)
-  }
-  const ordered = []
+  const pendingIds = new Set(pending.map(item => String(item.message?.id)))
+  const missing = []
   const seen = new Set()
   for (const message of capturedMessages) {
     const id = String(message.id)
     if (seen.has(id)) continue
     seen.add(id)
-    ordered.push(byId.get(id) || { message, target: 'next-turn' })
+    if (!pendingIds.has(id)) missing.push(message)
   }
-  if (ordered.length === 0) return false
-  // Only messages from the rejected turn are touched. Unrelated queued input
-  // keeps its position and boundary. The first captured message wakes the
-  // driver; the rest stay queued so one rejected turn produces one execution.
-  ordered.forEach((item, index) => agent.send(item.message, item.target, index === 0))
-  return true
+  const retained = pending.some(item => wanted.has(String(item.message?.id)))
+  if (typeof agent.wakeDriver === 'function') {
+    // Host-retained input is already in its original queue position. Put only
+    // missing input at the head of next-turn, then wake without moving the
+    // retained message or touching unrelated entries.
+    if (missing.length) {
+      if (typeof agent.inbox.prepend === 'function') {
+        for (let index = missing.length - 1; index >= 0; index--) agent.inbox.prepend('next-turn', missing[index])
+      } else if (typeof agent.send === 'function') {
+        for (const message of missing) agent.send(message, 'next-turn', false)
+      } else return false
+    }
+    agent.wakeDriver()
+    return true
+  }
+  if (typeof agent.send !== 'function') return false
+  // Fallback for hosts without wakeDriver: re-queue from the earliest retained
+  // slot in each boundary, preserving the original order of that boundary.
+  let woke = false
+  for (const target of ['next-step', 'next-turn']) {
+    const list = target === 'next-turn' ? agent.inbox.nextTurn : agent.inbox.nextStep
+    if (!Array.isArray(list)) continue
+    const start = list.findIndex(message => wanted.has(String(message.id)))
+    if (start < 0) continue
+    const tail = list.slice(start)
+    for (const message of tail) {
+      if (typeof agent.inbox.remove === 'function') agent.inbox.remove(message.id)
+    }
+    for (const message of tail) {
+      agent.send(message, target, !woke)
+      woke = true
+    }
+  }
+  for (const message of missing) {
+    agent.send(message, 'next-turn', !woke)
+    woke = true
+  }
+  return woke || retained
 }
 
 function agentIsIdle(agent) {
