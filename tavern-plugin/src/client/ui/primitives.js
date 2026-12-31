@@ -684,6 +684,86 @@ function attachDomSlidingIndicator(container, options) {
     return { update: update, dispose: dispose };
 }
 
+// Host tabs can be replaced without a React unmount on our side. Watch only
+// their rows for selection changes and discover new rows in added subtrees.
+function watchHostTabRows(doc, { selector, attributes, indicator, layout, subscribe, ignoreSessions }) {
+    const view = doc?.defaultView, Observer = view?.MutationObserver;
+    if (!doc?.body || !Observer) return () => {};
+    const rows = new Map();
+    // data-sidebar-drawer is on the entire mobile shell, including its chat header.
+    const ignored = "[data-chat-flow], [data-conversation-scroll], [data-sidebar-right-panel], [data-dsh-bottom-panel], [data-sidebar-scrollport]"
+        + (ignoreSessions ? ", [data-conversation-session]" : "");
+    const isIndicator = node => node.nodeType === 1 && node.hasAttribute("data-dsh-host-tab-indicator");
+    let frame = 0, animate = false;
+    function release(entry) {
+        entry.observer.disconnect();
+        entry.indicator.dispose();
+    }
+    function update() {
+        frame = 0;
+        const allowAnimate = animate;
+        animate = false;
+        for (const [row, entry] of rows) {
+            if (row.isConnected) continue;
+            release(entry);
+            rows.delete(row);
+        }
+        if (!rows.size) return;
+        layout?.(rows.keys());
+        for (const entry of rows.values()) entry.indicator.update(allowAnimate);
+    }
+    function schedule(allowAnimate) {
+        if (allowAnimate) animate = true;
+        if (!frame) frame = view.requestAnimationFrame ? view.requestAnimationFrame(update) : view.setTimeout(update, 0);
+    }
+    function watch(row) {
+        if (rows.has(row) || !row.isConnected) return;
+        const slider = attachDomSlidingIndicator(row, indicator(row));
+        const observer = new Observer(records => {
+            // Ignore our own indicator insertions and theme class updates.
+            for (const record of records) {
+                if (isIndicator(record.target)) continue;
+                if (record.type === "childList" && [...record.addedNodes, ...record.removedNodes].every(isIndicator)) continue;
+                schedule(true);
+                break;
+            }
+        });
+        observer.observe(row, { childList: true, subtree: true, attributes: true, attributeFilter: attributes });
+        rows.set(row, { observer, indicator: slider });
+        schedule(false);
+    }
+    const bodyObserver = new Observer(records => {
+        for (const row of rows.keys()) {
+            if (!row.isConnected) { schedule(false); break; }
+        }
+        // Streaming chat updates and sidebar redraws never require a document scan.
+        const skipped = new Map();
+        for (const { target, addedNodes } of records) {
+            if (!addedNodes.length) continue;
+            if (!skipped.has(target)) skipped.set(target, Boolean(target.closest(ignored)));
+            if (skipped.get(target)) continue;
+            for (const node of addedNodes) {
+                if (node.nodeType !== 1 || isIndicator(node)) continue;
+                if (node.matches(selector)) watch(node);
+                if (node.firstElementChild) for (const row of node.querySelectorAll(selector)) watch(row);
+            }
+        }
+    });
+    bodyObserver.observe(doc.body, { childList: true, subtree: true });
+    for (const row of doc.querySelectorAll(selector)) watch(row);
+    const unsubscribe = subscribe?.(() => schedule(false));
+    return function () {
+        unsubscribe?.();
+        bodyObserver.disconnect();
+        rows.forEach(release);
+        rows.clear();
+        if (frame) {
+            if (view.cancelAnimationFrame) view.cancelAnimationFrame(frame);
+            else view.clearTimeout(frame);
+        }
+    };
+}
+
 // Tabs and single-choice rows share one Tab stop. Use item positions for
 // keyboard focus so ids need not be CSS selectors and disabled items are skipped.
 function dshChoiceNavigation(count, selected, disabledAt, select, vertical = false) {

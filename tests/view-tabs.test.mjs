@@ -13,7 +13,8 @@ import {
 } from '../tavern-plugin/lib/domain/tavern-settings.js'
 
 const client = await readClientSource()
-const moduleSource = await readFile(new URL('../tavern-plugin/src/client/modules/view-tabs.js', import.meta.url), 'utf8')
+const moduleSource = (await Promise.all(['ui/primitives', 'modules/view-tabs'].map(file =>
+  readFile(new URL('../tavern-plugin/src/client/' + file + '.js', import.meta.url), 'utf8')))).join('\n')
 
 const TAB_ENTRIES = [
   { id: 'chat', label: '对话' },
@@ -53,7 +54,7 @@ function loadModule(extra = {}) {
   return context.api
 }
 
-function tabRow(dom, labels = ['对话', '轨迹', '完整上下文', '画廊', '精修'], active = '画廊') {
+function tabRow(dom, labels = ['对话', '轨迹', '完整上下文', '画廊', '精修'], active = '画廊', parent = dom.window.document.body) {
   const row = dom.window.document.createElement('div')
   row.setAttribute('data-conversation-tabs', '')
   for (const label of labels) {
@@ -63,7 +64,7 @@ function tabRow(dom, labels = ['对话', '轨迹', '完整上下文', '画廊', 
     button.textContent = label
     row.appendChild(button)
   }
-  dom.window.document.body.appendChild(row)
+  parent.appendChild(row)
   return row
 }
 
@@ -139,6 +140,39 @@ test('没启用生图也能打开默认画廊，仍可从顶栏设置隐藏', t 
     assert.equal(fallbackClicks, 1)
   } finally { dispose() }
   assert.equal(onPreferencesChange, undefined)
+})
+
+test('手机抽屉布局能发现晚挂载的会话顶栏，重挂时释放旧高亮，正文更新不触发布局', async t => {
+  const dom = new JSDOM('<div data-sidebar-drawer><header></header><main data-chat-flow></main></div>', { pretendToBeVisual: true })
+  t.after(() => dom.window.close())
+  const { document, requestAnimationFrame } = dom.window
+  const header = document.querySelector('header')
+  const flush = async () => {
+    await Promise.resolve() // 让 MutationObserver 先排入布局回调
+    await new Promise(resolve => requestAnimationFrame(resolve))
+  }
+  let layouts = 0
+  const api = loadModule({ displayPreferences: { snapshot() { layouts++; return {} } } })
+  const dispose = api.installTavernViewTabLayout({ document, slots: { entries: () => TAB_ENTRIES.map(options => ({ options })) } })
+  const indicator = '[data-dsh-host-tab-indicator]'
+  const first = tabRow(dom, undefined, '对话', header)
+  await flush()
+  assert.equal(styleOf(first)[0].id, 'chat')
+  assert.equal(first.querySelectorAll(indicator).length, 1)
+  document.querySelector('main').innerHTML = '<span>正文</span>'
+  await flush()
+  assert.equal(layouts, 1)
+  const wrapper = document.createElement('div')
+  const second = tabRow(dom, undefined, '画廊', wrapper)
+  header.replaceChildren(wrapper)
+  await flush()
+  assert.equal(first.querySelector(indicator), null)
+  assert.equal(second.querySelectorAll(indicator).length, 1)
+  dispose()
+  assert.equal(second.querySelector(indicator), null)
+  tabRow(dom, undefined, '对话', header)
+  await flush()
+  assert.equal(header.querySelector(indicator), null)
 })
 
 test('客户端清单读取时也把对话补到首位，旧配置或手改配置不会把它删掉', () => {

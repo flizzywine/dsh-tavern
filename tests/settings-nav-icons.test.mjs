@@ -4,7 +4,8 @@ import test from 'node:test'
 import vm from 'node:vm'
 import { JSDOM } from 'jsdom'
 
-const source = readFileSync(new URL('../tavern-plugin/src/client/settings-nav-icons.js', import.meta.url), 'utf8')
+const source = ['ui/primitives', 'settings-nav-icons'].map(file =>
+  readFileSync(new URL('../tavern-plugin/src/client/' + file + '.js', import.meta.url), 'utf8')).join('\n')
 const load = () => { const context = {}; vm.runInNewContext(source + '\nthis.css = settingsNavIconCss; this.install = installSettingsNavIcons;', context); return context }
 const entry = (id, order) => ({ options: { id, order } })
 
