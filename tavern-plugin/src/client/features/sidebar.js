@@ -327,6 +327,25 @@
             const askUpdateConfirmRef = React.useRef(askUpdateConfirm);
             askUpdateConfirmRef.current = askUpdateConfirm;
 			const collapsed = props.collapsed;
+			const pendingNewRef = React.useRef(null);
+			const pendingExpandRef = React.useRef(false);
+			function cancelPendingNew() {
+				pendingExpandRef.current = false;
+				if (pendingNewRef.current !== null) {
+					window.clearTimeout(pendingNewRef.current);
+					pendingNewRef.current = null;
+				}
+			}
+			React.useEffect(function () {
+				if (!collapsed) {
+					pendingExpandRef.current = false;
+				} else if (!pendingExpandRef.current) {
+					cancelPendingNew();
+				}
+			}, [collapsed]);
+			React.useEffect(function () {
+				return cancelPendingNew;
+			}, []);
 			const nativeDismiss = React.useRef(null);
 			// 0.2 hosts dropped the snapshot's top-level current; the main view's retain names it now.
 			const current = props.useSessions(function (state) { return mainSessionId(state) || ""; });
@@ -387,6 +406,7 @@
 			const workbenchPanel = React.useRef(null);
 			const pickerOpener = React.useRef(null);
 			const [workbenchVisit, setWorkbenchVisit] = React.useState(0);
+			const workbenchSession = React.useRef({ open: false, id: 0 });
 			const [moreWorkbenchTasksOpen, setMoreWorkbenchTasksOpen] = React.useState(false);
 			const [pluginWorkbenchTasks, setPluginWorkbenchTasks] = React.useState([]);
 			const [workbenchTasksLoaded, setWorkbenchTasksLoaded] = React.useState(false);
@@ -1207,12 +1227,15 @@
 				void refreshWorkbenchTasks();
 			}, [picking, uiMode]);
 			function openPicker(opener) {
+				cancelPendingNew();
 				sidebarStartupHandled = true;
-				if (!picking) {
+				if (uiMode === "card" ? !workbenchSession.current.open : !picking) {
 					pickerOpener.current = opener ?? document.activeElement;
+				}
+				if (!picking && desktop && uiMode === "card") {
 					// Reopening during the exit animation starts a fresh plugin view.
 					// Going to a child page and back stays in the same visit.
-					if (desktop && uiMode === "card") setWorkbenchVisit(n => n + 1);
+					setWorkbenchVisit(n => n + 1);
 				}
 				setMenuSession(null);
 				setCardEntry("");
@@ -1220,6 +1243,9 @@
 				setError("");
 				setCardImportStatus("");
 				setPicking(true);
+				loadPickerCards();
+			}
+			function loadPickerCards() {
 				setCardsLoading(true);
 				// Agent tools and external file edits do not emit browser-local data events.
 				void call("listCards").then(function (result) {
@@ -1230,7 +1256,9 @@
 			}
 			function closePicker(navigate) {
 				if (busy || workbenchLaunching.current) return;
+				cancelPendingNew();
 				workbenchHome.current = null;
+				workbenchSession.current.open = false;
 				nativeDismiss.current?.("picker", navigate !== true);
 				cardBatch.reset();
 				setPendingChatImport(null);
@@ -2034,6 +2062,7 @@
 				return (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: item.cardName }) : (item.cardName + "的新对话"));
 			}
 			async function switchMode(nextMode, showPanel) {
+				cancelPendingNew();
 				setUiMode(nextMode); setPicking(false); setMenuSession(null);
 				// Back to the conversation last used in that mode, not the newest created (#220).
 				const first = unarchivedHistory.filter(function (item) {
@@ -2074,6 +2103,7 @@
 			}, [history, unarchivedHistory, current, busy, picking, pendingOpen]);
 
 			async function switchToPlay(showPanel) {
+				cancelPendingNew();
 				setUiMode("play"); setPicking(false); setMenuSession(null); setBusy(true); setError("");
                 if (openingPicker) {
                     showPanel?.("picker"); setPicking(true); setBusy(false); return;
@@ -2248,10 +2278,27 @@
 				return typeof Icon === "function" ? h(Icon, { size: size }) : fallback;
 			};
 			function newFromCollapsedSidebar() {
+				const sessionId = workbenchSession.current.id;
+				const opener = newBtnTextRef.current?.closest("button");
+				if (uiMode === "card") {
+					pickerOpener.current = opener;
+					if (picking) {
+						setMenuSession(null);
+						setCardEntry("");
+						setMoreWorkbenchTasksOpen(false);
+						setError("");
+						setCardImportStatus("");
+					}
+				}
 				props.toggleSidebar();
-				window.setTimeout(function () {
+				cancelPendingNew();
+				pendingExpandRef.current = true;
+				pendingNewRef.current = window.setTimeout(function () {
+					pendingNewRef.current = null;
+					pendingExpandRef.current = false;
 					if (activePluginMode) launchPluginMode(activePluginMode);
-					else openPicker();
+					else if (workbenchSession.current.open) loadPickerCards();
+					else if (workbenchSession.current.id === sessionId) openPicker(opener);
 				}, 180);
 			}
 			const collapsedSidebar = collapsed ? h(React.Fragment, null,
@@ -2899,6 +2946,11 @@
 				...pluginWorkbenchTasks.filter(entry => !entry.modeTab)
 			].sort((a, b) => a.order - b.order);
 			const workbenchOpen = !collapsed && picking && uiMode === "card";
+			// Expansion can reopen the picker without openPicker. Keep the exiting key until the next opening edge.
+			const sessionId = workbenchSession.current.id + Number(workbenchOpen && !workbenchSession.current.open);
+			React.useLayoutEffect(function () {
+				workbenchSession.current = { open: workbenchOpen, id: sessionId };
+			}, [workbenchOpen, sessionId]);
 			const workbenchPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(workbenchOpen, 120) : { mounted: workbenchOpen, leaving: false };
 			const playPickerVisible = !collapsed && picking && uiMode === "play" && !cardUpdate.open;
 			const playPickerPresence = typeof useLeavingPresence === "function" ? useLeavingPresence(playPickerVisible, 120) : { mounted: playPickerVisible, leaving: false };
@@ -2918,7 +2970,7 @@
 						opener.focus({ preventScroll: true });
 					}
 				};
-			}, [activePicker]);
+			}, [activePicker, sessionId]);
 			React.useLayoutEffect(function () {
 				if (activePicker !== playPanel || !browsingCards) return;
 				const panel = playPanel.current;
@@ -2926,7 +2978,7 @@
 			}, [activePicker, browsingCards]);
 			React.useLayoutEffect(function () {
 				if (workbenchOpen) focusWorkbenchDialog(workbenchPanel.current);
-			}, [workbenchOpen, cardEntry, taskRenderer]);
+			}, [workbenchOpen, sessionId, cardEntry, taskRenderer]);
 			function pickerDialogKeys(event) {
 				const panel = event.currentTarget;
 				const dialogSelector = '[role="dialog"], [role="alertdialog"], dialog';
@@ -2960,7 +3012,7 @@
 				}
 			}
 			// Rotate the actions when the renderer or page changes, even when the renderer stays mounted.
-			const homeScope = React.useMemo(() => ({}), [workbenchOpen, cardEntry, taskRenderer]);
+			const homeScope = React.useMemo(() => ({}), [workbenchOpen, sessionId, cardEntry, taskRenderer]);
 			React.useLayoutEffect(function () {
 				workbenchHome.current = workbenchOpen && !cardEntry && !busy ? { scope: homeScope, tasks: workbenchTasks, closePicker, newCardConversation } : null;
 				return () => { workbenchHome.current = null; };
@@ -3285,7 +3337,7 @@
 				),
 				!collapsed ? historyManagerPanel : null,
 				!collapsed && (openingPicker || (picking && uiMode === "play") || playPickerPresence.leaving) ? portalOverlay(h("div", { key: "play-picker", className: "dsh-tavern-picker-overlay", "data-leaving": playPickerPresence.leaving ? "true" : undefined, "aria-hidden": playPickerPresence.leaving ? true : undefined, style: { display: playPickerPresence.mounted ? undefined : "none" }, onMouseDown: function (event) { if (!playPickerPresence.leaving && event.target === event.currentTarget) closePicker(); } }, playPickerPresence.leaving && lastPlayPickerRef.current ? lastPlayPickerRef.current : (lastPlayPickerRef.current = playPicker))) : null,
-                workbenchPresence.mounted ? portalOverlay(h("div", { key: "card-picker", className: "dsh-tavern-picker-overlay", "data-leaving": workbenchPresence.leaving ? "true" : undefined, "aria-hidden": workbenchPresence.leaving ? true : undefined, onMouseDown: function (event) { if (!workbenchPresence.leaving && event.target === event.currentTarget) closePicker(); } }, workbenchPresence.leaving && lastCardPickerRef.current ? lastCardPickerRef.current : (lastCardPickerRef.current = cardPicker))) : null,
+                workbenchPresence.mounted ? portalOverlay(h("div", { key: "card-picker-" + sessionId, className: "dsh-tavern-picker-overlay", inert: workbenchPresence.leaving, "data-leaving": workbenchPresence.leaving ? "true" : undefined, "aria-hidden": workbenchPresence.leaving ? true : undefined, onMouseDown: function (event) { if (!workbenchPresence.leaving && event.target === event.currentTarget) closePicker(); } }, workbenchPresence.leaving && lastCardPickerRef.current ? lastCardPickerRef.current : (lastCardPickerRef.current = cardPicker))) : null,
 				cardZipImport ? cardZipImport.element : null
 			));
 		}
