@@ -226,7 +226,7 @@ curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-arch
 
 #### 原生版 APK（Beta，推荐）
 
-直接安装即玩：[下载 APK（v3.7-rc15）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc15.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
+直接安装即玩：[下载 APK（v3.7-rc16）](https://github.com/flizzywine/dsh-tavern/releases/download/v3.7/dsh-tavern-beta-v3.7-rc16.apk)（或前往 [最新 Release](https://github.com/flizzywine/dsh-tavern/releases/latest) 获取最新版）。
 
 全新底层重构，**彻底告别 Ubuntu + proot 容器与 Termux 命令行**，用 Android 原生 Node 直接驱动酒馆，**流畅度远超容器方案**：
 
@@ -238,7 +238,7 @@ curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-arch
 - **灵动岛与细节优化**：Android 灵动岛可汇总并发会话并优先提示待确认请求，跟踪思考、写作字数、工具、重试、上下文整理和会话配图；键盘改由 WebView 接管调整并只保留一次底部导航安全区，聊天栏保持原位并显示单行草稿预览，独立悬浮输入框接管草稿编辑，聊天页不再随键盘缩放；悬浮输入框新增快捷符号栏、人物/灵感/常用语面板、撤销（长按重做）与展开编辑，并实时渲染列表、粗体和斜体 Markdown；移动端长按发送沿输入卡描边显示重新生成进度，发送后的草稿会交接为真实聊天气泡；浮层退场、灯箱与列表动效进一步顺滑；原生侧栏与原生存档入口同步；进程重建后恢复应用内安装状态，安装失败保留 APK 供重试；修复候选操作栏在会话模式切换时的 hooks 顺序；气泡对话编辑改为独立窗口，不再随键盘缩放聊天页；优化标签滑动与原生侧栏揭示等待链，消除强制重排；修复原生侧栏设置入口重复触感；新增顶层即时过渡遮罩，点击会话立即收起侧栏并播放加载动画，并修复遮罩接管时 StoryLoading 空引用导致的会话空白；同步上游兼容性、安装恢复与旧存档导入修复。
 - **工作台与剧情导演**：工作台联动剧本与对局正文、共享引导队列；新增 play 正文编辑工具，支持编号读取、段落/锚点修改与空白容错，文本补丁在正文、世界书和人物卡之间共享；最新一轮重生成正文会保留版本存档；导演改用世界书直接读写工具，显示上下文用量并支持上下文压缩。
 - **内置 dsh-agy-link**：随包提供 dsh-agy-link 与 Antigravity CLI，可在启动页「高级」按需开启；当前安装包为 arm64。
-- **体积更轻**：去掉整个 Ubuntu 镜像，当前内置 dsh-agy-link 的 arm64 安装包约 **540 MB**（旧容器版约 686 MB）。
+- **体积更轻**：去掉整个 Ubuntu 镜像，当前内置 dsh-agy-link 的 arm64 安装包约 **360 MB**（旧容器版约 686 MB）。
 - **真正离线开箱**：运行依赖、pnpm、元数据缓存及人物卡常用的 20 个 SillyTavern 兼容样式表全部内置，首次启动和打开人物卡无需联网。
 - **无痛两档更新**：日常更新（**哪怕新增或变更了依赖包**）直接在应用内一键增量完成，失败自动回退不坏档；底层运行时升级时整包覆盖安装，存档、人物卡与模型配置全部保留。
 - **原生体验与强保活**：酒馆风格启动页与自适应图标，状态栏随明暗主题自动切换；内置前台服务保活、唤醒锁与异常自动重启，不怕 Android 12+ 杀后台。
@@ -251,7 +251,7 @@ curl -fsSL 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-arch
 | --- | --- | --- |
 | **流畅度与性能** | ✅ **原生直跑、丝滑流畅**，无 proot 拦截损耗，读写/开卡/结算极快、低发热 | ✅ Termux 原生 Node 直跑，无 proot 损耗 |
 | **运行架构** | ✅ Android 原生 Node，无 Ubuntu 容器 | ✅ Termux 原生 Node（与原生版 APK 同一套），无 Ubuntu 容器 |
-| **体积与启动** | ✅ 约 540 MB（arm64，内置 dsh-agy-link）；冷启动 5–6 秒 | ⚠️ 需装 Termux 并手工执行部署脚本 |
+| **体积与启动** | ✅ 约 360 MB（arm64，内置 dsh-agy-link）；冷启动 5–6 秒 | ⚠️ 需装 Termux 并手工执行部署脚本 |
 | **离线开箱** | ✅ 依赖、pnpm、缓存与卡片样式全内置，首启不联网 | ❌ 安装阶段需联网拉取依赖 |
 | **界面与保活** | ✅ 独立全屏 App、原生会话侧栏、自适应状态栏、前台保活+崩溃自愈 | ❌ 终端启动、切外部浏览器，后台易被杀 |
 | **更新体验** | ✅ 应用内一键更新（含依赖变更+失败回退），覆盖留档 | ⚠️ 需重跑脚本或手动命令行维护 |
