@@ -305,6 +305,21 @@ export function createConversationLifecycleModule(options) {
 export function createConversationPrewarmModule(options) {
     let active = null;
     function cancel() { active = null; }
+    function ownerChangedError() {
+        const message = globalThis.__dshTavernT
+            ? globalThis.__dshTavernT("conversationLifecycle.prewarmOwnerChanged")
+            : "会话或工作区已变化，请重新打开开局预览后再开始。";
+        return Object.assign(new Error(message), { code: "TAVERN_PREWARM_OWNER_CHANGED" });
+    }
+    function sameOwner(record, owner) {
+        return record.sessionId === String(owner && owner.sessionId || "")
+            && record.workspaceId === String(owner && owner.workspaceId || "");
+    }
+    function liveOwner() {
+        if (typeof options.currentOwner !== "function") return null;
+        const value = options.currentOwner() || {};
+        return { sessionId: value.sessionId, workspaceId: value.workspaceId };
+    }
     function begin(request) {
         const record = {
             key: String(request.key || ""),
@@ -319,16 +334,15 @@ export function createConversationPrewarmModule(options) {
     async function claim(key, owner = {}) {
         const record = active;
         if (!record || record.key !== String(key || "")) return "";
-        const currentSessionId = String(owner.sessionId || "");
-        const currentWorkspaceId = String(owner.workspaceId || "");
-        if (record.sessionId !== currentSessionId || record.workspaceId !== currentWorkspaceId) {
+        if (!sameOwner(record, owner)) {
             active = null;
-            throw Object.assign(new Error("会话或工作区已变化，请重新打开开局预览后再开始。"), {
-                code: "TAVERN_PREWARM_OWNER_CHANGED"
-            });
+            throw ownerChangedError();
         }
         active = null;
-        return await record.promise;
+        const workspaceId = await record.promise;
+        const after = liveOwner();
+        if (after && !sameOwner(record, after)) throw ownerChangedError();
+        return workspaceId;
     }
     return Object.freeze({ begin, claim, cancel });
 }

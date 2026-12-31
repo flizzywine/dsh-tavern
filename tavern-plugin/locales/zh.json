@@ -2408,6 +2408,7 @@
   "conversationLifecycle.6f80c061": "创建卡片工作台对话",
   "conversationLifecycle.94b02f1e": "Session List Recovery 缺少 {p0} adapter",
   "conversationLifecycle.96df1cb9": "Play Workspace Resolver 缺少 {p0} adapter",
+  "conversationLifecycle.prewarmOwnerChanged": "会话或工作区已变化，请重新打开开局预览后再开始。",
   "conversationLifecycle.96f7e11f": "等待 DSH Session 就绪",
   "conversationLifecycle.9cde6ed3": "准备游玩工作区",
   "conversationLifecycle.b1697ca8": "清理当前空白对话",

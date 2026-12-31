@@ -2408,6 +2408,7 @@
   "conversationLifecycle.6f80c061": "Create Card Workspace Conversation",
   "conversationLifecycle.94b02f1e": "Session List Recovery is missing the {p0} adapter",
   "conversationLifecycle.96df1cb9": "Play Workspace Resolver is missing the {p0} adapter",
+  "conversationLifecycle.prewarmOwnerChanged": "The session or workspace changed. Reopen the opening preview and start again.",
   "conversationLifecycle.96f7e11f": "Waiting for DSH Session to Be Ready",
   "conversationLifecycle.9cde6ed3": "Prepare Play Workspace",
   "conversationLifecycle.b1697ca8": "Clean Up Current Blank Conversation",

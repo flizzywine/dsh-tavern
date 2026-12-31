@@ -993,12 +993,14 @@
 			const initialImportRef = React.useRef(null);
 			const initialImportKindRef = React.useRef("source");
 			const playWorkspaceIdRef = React.useRef(workspaceId);
+			const playCurrentSessionRef = React.useRef(current);
 			const playWorkspaceResolverRef = React.useRef(null);
 			const playPrewarmRef = React.useRef(null);
             const startAttemptsRef = React.useRef(null);
             if (!startAttemptsRef.current) startAttemptsRef.current = createConversationAttemptStore(window.localStorage);
 			const sessionListRecoveryRef = React.useRef(null);
 			playWorkspaceIdRef.current = workspaceId;
+			playCurrentSessionRef.current = current;
 			if (playWorkspaceResolverRef.current === null) {
 				playWorkspaceResolverRef.current = createPlayWorkspaceResolver({
 					currentWorkspaceId: function () { return playWorkspaceIdRef.current; },
@@ -1010,7 +1012,8 @@
                 playPrewarmRef.current = createConversationPrewarmModule({
                     // Opening a card is only a preview: never register the default
                     // resources workspace until the player confirms the start.
-                    resolveWorkspace: function (request) { return playWorkspaceResolverRef.current(request, { allowCreate: false, workspaceId: request.workspaceId }); }
+                    resolveWorkspace: function (request) { return playWorkspaceResolverRef.current(request, { allowCreate: false, workspaceId: request.workspaceId }); },
+                    currentOwner: function () { return { sessionId: playCurrentSessionRef.current, workspaceId: playWorkspaceIdRef.current }; }
                 });
             }
 			if (sessionListRecoveryRef.current === null) {
@@ -1718,9 +1721,15 @@
 					console.info("dsh-tavern: 开始游戏完成", (Date.now() - startedAt) + "ms", preparedWorkspaceId ? "工作区已就绪" : "即时创建");
 				} catch (err) {
 					if (!created && err && err.code === "TAVERN_PREWARM_OWNER_CHANGED") {
-						const id = previousOpeningPicker && previousOpeningPicker.preparationId;
+						const preparationIds = new Set();
+						for (const picker of [previousOpeningPicker, openingPicker]) {
+							const id = picker && picker.preparationId;
+							if (id) preparationIds.add(id);
+						}
 						setOpeningPicker(null);
-						if (id && typeof call === "function") void call("releaseOpeningPreparation", { id: id }).catch(function () {});
+						if (typeof call === "function") {
+							for (const id of preparationIds) void call("releaseOpeningPreparation", { id: id }).catch(function () {});
+						}
 					} else if (!created && !from) setOpeningPicker(previousOpeningPicker);
 					setError((created ? (globalThis.__dshTavernT?.("sidebar.72cd5eba") ?? "游戏已创建，开局消息发送失败：") : String(err && err.phase || (globalThis.__dshTavernT?.("sidebar.ab35f0de") ?? "创建对话")) + (globalThis.__dshTavernT?.("common.8703d7ba") ?? "失败：")) + String(err && err.message || err));
 					if (initialMessage || (from && from.preparationId)) throw err;

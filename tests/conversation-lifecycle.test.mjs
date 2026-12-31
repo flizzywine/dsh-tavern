@@ -236,6 +236,23 @@ test('预热 403 后清空会话时丢弃旧结果，不落到默认目录', asy
   )
 })
 
+test('预热等待期间归属变化时不返回旧工作区', async () => {
+  let currentOwner = { sessionId: 'session-a', workspaceId: 'workspace-a' }
+  let resolveWorkspace
+  const prewarm = createConversationPrewarmModule({
+    currentOwner: () => currentOwner,
+    resolveWorkspace: () => new Promise(resolve => { resolveWorkspace = resolve })
+  })
+  const pending = prewarm.begin({ key: 'card', sessionId: 'session-a', workspaceId: 'workspace-a' })
+  await Promise.resolve()
+  const claiming = prewarm.claim('card', { sessionId: 'session-a', workspaceId: 'workspace-a' })
+  await Promise.resolve()
+  currentOwner = { sessionId: 'session-b', workspaceId: 'workspace-b' }
+  resolveWorkspace('workspace-a')
+  await assert.rejects(() => claiming, error => error.code === 'TAVERN_PREWARM_OWNER_CHANGED')
+  await pending
+})
+
 test('当前会话没有所属工作区时不把列表第一项当默认工作区', () => {
   const host = createConversationHostAdapter({})
   const snapshot = {
