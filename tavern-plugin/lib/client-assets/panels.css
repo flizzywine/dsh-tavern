@@ -227,7 +227,6 @@
 :root[data-dsh-desktop-ui] .dsh-tavern-card-batch .dsh-card-ui-btn:not(.dsh-card-ui-icon-btn) { padding-inline: var(--dsh-ui-space-2); }
 :root[data-dsh-desktop-ui] .dsh-tavern-card-picker.is-gallery .dsh-tavern-card-picker-head { margin-bottom: var(--dsh-ui-space-3); }
 
-/* Status owns the toolbar and labels. Cards and plugins own their bodies. */
 /* A panel action can also live in a form portalled outside the sidebar. */
 :root .dsh-ui-btn.dsh-tavern-btn {
   min-height: var(--dsh-ui-control-height);
@@ -240,6 +239,8 @@
   gap: var(--dsh-ui-space-2);
   min-width: 0;
 }
+
+/* Status owns the toolbar and labels. Cards and plugins own their bodies. */
 :root[data-dsh-desktop-ui] .fork-status-body {
   box-sizing: border-box;
   width: 100%;

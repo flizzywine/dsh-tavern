@@ -115,8 +115,11 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
         testSignals.addEventListener(key, listener)
         return () => testSignals.removeEventListener(key, listener)
       } },
-      effect(run, label) { if (label === section || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
-      (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run() },
+      effect(run, label) {
+        // The shell marks desktop and touch layouts even for pages without a viewport hook.
+        if (label === section || label === 'dsh-tavern: ui controllers' || (stageClient && stageEffects.includes(label)) || (sidebarStart && sidebarEffects.includes(label)) ||
+          (sessionId && label === 'dsh-tavern: player personas tab') || (displayPreferences && label === 'dsh-tavern: global display preferences')) return run()
+      },
       slots: { inject(name, run) { window.__tavernTestSlots.push(name); return run() }, register(_spec, Component) { Settings = Component } }
     }
     window.client.apply(host)

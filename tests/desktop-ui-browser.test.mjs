@@ -233,6 +233,46 @@ test('列表返回按资料本身定位，重排后仍可见，删除或焦点�
   }
 })
 
+async function styleNarrowSidebar(page) {
+  await page.evaluate(() => {
+    document.body.classList.add('dsh-tavern-shell-active')
+    const panel = document.querySelector('main')
+    panel.setAttribute('data-sidebar-right-panel', '')
+    panel.style.cssText = 'width:300px;height:700px'
+  })
+  for (const name of ['tavern', 'theme', 'panels']) await page.addStyleTag({ content: await read('lib/client-assets/' + name + '.css') })
+}
+
+for (const touch of [false, true]) test((touch ? '触屏' : '桌面') + ' Guide 库显示和编辑共用面板按钮高度，取消只丢弃本次草稿', async t => {
+  const { page, calls } = await openTavernSettings(t, {
+    contextOptions: touch ? { hasTouch: true, viewport: { width: 390, height: 844 } } : {},
+    section: 'dsh-tavern: guide library', sessionId: 'game',
+    respond(method) {
+      if (method === 'listGuideLibrary') return { items: [{ id: 'a', name: '场景', guides: ['山顶', '河边'] }] }
+    }
+  })
+  await styleNarrowSidebar(page)
+  const card = page.locator('.dsh-tavern-guide-library')
+  const action = name => card.getByRole('button', { name, exact: true })
+  const checkLayout = async () => {
+    assert.deepEqual(await card.locator('.dsh-tavern-guide-actions button').evaluateAll(all => all.map(el => el.offsetHeight)),
+      Array(3).fill(touch ? 40 : 32))
+    assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth))
+  }
+  await card.waitFor()
+  await checkLayout()
+  await action('修改').click()
+  await checkLayout()
+  await action('添加 Guide').click()
+  assert.ok(await action('保存修改').isDisabled())
+  await card.locator('textarea').last().fill('屋外')
+  assert.ok(await action('保存修改').isEnabled())
+  await action('取消').click()
+  await action('修改').click()
+  assert.deepEqual(await card.locator('textarea').evaluateAll(all => all.map(el => el.value)), ['山顶', '河边'])
+  assert.equal(calls.some(c => /^(?:update|delete|load)GuideLibrary$/.test(c.method)), false)
+})
+
 function openPresetHub(t, { touch, preset, prompts = [], cardPersonas = { items: [] }, respond }) {
   return openTavernSettings(t, {
     contextOptions: touch ? { hasTouch: true, viewport: { width: 390, height: 844 } } : {},
@@ -256,13 +296,7 @@ for (const touch of [false, true]) test((touch ? '触屏' : '桌面') + '预设�
     touch, preset, prompts: [{ name: 'a', label: '示例', text: '用语' }],
     cardPersonas: { items: [{ id: 'a', name: '示例', text: '简练' }], activeId: 'a' }
   })
-  await page.evaluate(() => {
-    document.body.classList.add('dsh-tavern-shell-active')
-    const panel = document.querySelector('main')
-    panel.setAttribute('data-sidebar-right-panel', '')
-    panel.style.cssText = 'width:300px;height:700px'
-  })
-  for (const name of ['tavern', 'theme', 'panels']) await page.addStyleTag({ content: await read('lib/client-assets/' + name + '.css') })
+  await styleNarrowSidebar(page)
   const sections = page.locator('.dsh-tavern-preset-hub-head')
   const row = page.locator('.dsh-tavern-preset-row-main')
   const back = page.locator('.dsh-ui-panel-back')

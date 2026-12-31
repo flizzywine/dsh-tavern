@@ -87,10 +87,10 @@
                         }
                     },
                         skillDraft ? h("div", { className: "dsh-ui-actions" },
-                            h("button", { className: "dsh-tavern-btn", onClick: () => setSkillPreview(!skillPreview) }, skillPreview ? (globalThis.__dshTavernT?.("skills.3a481bc7") ?? "继续编辑") : (globalThis.__dshTavernT?.("skills.de61aa8e") ?? "预览")),
-                            h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: () => setSkillDraft(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-                            h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: () => run(async () => { await rpc("editSkill", { name: opened.skill.name, content: skillDraft.skill.content, references: skillDraft.references }, props.sessionId); setOpened(await rpc("getSkill", { name: opened.skill.name }, props.sessionId)); setSkillDraft(null); await refresh(); }) }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))
-                        ) : h("button", { className: "dsh-tavern-btn", onClick: () => { setSkillPreview(false); setSkillDraft(JSON.parse(JSON.stringify(opened))); } }, (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑"))),
+                            h(DshButton, { panel: true, onClick: () => setSkillPreview(!skillPreview) }, skillPreview ? (globalThis.__dshTavernT?.("skills.3a481bc7") ?? "继续编辑") : (globalThis.__dshTavernT?.("skills.de61aa8e") ?? "预览")),
+                            h(DshButton, { panel: true, disabled: busy, onClick: () => setSkillDraft(null) }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+                            h(DshButton, { panel: true, disabled: busy, onClick: () => run(async () => { await rpc("editSkill", { name: opened.skill.name, content: skillDraft.skill.content, references: skillDraft.references }, props.sessionId); setOpened(await rpc("getSkill", { name: opened.skill.name }, props.sessionId)); setSkillDraft(null); await refresh(); }) }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))
+                        ) : h(DshButton, { panel: true, onClick: () => { setSkillPreview(false); setSkillDraft(JSON.parse(JSON.stringify(opened))); } }, (globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑"))),
                     error ? h("p", { role: "alert", className: "dsh-tavern-dock-error" }, error) : null,
                     h("div", { className: "dsh-tavern-resource-body dsh-tavern-skill-content" },
                         !skillDraft && opened.skill.description ? h("p", { className: "dsh-ui-panel-subtitle" }, opened.skill.description) : null,
@@ -110,8 +110,8 @@
 					title, help: h(HelpTip, { label: globalThis.__dshTavernT?.("common.b6f80951", { p0: title }) ?? title + "说明" }, hint)
 				},
 					h("input", { ref: importInput, type: "file", accept: ".md,.zip,text/markdown,application/zip", hidden: true, onChange: event => { const file = event.target.files && event.target.files[0]; event.target.value = ""; run(() => importSkill(file)); } }),
-					h("button", { className: "dsh-tavern-btn", disabled: busy, title: (globalThis.__dshTavernT?.("skills.8efc7d3d") ?? "导入 SKILL.md，或包含 SKILL.md 与 references/ 的文件夹压缩包"), onClick: () => importInput.current && importInput.current.click() }, (globalThis.__dshTavernT?.("skills.b44d3227") ?? "导入 Skill")),
-					h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: () => run(refresh) }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))),
+					h(DshButton, { panel: true, disabled: busy, title: (globalThis.__dshTavernT?.("skills.8efc7d3d") ?? "导入 SKILL.md，或包含 SKILL.md 与 references/ 的文件夹压缩包"), onClick: () => importInput.current && importInput.current.click() }, (globalThis.__dshTavernT?.("skills.b44d3227") ?? "导入 Skill")),
+					h(DshButton, { panel: true, disabled: busy, onClick: () => run(refresh) }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))),
 				h(SearchBox, {
 					bare: true, panel: true, inputRef: search,
 					label: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索") + " Skill",

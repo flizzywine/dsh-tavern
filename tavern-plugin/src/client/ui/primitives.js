@@ -177,6 +177,7 @@ function DshButton(props) {
         disabled: Boolean(p.disabled || p.loading),
         title: p.title,
         "aria-label": p.ariaLabel || p["aria-label"],
+        "aria-expanded": p["aria-expanded"],
         "aria-pressed": p.pressed != null ? Boolean(p.pressed) : p["aria-pressed"],
         onClick: p.onClick,
         ref: p.buttonRef,

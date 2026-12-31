@@ -187,7 +187,8 @@ test('正则库页面：三来源、开关、本局覆盖、新建与试运行',
   // multi-select: a row checkbox selects without expanding the row, select-all follows the current filters
   const presetRow = page.locator('.dsh-tavern-rx-row.src-preset')
   assert.equal(await presetRow.getByRole('checkbox').count(), 0)
-  await page.getByRole('button', { name: '批量操作', exact: true }).click()
+  await page.getByRole('button', { name: '批量操作', exact: true, expanded: false }).click()
+  assert.ok(await page.getByRole('button', { name: '完成', exact: true, expanded: true }).isVisible())
   await presetRow.locator('.dsh-tavern-rx-select input').click()
   await page.waitForFunction(() => document.querySelector('.dsh-tavern-rx-bulk-count')?.textContent === '已选 1 条')
   assert.equal(await presetRow.locator('.dsh-tavern-rx-row-head').getAttribute('aria-expanded'), 'false')
