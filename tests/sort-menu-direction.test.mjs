@@ -22,7 +22,7 @@ for(const name of ['figure','spine','import','voice','opening','character','entr
 // the shared Spinner is bundled before the asset views (main.js).
 // new settings controls use the same production declaration validator.
 for(const name of ['asset-pack-widgets.js','widget-contracts.cjs','widget-settings-ui.js','mod-library.js','mod-page.js','mod-config-pages.js','mod-settings.js'] /* mod library lives inside the pack UI closure */){const included=await readFile(new URL('../tavern-plugin/src/client/'+name,import.meta.url),'utf8');source=source.replace('// @include '+name,()=>included)}
-const shared = await Promise.all(['hidden-confirms.js', 'spinner.js', 'inline-field.js', 'mod-config-ui.js', 'browser-speech.cjs'].map(file => readFile(clientSourceUrl(file), 'utf8')))
+const shared = await Promise.all(['hidden-confirms.js', 'spinner.js', 'ui/primitives.js', 'inline-field.js', 'mod-config-ui.js', 'browser-speech.cjs'].map(file => readFile(clientSourceUrl(file), 'utf8')))
 source = [...shared, source].join('\n')
 
 // 世界书库与条目共用的排序菜单：可以显式选方向，也可以再点当前项反向。

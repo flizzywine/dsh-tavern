@@ -14,10 +14,6 @@ function resolveHeaderMenuCreatePortal() {
 	return null;
 }
 
-function canPortalHeaderMenu() {
-	return Boolean(typeof document !== "undefined" && document.body && resolveHeaderMenuCreatePortal());
-}
-
 function portalHeaderMenu(node) {
 	if (!node) return null;
 	const createPortal = resolveHeaderMenuCreatePortal();

@@ -2,6 +2,7 @@
 // 不再独立成行或挂 .ap-ui 整页背景（避免在深色主题/背景图上出现实心黑条），
 // 移动端随操作栏一并收起/展开，且弹出菜单通过 TopLayer（.ap-ui.ap-layer）浮层挂载到 body，不被横滑容器裁剪。
 import test from 'node:test'
+import { sourceFunction } from './fixtures/source-function.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -212,7 +213,8 @@ test('TavernScriptButtonMenu 无按钮不渲染，有按钮时浮层菜单挂载
   const widgetsStart = client.indexOf('function popoverPlace(')
   const widgetsEnd = client.indexOf('function cellTouchInput(')
   assert.ok(widgetsStart > 0 && widgetsEnd > widgetsStart, '定位 Popover 实现')
-  const popoverSlice = client.slice(widgetsStart, widgetsEnd)
+  const primitives = await readFile(new URL('../tavern-plugin/src/client/ui/primitives.js', import.meta.url), 'utf8')
+  const popoverSlice = sourceFunction(primitives, 'placeFloating') + '\n' + client.slice(widgetsStart, widgetsEnd)
 
   const menuStart = client.indexOf('const EMPTY_SCRIPT_OWNER_SNAPSHOT=')
   const menuEnd = client.indexOf('function TavernScriptRuntime(')

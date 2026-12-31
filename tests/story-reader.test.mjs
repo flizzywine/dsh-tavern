@@ -120,7 +120,7 @@ test('移动顶栏在快捷入口折叠、移除更多后仍能从全屏右侧�
   await page.evaluate(() => send('close'))
   await page.addStyleTag({ content: source('../../lib/client-assets/theme.css') })
   await page.addScriptTag({ content: [
-    source('features/conversation-header.js'), source('tab-icons.js'),
+    source('ui/header-menu-portal.js'), source('features/conversation-header.js'), source('tab-icons.js'),
     slice('modules/sidebar-start.js', 'const TAVERN_START_ICON_PATHS', 'function tavernStartGroups'),
     slice('modules/sidebar-start.js', 'const TAVERN_HEADER_MOBILE_LIMIT', 'function tavernMobileHeader'),
     slice('phone-play.js', 'const PHONE_ICONS', 'function phoneModFullscreenOn'),
@@ -378,7 +378,8 @@ test('阅读页保留段间插图、玩家附件和楼末图片，点图预览�
   await article.locator('summary').tap()
   const input = article.locator('input')
   await input.focus()
-  await input.press('End')
+  // End can scroll the page instead of moving the caret on macOS.
+  await input.evaluate(el => el.setSelectionRange(el.value.length, el.value.length))
   await input.press('ArrowLeft')
   assert.equal(await input.evaluate(node => node.selectionStart), 1)
   assert.equal(await page.locator('.dsh-reader-settings').count(), 0)

@@ -25,6 +25,7 @@ test('header owns popup dismissal, saves configured display and releases listene
     tavernHeaderMobileFold: () => [], tavernHeaderMobileCapacity: () => 3,
     displayPreferences: { save: async value => saved.push(value) }, tavernErrorHub: { report: assert.fail },
   })
+  vm.runInContext(portalSource, context)
   vm.runInContext(source, context)
   const { HeaderItems } = context.createTavernHeaderFeature({ StatusAction: () => React.createElement('button', null, '状态'), ExportAction: () => null })
   const root = createRoot(dom.window.document.querySelector('main'))
