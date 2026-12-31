@@ -238,9 +238,12 @@ export function createPaperWeb(deps) {
   const customInspectPack = typeof deps.inspectPackFile === 'function' ? deps.inspectPackFile : null
   const customOpenWorkbench = typeof deps.onOpenWorkbench === 'function' ? deps.onOpenWorkbench : null
   const h = React.createElement
-  // 独立插件也可以挂在尚未提供 components.Switch 的旧宿主上。
+  // 独立插件仍支持尚未提供共享表单控件的旧宿主。
   const Switch = deps.Switch || function NativeSwitch({ id, label, checked, onChange }) {
     return h('input', { id, type: 'checkbox', role: 'switch', 'aria-label': label, checked, onChange: e => onChange(e.target.checked) })
+  }
+  const SearchBox = deps.SearchBox || function NativeSearch({ label, inputClassName, value, onChange }) {
+    return h('input', { type: 'search', 'aria-label': label, placeholder: label, className: inputClassName, value, onChange: e => onChange(e.target.value) })
   }
   function SwitchRow({ label, checked, onChange }) {
     const id = React.useId()
@@ -1035,12 +1038,9 @@ export function createPaperWeb(deps) {
             style: { marginBottom: '8px' },
             onClick: () => pushPage({ page: 'studio', widgetId: '' })
           }, '打开小组件设计工坊'),
-          h('input', {
-            type: 'search',
-            className: 'pt-mgr-input',
-            placeholder: '搜索名称、触发词或别名',
-            value: search,
-            onChange: e => setSearch(e.target.value)
+          h(SearchBox, {
+            bare: true, panel: true, inputClassName: 'pt-mgr-input',
+            label: '搜索名称、触发词或别名', value: search, onChange: setSearch
           }),
           availableCategories.length > 1 && h('div', { className: 'pt-mgr-strip', style: { marginTop: '8px' } },
             ['', ...availableCategories].map(cat => h('button', {

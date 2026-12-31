@@ -679,7 +679,7 @@ window.__ModuleLoader__.load({
 					error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 					notice ? h("div", { className: "dsh-tavern-question-sub dsh-tavern-mobile-import-notice", role: "status" }, notice) : null,
 					h("div", { className: "dsh-tavern-mobile-import-tools" },
-						h("input", { className: "dsh-tavern-mobile-import-search", type: "search", value: filter, placeholder: (globalThis.__dshTavernT?.("main.ab99db5a") ?? "筛选文件名"), disabled: busy, onChange: function (event) { setFilter(event.target.value); } }),
+						h(SearchBox, { panel: true, bare: true, inputClassName: "dsh-tavern-mobile-import-search", value: filter, label: (globalThis.__dshTavernT?.("main.ab99db5a") ?? "筛选文件名"), disabled: busy, onChange: setFilter }),
 						h("select", { className: "dsh-tavern-mobile-import-sort", value: sort, disabled: busy, "aria-label": (globalThis.__dshTavernT?.("main.3bf3689a") ?? "排序方式"), onChange: function (event) { const value = event.target.value; setSort(value); saveMobileImportSort(value); } },
 							MOBILE_IMPORT_SORTS.map(function (option) { return h("option", { key: option.id, value: option.id }, option.label); }))),
 					selecting ? h("div", { className: "dsh-tavern-mobile-import-selection" },
@@ -1495,7 +1495,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include modules/story-transition-cover.js
 // @include-esm paper/client.js as paperWebModule
 const paperWeb = paperWebModule.createPaperWeb({
-    React, rpc, LargeModal, Switch, useSessionCardField, subscribePackChanges,
+    React, rpc, LargeModal, Switch, SearchBox, useSessionCardField, subscribePackChanges,
     loadScript: forkLoadScript, loadPixi: loadPixiRuntime,
     createRoot: element => require('react-dom/client').createRoot(element)
 });

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
+import { clientControls } from './fixtures/native-controls.mjs'
 import { fileURLToPath } from 'node:url'
 
 // 「从手机下载目录导入」对话框的行为回归测试。
@@ -60,9 +61,9 @@ function createComponent(options = {}) {
   const imported = []
   const rpcCalls = []
   const failures = new Set(options.failures || [])
-  const factory = new Function('React', 'rpcWithTimeout', 'rpc', 'importTavernPasswordCard', 'Spinner', 'EmptyState', 'dshCardButton', 'dshCardIcon', componentSource() + '\nreturn { MobileCardImportButton, MOBILE_IMPORT_SORTS };')
+  const factory = new Function('React', 'SearchBox', 'rpcWithTimeout', 'rpc', 'importTavernPasswordCard', 'Spinner', 'EmptyState', 'dshCardButton', 'dshCardIcon', componentSource() + '\nreturn { MobileCardImportButton, MOBILE_IMPORT_SORTS };')
   const { MobileCardImportButton, MOBILE_IMPORT_SORTS } = factory(
-    React,
+    React, clientControls(React).SearchBox,
     async function () { return options.catalog === undefined ? CATALOG : options.catalog },
     async function (method, args) {
       rpcCalls.push(args.id)
@@ -125,6 +126,7 @@ test('多选：勾选、跨筛选累计、全选与清空', async function () {
   assert.deepEqual(selectedNames(), [second], '再点一次取消勾选')
 
   const search = () => dialog().querySelector('.dsh-tavern-mobile-import-search')
+  assert.equal(search().getAttribute('aria-label'), '筛选文件名')
   await act(async () => { setValue(search(), 'Collection') })
   assert.equal(rows().length, 1, '筛选到单行')
   assert.equal(selectedNames().length, 0, '该行未被勾选')
