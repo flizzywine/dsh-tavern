@@ -1407,9 +1407,9 @@ function readMember(rules, member, problems = null, base = "") {
   return own;
 }
 var MEMBERS = "$members";
-function viewOf(rules, state, who = rules.party?.player) {
+function viewOf(rules, state, who = rules.party?.player, members) {
   if (!rules.party) return state;
-  const view = { ...state, ...state[MEMBERS][who] ?? readMember(rules, void 0), who, player: rules.party.player, members: Object.keys(state[MEMBERS]), party: state[MEMBERS] };
+  const view = { ...state, ...state[MEMBERS][who] ?? readMember(rules, void 0), who, player: rules.party.player, members: members ?? Object.keys(state[MEMBERS]), party: state[MEMBERS] };
   return view;
 }
 function memberSkeleton(rules) {
@@ -2136,25 +2136,48 @@ function chooseRulesAction(rules, state, record, choice = {}) {
   return settleOrWait(own, view, { ...prepare2(own, view, ask, seed, actor), actor }, ask, seed, { ...record.choice || {}, ...given }, asking, Object.keys(given).some((id) => !asking.has(id)));
 }
 function describeActions(rules, state) {
+  return describeAvailableActions(rules, state, false);
+}
+function describeAvailableActions(rules, state, memberParams) {
   const view = viewOf(rules, state), scope = scopeOf(rules, null, view, {});
   if (!rules.party) return available(rules, view).map((action) => describeAction(rules, action, view, scope, {}));
-  const openTo = (action) => view.members.filter((name2) => !action.when || evaluate(action.when, scopeOf(rules, null, viewOf(rules, state, name2), {})));
+  const members = view.members.map((name2) => {
+    const member = viewOf(rules, state, name2, view.members);
+    return { view: member, scope: scopeOf(rules, null, member, {}) };
+  });
   return Object.values(rules.actions).flatMap((action) => {
     if (!action.member) return available(rules, view).includes(action) ? [describeAction(rules, action, view, scope, {})] : [];
     if (action.enlist) return !action.when || evaluate(action.when, scope) ? [describeAction(rules, action, view, scope, { who: { label: "\u65B0" + rules.party.label + "\u7684\u540D\u5B57", text: 40 } })] : [];
-    const names = openTo(action);
+    const open = members.filter((member) => !action.when || evaluate(action.when, member.scope));
+    if (!open.length) return [];
     const who = view.members.length > 1 ? "\uFF08\u5FC5\u987B\u5199\uFF1A\u73A9\u5BB6\u81EA\u5DF1\u7684\u5199 " + rules.party.player + "\uFF0C\u540C\u4E8B\u7684\u5199\u540C\u4E8B\u7684\u540D\u5B57\uFF09" : "\uFF08\u4E0D\u5199\u5C31\u662F\u73A9\u5BB6\u81EA\u5DF1\u7684 " + rules.party.player + "\uFF09";
-    return names.length ? [describeAction(rules, action, view, scope, { who: { label: "\u54EA\u4F4D" + rules.party.label + who, oneOf: names } })] : [];
+    const extra = { who: { label: "\u54EA\u4F4D" + rules.party.label + who, oneOf: open.map((member) => member.view.who) } };
+    return [describeAction(rules, action, view, scope, extra, memberParams ? open : null)];
   });
 }
-function describeAction(rules, action, view, scope, extra) {
+function describeAction(rules, action, view, scope, extra, members) {
+  const describe = (item) => members ? describeMemberParam(rules, item, members) : describeItem(rules, item, view, scope);
   return compact({
     action: action.id,
     label: action.label,
     by: action.by,
     summary: action.summary,
-    params: { ...extra, ...Object.fromEntries(action.params.map((param) => [param.id, describeItem(rules, param, view, scope)])) }
+    params: { ...extra, ...Object.fromEntries(action.params.map((param) => [param.id, describe(param)])) }
   });
+}
+function describeMemberParam(rules, item, members) {
+  const first = describeItem(rules, item, members[0].view, members[0].scope);
+  if (members.length === 1 || !["keyOf", "among", "int"].includes(item.kind)) return first;
+  if (item.kind === "keyOf" && rules.state[item.of].per !== "member") return first;
+  const variants = members.map(({ view, scope }, i) => {
+    const { oneOf, min, max } = i ? describeItem(rules, item, view, scope) : first;
+    return [view.who, compact({ oneOf, min, max })];
+  });
+  const signature = ({ oneOf, min, max }) => JSON.stringify({ oneOf: oneOf?.toSorted(), min, max });
+  const shared = signature(variants[0][1]);
+  if (variants.every(([, value]) => signature(value) === shared)) return first;
+  const { label, int, onlyWhen } = first;
+  return compact({ label, int, onlyWhen, byWho: Object.fromEntries(variants) });
 }
 function describeItem(rules, item, state, scope) {
   const when = item.when ? { onlyWhen: true } : {};
