@@ -123,9 +123,9 @@ export function itemInventoryPrompt(inventory, scope, {enabled = false, s4 = fal
     if (!text(item?.name)) continue
     const normalized = normalizeItemName(item.name)
     if (!normalized || seen.has(normalized)) continue
-    seen.add(normalized)
     if (names.length === 12) break
     if (byteLength(JSON.stringify({inventory:[...names,item.name]})) > 1024) continue
+    seen.add(normalized)
     names.push(item.name)
   }
   return names.length ? JSON.stringify({inventory:names}) : ''

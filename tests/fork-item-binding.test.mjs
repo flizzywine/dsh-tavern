@@ -5,14 +5,11 @@ import {projectItems,diffItems,bindChange,bindShow,itemPlaySchema,validateItemPl
 import {cardVariableRegistry} from '../tavern-plugin/lib/domain/card-variable-bindings.js'
 
 const scope = {scopeKey:'bag',ownerKey:'mami'}
-const source = {sessionId:'s',branchId:'b',messageId:7,swipeId:0,generation:2,textDigest:'text-v2'}
 const row = (name,count = 1,id = name) => ({name,count,id,owner:'mami'})
 const snapshot = (rows, revision = 'r0', options = {}) => projectItems({committed:true,complete:true,revision,
   previousRevision:revision === 'r0' ? null : 'r0',mappingKey:'mapping-v1',...options.pinned},
   {status:'ready',source:'author',value:rows,...options.resolved}, {scopeKey:'bag',ownerMapped:true,...options.mapping})
 const op = (action,name,at = 2) => ({op:'item.play',action,name,at})
-
-const receipt = (before,after) => ({source,before,after})
 
 for (const [spoken,name,action,oldCount,newCount,strategy] of [
   ['黑色的小东西','黑色小东西','gain',0,1,'S3-single'],
@@ -176,4 +173,10 @@ test('validateItemPlay handles reordered keys, non-integer/BigInt at, and non-ar
   assert.equal(validateItemPlay(op('gain','key',2),'2').error.code,'INVALID_ANCHOR')
   assert.equal(validateItemPlay(op('gain','key',2n),[2]).error.code,'INVALID_ANCHOR')
   assert.equal(validateItemPlay(op('gain','key',1.5),[1.5]).error.code,'INVALID_ANCHOR')
+})
+
+test('oversized item name skipped by budget does not hide a shorter normalized duplicate', () => {
+  const padded = ' '.repeat(1024) + 'key'
+  const inventory = snapshot([row(padded,1,'long'),row('key',1,'short')])
+  assert.deepEqual(JSON.parse(itemInventoryPrompt(inventory,scope,{enabled:true,s4:true})),{inventory:['key']})
 })
