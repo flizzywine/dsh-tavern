@@ -487,37 +487,36 @@ export function sessionTurnFloor(events) {
   return Math.max(Number(scan.lastTurn) || 0, Number(scan.lastTurnEnd) || 0)
 }
 
-function isMissingNativeSessionError(error) {
-  return error?.code === 'ENOENT' || error?.code === 'ENOTDIR'
-}
-
 /**
  * Repairs persisted story turns and keeps the bound foreground session's native
  * counter ahead of them, so a later turn never reuses a story turn that is
- * already visible. When a session cannot be read, callers may supply a
- * rotateSession fallback to move the chat onto a freshly reserved track.
+ * already visible. A caller may supply a rotation fallback for an identity
+ * the host confirms is missing.
  */
 export function createForegroundTurnRepair({
   readChat, readTurnSummaries, updateChat, readNativeEvents, reserveSessionTurns, rotateSession = null,
   isSessionBusy = () => false,
   requestSessionRepair = null,
+  captureBlockedInputs = null,
+  confirmMissingSession = () => false,
   logger = console
 } = {}) {
   async function reserveTurns(sessionId, maxTurn, reason) {
+    const unavailable = { rotated: false, reserved: false, floor: 0, unavailable: true, retry: true }
     let events
     try { events = await readNativeEvents(sessionId) } catch (error) {
-      if (isMissingNativeSessionError(error) && typeof rotateSession === 'function') {
+      if (typeof rotateSession !== 'function' || !confirmMissingSession(sessionId, error)) return unavailable
+      // Recheck the identity before rebinding a chat whose log may be between generations.
+      try { events = await readNativeEvents(sessionId) } catch (confirmation) {
+        if (!confirmMissingSession(sessionId, confirmation)) return unavailable
         const result = await rotateSession(sessionId, { purgeOld: false, reason })
-        return { rotated: true, rotatedFrom: sessionId, sessionId: str(result?.sessionId), reserved: false, floor: 0 }
+        const next = str(result?.sessionId)
+        return next && next !== sessionId
+          ? { rotated: true, rotatedFrom: sessionId, sessionId: next, reserved: false, floor: 0 }
+          : unavailable
       }
-      // A transient read failure (EIO/EACCES and similar) must keep the original
-      // track and its native sync state. Retry on a later repair pass instead of
-      // rotating the chat onto a fresh session.
-      return { rotated: false, reserved: false, floor: 0, unavailable: true, retry: true }
     }
-    if (!Array.isArray(events)) {
-      return { rotated: false, reserved: false, floor: 0, unavailable: true, retry: true }
-    }
+    if (!Array.isArray(events)) return unavailable
     const scan = sessionScanState(events)
     const floor = sessionTurnFloor(events)
     const canFinish = canFinishReservationTurn(events)
@@ -570,8 +569,18 @@ export function createForegroundTurnRepair({
     for (const row of Array.isArray(chats) ? chats : []) {
       const chatId = typeof row === 'string' ? row : row?.id
       if (!chatId) continue
-      try { await repairChatById(chatId, { reason: 'startup' }) }
-      catch (error) { logger.warn?.('dsh-tavern: 启动修复会话轮次失败', chatId, str(error?.message || error)) }
+      let chat
+      try {
+        chat = await readChat(chatId)
+        const report = await repairChat(chat, { reason: 'startup' })
+        chat = report?.chat || chat
+        if (chat?.sessionId && (report.session?.retry || chat.turnRepairInputs?.some(row => ['pending', 'detaching'].includes(row.state)))) {
+          requestSessionRepair?.(chat.sessionId, chatId)
+        }
+      } catch (error) {
+        logger.warn?.('dsh-tavern: 启动修复会话轮次失败', chatId, str(error?.message || error))
+        if (chat?.sessionId) requestSessionRepair?.(chat.sessionId, chatId)
+      }
     }
   }
 
@@ -607,9 +616,10 @@ export function createForegroundTurnRepair({
     // The current native turn is already open, so only persisted chat turns can
     // be normalized here; the owning runtime reserves boundary turns once the
     // agent is idle, after this rejected turn has ended.
-    try { requestSessionRepair?.(str(sessionId), str(current.id), Array.isArray(messages) ? messages : []) }
+    await captureBlockedInputs?.(str(current.id), str(sessionId), nativeTurn, Array.isArray(messages) ? messages : [])
+    try { requestSessionRepair?.(str(sessionId), str(current.id)) }
     catch (error) { logger.warn?.('dsh-tavern: 安排轮次修复失败', str(current.id), str(error?.message || error)) }
-    const error = new Error('会话轮次错位，本轮已取消；正在恢复会话轮次，恢复后会自动继续本轮输入，请勿重复发送。')
+    const error = new Error('会话轮次错位，本轮已暂停。修复后请检查输入框，再手动发送。')
     error.code = 'TAVERN_TURN_OUT_OF_ORDER'
     error.details = { sessionId: str(sessionId), chatId: str(current.id), turn: nativeTurn, maxTurn }
     logger.warn?.('dsh-tavern: 阻止会话轮次回退', JSON.stringify(error.details))
@@ -619,143 +629,41 @@ export function createForegroundTurnRepair({
   return { repairChat, repairChatById, recoverAll, assertTurnAlignment, reserveTurns }
 }
 
-function pendingAgentInputs(agent) {
-  const inbox = agent?.inbox
-  if (!inbox) return []
-  const step = Array.isArray(inbox.nextStep) ? inbox.nextStep : []
-  const turn = Array.isArray(inbox.nextTurn) ? inbox.nextTurn : []
-  return [
-    ...step.map(message => ({ message, target: 'next-step' })),
-    ...turn.map(message => ({ message, target: 'next-turn' }))
-  ]
-}
-
-function resumeAgentInput(agent, captured = []) {
-  if (!agent || !agent.inbox) return false
-  const capturedMessages = captured.filter(message => message && typeof message === 'object')
-  if (capturedMessages.length === 0) return false
-  const wanted = new Set(capturedMessages.map(message => String(message.id)))
-  const pending = pendingAgentInputs(agent)
-  const pendingIds = new Set(pending.map(item => String(item.message?.id)))
-  const missing = []
-  const seen = new Set()
-  for (const message of capturedMessages) {
-    const id = String(message.id)
-    if (seen.has(id)) continue
-    seen.add(id)
-    if (!pendingIds.has(id)) missing.push(message)
-  }
-  const retained = pending.some(item => wanted.has(String(item.message?.id)))
-  if (typeof agent.wakeDriver === 'function') {
-    // Host-retained input is already in its original queue position. Put only
-    // missing input at the head of next-turn, then wake without moving the
-    // retained message or touching unrelated entries.
-    if (missing.length) {
-      if (typeof agent.inbox.prepend === 'function') {
-        for (let index = missing.length - 1; index >= 0; index--) agent.inbox.prepend('next-turn', missing[index])
-      } else if (typeof agent.send === 'function') {
-        for (const message of missing) agent.send(message, 'next-turn', false)
-      } else return false
-    }
-    agent.wakeDriver()
-    return true
-  }
-  // Without an in-place wake, keep retained messages on their original
-  // boundaries. Sending a retained message requires removing durable input.
-  if (retained || typeof agent.send !== 'function') return false
-  for (const [index, message] of missing.entries()) {
-    agent.send(message, 'next-turn', index === missing.length - 1)
-  }
-  return missing.length > 0
-}
-
-function agentIsIdle(agent) {
-  if (!agent) return false
-  if (agent.phase?.kind) return agent.phase.kind === 'idle'
-  return agent.status !== 'running'
-}
-
 function repairCompleted(report) {
   const session = report?.session
-  if (!report || report.skippedBusy || !session || session.busy || session.unavailable) return false
-  if (session.reserved || session.rotated) return true
-  return Number(session.floor) >= Number(report.maxTurn || 0)
+  if (!session || report.skippedBusy || session.busy || session.unavailable) return false
+  return session.reserved || session.rotated || Number(session.floor) >= Number(report.maxTurn || 0)
 }
 
-/** Wait for the running agent to go idle, then reserve the session's missing turns. */
-export function createTurnRepairScheduler({ getAgent, repair, logger = console } = {}) {
+/** Coalesce requests for the same chat, and retry temporary failures on the original track. */
+export function createTurnRepairScheduler({ getAgent, repair, settle = () => true, logger = console } = {}) {
   const pending = new Map()
-  const inputs = new Map()
-  const MAX_ATTEMPTS = 3
-  function scheduleTurnRepair(sessionId, chatId, inputMessages) {
-    const sid = str(sessionId), cid = str(chatId)
-    if (!sid || !cid || typeof repair !== 'function') return Promise.resolve()
-    const key = sid + '\n' + cid
-    if (Array.isArray(inputMessages) && inputMessages.length) inputs.set(key, inputMessages)
-    if (pending.has(key)) return pending.get(key).promise
-    const discarded = new Set()
-    let captured = []
-    let attempts = 0
-    const task = (async () => {
-      let report
-      while (true) {
-        let agent
-        try { agent = typeof getAgent === 'function' ? getAgent(sid) : undefined } catch {}
-        if (typeof agent?.whenIdle === 'function') {
-          try { await agent.whenIdle() } catch {}
-        }
-        const currentInput = inputs.get(key)
-        if (Array.isArray(currentInput) && currentInput.length) captured = currentInput
-        // The capture belongs to this attempt only; a later unrelated repair
-        // must never pick up a stale input from a previous attempt.
-        inputs.delete(key)
-        try {
-          report = await repair(cid, sid)
-        } catch (error) {
-          logger.warn?.('dsh-tavern: 延后修复会话轮次失败', cid, str(error?.message || error))
-          report = null
-        }
-        captured = captured.filter(message => !discarded.has(message?.id))
-        if (captured.length === 0 && !report?.session?.retry && !report?.session?.busy && !report?.skippedBusy) return report
-        if (repairCompleted(report)) {
-          const targetId = str(report.session?.sessionId) || sid
-          let targetAgent = targetId === sid ? agent : undefined
-          if (!targetAgent) {
-            try { targetAgent = typeof getAgent === 'function' ? getAgent(targetId) : undefined } catch {}
-          }
-          if (targetAgent && agentIsIdle(targetAgent)) {
-            try {
-              if (resumeAgentInput(targetAgent, captured)) {
-                captured = []
-                return report
-              }
-            } catch (error) {
-              logger.warn?.('dsh-tavern: 恢复待处理输入失败', cid, str(error?.message || error))
-            }
-          }
-        }
-        if (attempts >= MAX_ATTEMPTS - 1) {
-          logger.warn?.('dsh-tavern: 延后修复仍未完成，放弃恢复待处理输入', cid)
-          return report
-        }
-        attempts += 1
-        await new Promise(resolve => setTimeout(resolve, 50))
-        const nextInput = inputs.get(key)
-        if (Array.isArray(nextInput) && nextInput.length) captured = nextInput
-      }
-    })()
-    const tracked = task.finally(() => { if (pending.get(key)?.promise === tracked) pending.delete(key) })
-    pending.set(key, { sessionId: sid, promise: tracked, discarded })
-    return tracked
-  }
-  scheduleTurnRepair.discardInput = (sessionId, messageId) => {
-    if (!messageId) return
-    for (const [key, task] of pending) {
-      if (task.sessionId !== sessionId) continue
-      task.discarded.add(messageId)
-      const queued = inputs.get(key)
-      if (queued) inputs.set(key, queued.filter(message => message?.id !== messageId))
+  return function scheduleTurnRepair(sessionId, chatId) {
+    if (!sessionId || !chatId) return Promise.resolve()
+    const running = pending.get(chatId)
+    if (running) {
+      running.requested = true
+      return running.promise
     }
+    const job = { requested: false }
+    job.promise = Promise.resolve().then(async () => {
+      let report
+      for (let attempt = 0; attempt < 3; attempt++) {
+        job.requested = false
+        try { await getAgent?.(sessionId)?.whenIdle?.() } catch {}
+        try {
+          report = await repair(chatId, sessionId)
+          const complete = repairCompleted(report) && await settle(report.chat, report)
+          if (!job.requested && (complete || !report)) return report
+        } catch (error) {
+          logger.warn?.('dsh-tavern: 延后修复会话轮次失败', chatId, str(error?.message || error))
+        }
+        if (job.requested) attempt = -1
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 50))
+      }
+      return report
+    }).finally(() => pending.delete(chatId))
+    pending.set(chatId, job)
+    return job.promise
   }
-  return scheduleTurnRepair
 }

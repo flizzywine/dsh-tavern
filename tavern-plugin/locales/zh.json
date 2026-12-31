@@ -9559,6 +9559,7 @@
   "turnRail.74287abc": "再点一下 · 第 {floor} 楼",
   "turnRail.95147e6f": "回到刚才",
   "turnRail.b16e688a": "楼层跳转",
+  "turnRepairDraft.restored": "已恢复被暂停的输入。请检查后手动发送。",
   "variableReceipt.0b74aec2": "（空列表）",
   "variableReceipt.1706cb2e": "略有下降 ↓",
   "variableReceipt.17b155c9": "有 {p0} 项变量没能写入，其余已更新。",

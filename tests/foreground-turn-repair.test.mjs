@@ -173,14 +173,15 @@ test('repairChat 先归一化聊天轮次，再把绑定的原生会话预留到
   assert.deepEqual(reserved, [{ sessionId: 'session-old', maxTurn: 5, info: { reason: 'startup' } }])
 })
 
-test('repairChat 在原生会话不可读取时走换轨回退', async () => {
+test('repairChat 确认原生会话不存在才换轨', async () => {
   const rotated = []
   const repair = createForegroundTurnRepair({
     readChat: async () => ({ id: 'chat-1', mode: 'story', requestMode: 'dsh', sessionId: 'session-gone',
       messages: [message(0, 'assistant', 1), message(1, 'assistant', 3), message(2, 'assistant', 2)] }),
     updateChat: async (_id, mutate) => mutate({ id: 'chat-1', mode: 'story', requestMode: 'dsh', sessionId: 'session-gone',
       messages: [message(0, 'assistant', 1), message(1, 'assistant', 3), message(2, 'assistant', 2)] }),
-    readNativeEvents: async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) },
+    readNativeEvents: async id => { throw Object.assign(new Error('missing'), { name: 'SessionPersistenceNotFoundError', sessionId: id }) },
+    confirmMissingSession: (id, error) => error.name === 'SessionPersistenceNotFoundError' && error.sessionId === id,
     reserveSessionTurns: async () => { throw new Error('should not reserve missing session') },
     rotateSession: async (sessionId, options) => { rotated.push({ sessionId, options }); return { sessionId: 'session-new' } },
     logger: { warn() {} }
@@ -189,6 +190,21 @@ test('repairChat 在原生会话不可读取时走换轨回退', async () => {
   assert.equal(result.session.rotated, true)
   assert.equal(result.session.sessionId, 'session-new')
   assert.deepEqual(rotated, [{ sessionId: 'session-gone', options: { purgeOld: false, reason: 'startup' } }])
+})
+
+test('路径级 ENOENT 和未知日志不能确认会话已丢失', async () => {
+  for (const result of [Object.assign(new Error('generation changed'), { code: 'ENOENT' }), null]) {
+    const repair = createForegroundTurnRepair({
+      readNativeEvents: async () => {
+        if (result) throw result
+        return result
+      },
+      confirmMissingSession: (id, error) => error.name === 'SessionPersistenceNotFoundError' && error.sessionId === id,
+      rotateSession: () => assert.fail('unknown storage status must retain the original session')
+    })
+    assert.deepEqual(await repair.reserveTurns('session-old', 5, 'startup'),
+      { rotated: false, reserved: false, floor: 0, unavailable: true, retry: true })
+  }
 })
 
 test('repairChat 在会话忙碌跳过时安排空闲后重试', async () => {
@@ -724,139 +740,21 @@ test('assertTurnAlignment 通过时返回修复后的聊天状态', async () => 
   assert.deepEqual(result.chat.messages.map(row => row.turn), [1, 2, 3, 4])
 })
 
-test('延后修复在宿主保留输入时只唤醒一次，不新增输入', async () => {
+test('延后修复在暂时失败时只保留原轨重试，成功以后才交接草稿', async () => {
   const calls = []
-  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
-  const agent = {
-    phase: { kind: 'idle' },
-    inbox: { nextTurn: [input], nextStep: [], remove(id) { calls.push(['remove', id]) } },
-    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
-    wakeDriver() { calls.push(['wake']) },
-    whenIdle: async () => {}
-  }
+  const chat = { id: 'chat-1', sessionId: 'session-1' }
   const scheduler = createTurnRepairScheduler({
-    getAgent: () => agent,
-    repair: async () => ({ session: { reserved: true } }),
-    logger: { warn() {} }
-  })
-  await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [['wake']])
-  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['m1'])
-})
-
-test('宿主保留本轮输入时原位唤醒，不把队列顺序改成后面的无关输入在前', async () => {
-  const calls = []
-  const input = { id: 'A', role: 'user', content: [{ type: 'text', text: '本轮输入' }], source: { kind: 'human' } }
-  const later = { id: 'B', role: 'user', content: [{ type: 'text', text: '后发输入' }], source: { kind: 'human' } }
-  const agent = {
-    phase: { kind: 'idle' },
-    inbox: { nextTurn: [input, later], nextStep: [], remove(id) { calls.push(['remove', id]) } },
-    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
-    wakeDriver() { calls.push(['wake']) },
-    whenIdle: async () => {}
-  }
-  const scheduler = createTurnRepairScheduler({
-    getAgent: () => agent,
-    repair: async () => ({ session: { reserved: true } }),
-    logger: { warn() {} }
-  })
-  await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [['wake']])
-  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['A', 'B'])
-})
-
-test('无原位唤醒能力时保留两个队列的边界和顺序', async () => {
-  const calls = []
-  const input = { id: 'A', role: 'user', content: [{ type: 'text', text: '本轮输入' }], source: { kind: 'human' } }
-  const later = { id: 'B', role: 'user', content: [{ type: 'text', text: '后发输入' }], source: { kind: 'human' } }
-  const steer = { id: 'C', role: 'user', content: [{ type: 'text', text: '待插入输入' }], source: { kind: 'human' } }
-  const agent = {
-    phase: { kind: 'idle' },
-    inbox: {
-      nextTurn: [input, later], nextStep: [steer],
-      remove(id) {
-        calls.push(['remove', id])
-        const index = agent.inbox.nextTurn.findIndex(message => message.id === id)
-        if (index >= 0) agent.inbox.nextTurn.splice(index, 1)
-      }
+    getAgent: () => ({ whenIdle: async () => {} }),
+    repair: async () => {
+      calls.push('repair')
+      return calls.length < 2
+        ? { chat, session: { unavailable: true, retry: true } }
+        : { chat, session: { reserved: true } }
     },
-    send(message, target, wakeup) {
-      calls.push(['send', message.id, target, wakeup])
-      if (target === 'next-turn') agent.inbox.nextTurn.push(message)
-    },
-    whenIdle: async () => {}
-  }
-  const scheduler = createTurnRepairScheduler({
-    getAgent: () => agent,
-    repair: async () => ({ session: { reserved: true } }),
-    logger: { warn() {} }
+    settle: async current => { assert.equal(current, chat); calls.push('draft'); return true }
   })
-  await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [])
-  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), ['A', 'B'])
-  assert.deepEqual(agent.inbox.nextStep.map(message => message.id), ['C'])
-})
-
-test('延后修复在宿主丢弃输入时补发保留的输入一次', async () => {
-  const calls = []
-  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
-  const agent = {
-    phase: { kind: 'idle' },
-    inbox: { nextTurn: [], nextStep: [], remove(id) { calls.push(['remove', id]) } },
-    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
-    whenIdle: async () => {}
-  }
-  const scheduler = createTurnRepairScheduler({
-    getAgent: () => agent,
-    repair: async () => ({ session: { reserved: true } }),
-    logger: { warn() {} }
-  })
-  await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [['send', 'm1', 'next-turn', true]])
-})
-
-test('守卫输入只重排本轮消息，不动无关的待处理输入', async () => {
-  const calls = []
-  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '本轮输入' }], source: { kind: 'human' } }
-  const unrelated = { id: 'ctx', role: 'user', content: [{ type: 'text', text: '其他输入' }], source: { kind: 'human' } }
-  const agent = {
-    phase: { kind: 'idle' },
-    inbox: {
-      nextTurn: [unrelated], nextStep: [],
-      remove(id) { calls.push(['remove', id]) }
-    },
-    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
-    whenIdle: async () => {}
-  }
-  const scheduler = createTurnRepairScheduler({
-    getAgent: () => agent,
-    repair: async () => ({ session: { reserved: true } }),
-    logger: { warn() {} }
-  })
-  await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [['send', 'm1', 'next-turn', true]])
-})
-
-test('修复未完成时不恢复旧输入，后续无输入调用也不会补发', async () => {
-  const calls = []
-  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
-  let ready = false
-  const agent = {
-    phase: { kind: 'idle' },
-    inbox: { nextTurn: [], nextStep: [], remove(id) { calls.push(['remove', id]) } },
-    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
-    whenIdle: async () => {}
-  }
-  const scheduler = createTurnRepairScheduler({
-    getAgent: () => agent,
-    repair: async () => ready ? { session: { reserved: true } } : { session: { unavailable: true, retry: true } },
-    logger: { warn() {} }
-  })
-  await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [])
-  ready = true
-  await scheduler('session-1', 'chat-1')
-  assert.deepEqual(calls, [])
+  await scheduler(chat.sessionId, chat.id)
+  assert.deepEqual(calls, ['repair', 'repair', 'draft'])
 })
 
 test('改轮号后无 messageUid 的旧楼层分卷摘要仍可读取', () => {
@@ -955,22 +853,12 @@ test('改轮号不会把原本无效的分卷摘要变有效', () => {
   assert.equal(readVerifiedStorySummaries(chat, 99).length, 0)
 })
 
-test('忙碌跳过报告不会恢复旧输入', async () => {
-  const calls = []
-  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
-  const agent = {
-    phase: { kind: 'idle' },
-    inbox: { nextTurn: [], nextStep: [], remove(id) { calls.push(['remove', id]) } },
-    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
-    whenIdle: async () => {}
-  }
+test('忙碌跳过报告不交接草稿', async () => {
   const scheduler = createTurnRepairScheduler({
-    getAgent: () => agent,
     repair: async () => ({ skippedBusy: true, chat: {} }),
-    logger: { warn() {} }
+    settle: () => assert.fail('busy session must retain ownership')
   })
-  await scheduler('session-1', 'chat-1', [input])
-  assert.deepEqual(calls, [])
+  assert.equal((await scheduler('session-1', 'chat-1')).skippedBusy, true)
 })
 
 test('分卷 throughTurn 为字符串时改轮号后仍可读取摘要', () => {

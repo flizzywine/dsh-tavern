@@ -9,6 +9,7 @@ import { createBoundedHistory } from '../tavern-plugin/lib/domain/bounded-histor
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
 import { createForegroundTurnRepair, createTurnRepairScheduler, repairChatTurnOrder } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
+import { createTurnRepairInputs } from '../tavern-plugin/lib/domain/turn-repair-inputs.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { canFinishReservationTurn, reserveStoryTurns, sessionEvents, sessionScanState } from '../tavern-plugin/lib/domain/session-events.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
@@ -170,51 +171,6 @@ test('忙转空闲后即使没有待补发输入，暂时 EIO 仍在原轨重试
   assert.equal(h.requests.length, 0)
 })
 
-test('没有原位唤醒能力时保留原生队列，取消后修复不会补发', native, async t => {
-  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
-  t.after(() => h.dispose())
-  await h.open().start(h.input)
-  const { agent, session } = h.target
-  const stop = h.ctx.on('agent/pre-step', () => { throw new Error('guard rejection') })
-  const input = { id: 'canceled-input', role: 'user', content: [{ type: 'text', text: '继续。' }], source: { kind: 'human' } }
-  agent.followup(input)
-  await agent.whenIdle()
-  stop()
-  if (!agent.inbox.hasPending) return t.skip('此宿主不保留被拒绝的输入供取消')
-
-  const steer = { ...input, id: 'unrelated-steer' }
-  agent.inject(steer)
-  const withoutWake = createTurnRepairScheduler({
-    getAgent: () => ({ phase: agent.phase, inbox: agent.inbox, send: agent.send.bind(agent) }),
-    repair: async () => ({ session: { reserved: true } }),
-    logger: { warn() {} }
-  })
-  const before = sessionEvents(session).length
-  await withoutWake(session.id, 'chat', [input])
-  assert.equal(sessionEvents(session).length, before)
-  assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), [input.id])
-  assert.deepEqual(agent.inbox.nextStep.map(message => message.id), [steer.id])
-
-  const gate = Promise.withResolvers()
-  const schedule = createTurnRepairScheduler({
-    getAgent: () => agent,
-    repair: async () => {
-      await gate.promise
-      return { session: { reserved: true } }
-    }
-  })
-  const off = h.ctx.on('agent/inbox/discarded', ({ agent, message }) => schedule.discardInput(agent.session.id, message.id))
-  t.after(() => off())
-  const pending = schedule(session.id, 'chat', [input])
-  agent.cancel({ kind: 'user' })
-  gate.resolve()
-  await pending
-  await agent.whenIdle()
-  assert.equal(agent.inbox.hasPending, false)
-  assert.equal(h.requests.length, 0)
-  assert.equal(sessionScanState(session).lastTurn, 2)
-})
-
 test('原生修复把绑定会话的空轮号边界推到可见最大轮次，下一轮从其后续号开始', native, async t => {
   const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
   t.after(() => h.dispose())
@@ -319,54 +275,78 @@ test('生成前守卫拒绝后，空闲延后修复完成，后续输入从新�
   assert.equal(agent.inbox.hasPending, false)
 })
 
-test('守卫拒绝后延后修复只执行同一条输入一次', native, async t => {
-  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
-  t.after(() => h.dispose())
-  const opening = await h.open().start(h.input)
-  const session = h.target.session
-  const agent = h.target.agent
-  const chat = await h.persistence.update(opening.id, current => {
-    current.messages = [
-      ...current.messages,
-      { role: 'user', turn: 7, text: '旧输入7', ts: 1 },
-      { role: 'assistant', turn: 7, text: '旧回复7', messageUid: 'old-7', ts: 2 }
-    ]
-    return current
-  }, { source: 'test.seed' })
-  let blocked = true
-  const off = h.ctx.on('agent/pre-step', async (_payload, next) => {
-    if (blocked) throw Object.assign(new Error('会话轮次错位，本轮已取消'), { code: 'TAVERN_TURN_OUT_OF_ORDER' })
-    return next()
+for (const hostOutcome of ['retained', 'discarded', 'canceled', 'flush-retry', 'interrupted-transfer']) {
+  test('只移交被拦输入，原生队列结果 ' + hostOutcome, native, async t => {
+    const h = await createInitializationNative(process.env.DSH_BOOT_MODULE)
+    t.after(() => h.dispose())
+    const chat = await h.open().start(h.input)
+    const { agent, session } = h.target
+    const makeInput = id => ({ id, role: 'user', content: [{ type: 'text', text: '相同文字' }], source: { kind: 'user' } })
+    const blocked = makeInput('blocked')
+    const following = makeInput('following')
+    const steer = makeInput('steer')
+    const fault = ['flush-retry', 'interrupted-transfer'].includes(hostOutcome)
+    let failFlush = fault
+    const deps = {
+      updateHeader: (id, _fields, mutate) => h.persistence.update(id, async current => Object.assign(current, await mutate(current))),
+      readHeader: () => h.persistence.read(chat.id),
+      withAgent: (_id, operation) => operation({ phase: agent.phase, session, inbox: agent.inbox }),
+      flush: () => {
+        if (failFlush) { failFlush = false; throw Object.assign(new Error('flush failed'), { code: 'EIO' }) }
+        return h.checkpoint()
+      },
+      publish() {}
+    }
+    let drafts = createTurnRepairInputs(deps)
+    const off = h.ctx.on('agent/pre-step', async payload => {
+      await drafts.capture(chat.id, session.id, payload.turn, payload.messages)
+      if (hostOutcome === 'discarded') return { kind: 'reject' }
+      throw new Error('turn rollback guard')
+    })
+    agent.followup(blocked)
+    await agent.whenIdle()
+    off()
+    const retained = agent.inbox.nextTurn.some(message => message.id === blocked.id)
+    if (hostOutcome === 'discarded') assert.equal(retained, false)
+    if (fault && !retained) agent.inbox.append('next-turn', blocked)
+    if (hostOutcome === 'canceled') {
+      if (retained) assert.equal(agent.inbox.remove(blocked.id), true)
+      else {
+        session.append('turn/start', { turn: 3 })
+        await drafts.capture(chat.id, session.id, 3, [makeInput('canceled-while-claimed')])
+        session.append('turn/end', { turn: 3, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+      }
+    }
+    agent.inbox.append('next-turn', following)
+    agent.inbox.append('next-step', steer)
+    // Discard process-local state before reading the saved capture.
+    drafts = createTurnRepairInputs(deps)
+    const repair = { session: { reserved: true } }
+    if (fault) {
+      await assert.rejects(drafts.settle(await h.persistence.read(chat.id), repair), { code: 'EIO' })
+      assert.equal((await h.persistence.read(chat.id)).turnRepairInputs[0].state, 'detaching')
+      if (hostOutcome === 'interrupted-transfer') drafts = createTurnRepairInputs(deps)
+    }
+    await drafts.settle(await h.persistence.read(chat.id), repair)
+    assert.deepEqual(agent.inbox.nextTurn.map(message => message.id), [following.id])
+    assert.deepEqual(agent.inbox.nextStep.map(message => message.id), [steer.id])
+    assert.equal(h.requests.length, 0)
+    const client = '10000000-0000-4000-8000-000000000000'
+    if (hostOutcome === 'interrupted-transfer') {
+      const [entry] = (await h.persistence.read(chat.id)).turnRepairInputs
+      assert.equal(entry.state, 'uncertain')
+      assert.equal(entry.text, '相同文字')
+      assert.equal((await drafts.draft(session.id, { action: 'peek', client })).id, undefined)
+      return
+    }
+    if (hostOutcome === 'canceled' && retained) {
+      assert.equal((await drafts.draft(session.id, { action: 'peek', client })).id, undefined)
+      return
+    }
+    const lease = await drafts.draft(session.id, { action: 'claim', id: blocked.id, client })
+    assert.equal(lease.text, '相同文字')
+    assert.equal((await drafts.draft(session.id, { action: 'claim', id: blocked.id, client: '20000000-0000-4000-8000-000000000000' })).text, undefined)
+    await drafts.draft(session.id, { action: 'received', id: blocked.id, client })
+    assert.equal((await drafts.draft(session.id, { action: 'peek', client })).id, undefined)
   })
-  t.after(() => off())
-  const input = { id: 'blocked-input', role: 'user', content: [{ type: 'text', text: '继续。' }], source: { kind: 'human' } }
-  agent.followup(input)
-  await agent.whenIdle()
-  blocked = false
-  let scheduler
-  const repair = createForegroundTurnRepair({
-    readChat: id => h.persistence.read(id),
-    updateChat: (id, mutation, metadata) => h.persistence.update(id, mutation, metadata),
-    readNativeEvents: () => sessionEvents(session),
-    reserveSessionTurns: async (_sessionId, maxTurn) => {
-      if (agent.phase.kind !== 'idle') return false
-      const scan = sessionScanState(agent.session)
-      if (scan.compactionOpen || !canFinishReservationTurn(sessionEvents(agent.session))) return false
-      reserveStoryTurns(agent.session, maxTurn, agent)
-      await h.ctx.sessions.flush(agent.session)
-      return true
-    },
-    requestSessionRepair: (sessionId, chatId, messages) => scheduler(sessionId, chatId, messages),
-    logger: { warn() {} }
-  })
-  scheduler = createTurnRepairScheduler({
-    getAgent: id => id === h.input.sessionId ? agent : undefined,
-    repair: chatId => repair.repairChatById(chatId, { reason: 'guard-retry', deferIfBusy: false }),
-    logger: { warn() {} }
-  })
-  await scheduler(h.input.sessionId, chat.id, [input])
-  await agent.whenIdle()
-  assert.equal(h.requests.length, 1, '同一条输入只触发一次模型请求')
-  assert.equal(sessionEvents(session).filter(event => event.type === 'turn/start').at(-1).data.turn, 8)
-  assert.equal(agent.inbox.hasPending, false)
-})
+}

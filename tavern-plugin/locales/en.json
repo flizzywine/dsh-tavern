@@ -9559,6 +9559,7 @@
   "turnRail.74287abc": "Tap again · floor {floor}",
   "turnRail.95147e6f": "Back to previous",
   "turnRail.b16e688a": "Floor jump",
+  "turnRepairDraft.restored": "Your paused input is back in the composer. Review it and send when ready.",
   "variableReceipt.0b74aec2": "(empty list)",
   "variableReceipt.1706cb2e": "Slight drop ↓",
   "variableReceipt.17b155c9": "{p0} variables couldn't be written; the rest were updated.",

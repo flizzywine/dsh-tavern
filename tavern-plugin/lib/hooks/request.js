@@ -9,6 +9,8 @@ import { lastRoundVariableChanges } from '../domain/foreground-variable-changes.
 import { synchronizeTemplateHistory } from '../domain/template-history.js'
 import { isWritingHostReminder } from '../domain/writing-system-reminders.js'
 import { isTimeContextMessage } from '../domain/message-source.js'
+import { blockedTurnRepairIds } from '../domain/turn-repair-inputs.js'
+import { isTurnInput } from '../domain/session-turn-input.js'
 import { isPlayMode } from '../domain/play-request-policy.js'
 import { isPreviewHost } from '../domain/host-compatibility.js'
 
@@ -156,11 +158,21 @@ export function registerRequestHooks({
     if (hasParent && !initialChat) return next()
     if (gameModes && ['story', 'script'].includes(initialChat?.mode) && await gameModes.active(sessionId)) throw new Error('本局由玩法插件接管，请在玩法面板中行动')
     if (Number(payload.step) === 1) await openingRequest?.beforeFirstStep(sessionId)
-    const decision = await next()
+    let decision = await next()
     if (decision.kind === 'reject') return decision
     const chat = await stage('prep.chatRead', () => chatForSession(sessionId))
     const playChat = Boolean(chat && isPlayMode(chat.mode || 'story'))
-    if (playChat) preservePlayerInboxOnDispose(payload.agent)
+    if (playChat) {
+      preservePlayerInboxOnDispose(payload.agent)
+      const blocked = blockedTurnRepairIds(chat, sessionId, payload.messages || [])
+      if (blocked.size) {
+        const keep = message => !blocked.has(message.id)
+        const messages = payload.messages.filter(keep)
+        if (!messages.some(isTurnInput)) return { kind: 'reject' }
+        payload = { ...payload, messages }
+        decision = { ...decision, messages: decision.messages.filter(keep) }
+      }
+    }
     if (chat && !playChat) await stage('prep.variables', () => synchronizeTemplateHistory(payload.agent.session, chat, session => sessionStore.flush(session)))
     if (chat && !playChat) await stage('prep.bodyEdits', () => synchronizeBodyEdits(payload.agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits))
     const prepared = await foregroundStrategies.prepareStep({

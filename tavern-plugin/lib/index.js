@@ -274,6 +274,7 @@ import { createConversationDeletionWorkflow } from './domain/conversation-deleti
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
 import { createForegroundTurnRepair, createTurnRepairScheduler } from './domain/foreground-turn-repair.js'
+import { createTurnRepairInputs } from './domain/turn-repair-inputs.js'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -3021,13 +3022,16 @@ export async function apply(ctx, config) {
     notifyPluginTimeline,
     mvuForegroundPolicyFor
   })
+  const turnRepairInputs = createTurnRepairInputs({
+    updateHeader: updateChatHeader, readHeader: chatHeaderForSession, withAgent: withForegroundTaskAgent,
+    flush: session => sessionStore.flush(session),
+    publish: sessionId => sessionSignals.publish(sessionId, { kind: 'turn-repair-draft', version: uid('change') })
+  })
   scheduleTurnRepair = createTurnRepairScheduler({
     getAgent: id => agentRegistry.get(id),
     repair: chatId => foregroundTurnRepair.repairChatById(chatId, { reason: 'guard-retry', deferIfBusy: false }),
+    settle: turnRepairInputs.settle,
     logger: console
-  })
-  ctx.on('agent/inbox/discarded', ({ agent, message }) => {
-    scheduleTurnRepair.discardInput(agent?.session?.id, message?.id)
   })
   foregroundTurnRepair = createForegroundTurnRepair({
     readChat: id => wholeReads.allow('校验前台轮次', () => readChat(id)),
@@ -3048,7 +3052,10 @@ export async function apply(ctx, config) {
       const agent = agentRegistry.get(str(sessionId))
       return Boolean((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running')
     },
-    requestSessionRepair: (sessionId, chatId, inputMessages) => scheduleTurnRepair?.(sessionId, chatId, inputMessages),
+    confirmMissingSession: (sessionId, error) => error?.name === 'SessionPersistenceNotFoundError' && error.sessionId === sessionId
+      && !sessionStore.get(sessionId) && !agentRegistry.get(sessionId),
+    captureBlockedInputs: turnRepairInputs.capture,
+    requestSessionRepair: (sessionId, chatId) => scheduleTurnRepair(sessionId, chatId),
     logger: console
   })
 
@@ -3402,6 +3409,10 @@ export async function apply(ctx, config) {
     if (args.enabled && !stageSwitch.read().installed) throw new Error('舞台插件未安装，无法启用')
     await (args.enabled ? stageSwitch.enable() : stageSwitch.disable())
     return stageSwitch.read()
+  }
+  rpcHandlers.turnRepairDraft = async (args, _method, serverTemplate, authority) => {
+    if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+    return await turnRepairInputs.draft(args.sessionId, args)
   }
   rpcHandlers.getCardScripts = rpcHandlers.setCardScriptMuted
   const extensionRequests = createExtensionRequests({reserved:Object.keys(rpcHandlers)})

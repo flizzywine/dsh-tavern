@@ -44,12 +44,13 @@ import assert from 'node:assert/strict'
 import { presetSwitch } from './preset-switch.mjs'
 import { playControls } from './play-controls.mjs'
 import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, readdir, cp, access, realpath } from 'node:fs/promises'
-import { join, resolve, dirname } from 'node:path'
+import { basename, join, resolve, dirname } from 'node:path'
 import { homedir, tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { chromium } from 'playwright'
 import { createChatJournalStore } from '../../tavern-plugin/lib/domain/chat-journal-store.js'
+import { createChatPersistence } from '../../tavern-plugin/lib/domain/chat-persistence.js'
 import { currentSessionLogs, dropOtherGenerations } from './session-files.mjs'
 import { installBundledTavernPlugins } from '../../bin/bundled-tavern-plugins.mjs'
 import { memoryBookLifecycle } from './memory-book-lifecycle.mjs'
@@ -62,6 +63,7 @@ const pinScenario = process.argv.includes('--pin-panel')
 const displayScenario = pinScenario || process.argv.includes('--display-regression')
 const recoveryScenario = process.argv.includes('--surface-recovery')
 const queuedInputScenario = process.argv.includes('--queued-input')
+const turnRepairDraftScenario = process.argv.includes('--turn-repair-draft')
 const helperApiScenario = process.argv.includes('--helper-api')
 const startupSmokeScenario = process.argv.includes('--startup-smoke')
 const foregroundCandidatesScenario = process.argv.includes('--foreground-candidates')
@@ -113,7 +115,7 @@ const directoryLink = process.platform === 'win32' ? 'junction' : 'dir'
 const timeout = Number(process.env.TAVERN_E2E_TIMEOUT_MS) || 30000
 const report = { status: 'running', scope: 'real isolated DSH + Tavern + Chromium; fixed model only', steps: [] }
 const started = Date.now(), errors = []
-let log = '', browser, context, child, page, restartServer, cpuProfiler
+let log = '', browser, context, child, page, restartServer, cpuProfiler, turnRepairRace
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
 const serverExited = () => child.exitCode !== null || child.signalCode !== null
 async function step(name, action) {
@@ -337,7 +339,7 @@ try {
           TAVERN_E2E_BACKGROUND_DUMP: process.argv.includes('--edit-candidates') ? join(output, 'background-requests.jsonl') : '',
           TAVERN_E2E_CAST: castScenario ? '1' : '',
           TAVERN_E2E_MEMORY_AUDIT: (memoryBookScenario || process.argv.includes('--card-memory')) ? join(output, 'memory-requests.jsonl') : '',
-          TAVERN_E2E_CONTEXT_AUDIT: foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || recoveryScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
+          TAVERN_E2E_CONTEXT_AUDIT: turnRepairDraftScenario || foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || recoveryScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
           TAVERN_E2E_LLM_MODULE: join(modules, '@deepseek-ai/dsh-llm/lib/index.js'),
           // Server card scripts are the default; ordinary scenarios keep exercising the page path.
           DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') ? '1' : '0',
@@ -404,6 +406,30 @@ try {
     if (!process.argv.includes('--settlement-performance')) await context.tracing.start({ screenshots: true, snapshots: true, sources: true })
     if(stageAudioLifecycle)await context.addInitScript(installStageAudioProbe)
     page = await context.newPage()
+    if (turnRepairDraftScenario) {
+      turnRepairRace = { claim: Promise.withResolvers(), release: Promise.withResolvers(), released: Promise.withResolvers() }
+      let delayed = false
+      async function forward(action, send) {
+        if (action === 'claim' && !delayed) {
+          delayed = true
+          turnRepairRace.claim.resolve()
+          await turnRepairRace.release.promise
+        }
+        const sent = send()
+        if (action === 'release') turnRepairRace.released.resolve()
+        await sent
+      }
+      await page.route('**/api/dsh-tavern/turnRepairDraft', route =>
+        forward(route.request().postDataJSON()?.action, () => route.continue()))
+      await page.routeWebSocket(url => url.pathname === '/api/dsh-tavern/ws', socket => {
+        const server = socket.connectToServer()
+        socket.onMessage(message => {
+          const prefix = typeof message === 'string' && /^Q\t[^\t]+\tturnRepairDraft\n/.exec(message)
+          if (!prefix) return server.send(message)
+          return forward(JSON.parse(message.slice(prefix[0].length)).action, () => server.send(message))
+        })
+      })
+    }
     // The core client is a plugin combo row; the stage client is the stage's own asset, imported on demand.
     if(stageRenderFault || stageLifecycle || stageIsolation === 'activation') await page.route(url=>/\/plugins\/.*client\.js|\/client-assets\/stage-client\.mjs$/.test(url.pathname),async route=>{
       const response=await route.fetch(),body=await response.text()
@@ -618,6 +644,82 @@ try {
     await page.frameLocator('.dsh-tavern-status-runtime iframe.dsh-tavern-message-frame:not([aria-hidden="true"])')
       .locator('#e2e-gold').filter({ hasText: /^金币：0$/ }).waitFor()
   })
+  if (turnRepairDraftScenario) {
+    const marker = 'E2E_TURN_REPAIR_MANUAL'
+    const chat = await savedChat()
+    const composer = page.locator('[data-composer-card] :is(textarea, [contenteditable="true"])').first()
+    const send = () => page.locator('[data-composer-card]').getByRole('button', {
+      name: /^(发送消息|发送|Send message)$/i
+    }).click()
+    await step('轮号修复后真实输入框恢复原文，玩家点击发送后执行一次', async () => {
+      const store = createChatJournalStore({ dataRoot: data })
+      try {
+        await createChatPersistence({ store }).update(chat.id, current => {
+          current.messages.push({ role: 'assistant', turn: 12, text: '较高轮号的已存正文' })
+          return current
+        }, { source: 'e2e.turn-repair-fixture' })
+      } finally { await store.closeAll() }
+      try {
+        await composer.fill(marker)
+        await send()
+        await Promise.race([
+          turnRepairRace.claim.promise,
+          page.waitForTimeout(10000).then(() => assert.fail('恢复草稿请求未到达输入框'))
+        ])
+        await composer.fill('玩家在修复期间写下的草稿')
+        turnRepairRace.release.resolve()
+        await turnRepairRace.released.promise
+        assert.equal(await composer.innerText(), '玩家在修复期间写下的草稿')
+      } finally { turnRepairRace.release.resolve() }
+      await composer.fill('')
+      await page.getByText('已恢复被暂停的输入。请检查后手动发送。', { exact: true }).waitFor()
+      assert.equal(await composer.innerText(), marker)
+      assert.equal((await savedChat()).messages.filter(row => row.role === 'user').length, 0)
+      await send()
+      await page.waitForFunction(() => {
+        const box = document.querySelector('[data-composer-card] [contenteditable=true]')
+        return box && !box.textContent.includes('E2E_TURN_REPAIR_MANUAL')
+      })
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if ((await savedChat()).messages.some(row => row.role === 'assistant' && row.turn === 13)) break
+        await page.waitForTimeout(150)
+      }
+      const after = await savedChat()
+      const inputs = after.messages.filter(row => row.role === 'user' && (row.sourceText ?? row.text) === marker)
+      assert.equal(after.sessionId, chat.sessionId)
+      assert.equal(inputs.length, 1)
+      assert.equal(after.messages.filter(row => row.role === 'assistant' && row.turn === 13).length, 1)
+      const runs = (await readFile(join(output, 'context-requests.jsonl'), 'utf8')).trim().split('\n')
+        .map(JSON.parse).filter(request => request.messages.some(message => message.role === 'user' && message.text.includes(marker)))
+      assert.equal(runs.length, 1)
+      report.turnRepairDraft = { repairedSession: after.sessionId, replyTurn: 13, matchingModelRequests: runs.length }
+    })
+    await step('宿主确认原生会话丢失，重启后换轨并保留原对话', async () => {
+      let before = await savedChat()
+      for (let attempt = 0; attempt < 120 && ['pending', 'running', 'waiting-runtime'].includes(before.settleStatus); attempt++) {
+        await page.waitForTimeout(150)
+        before = await savedChat()
+      }
+      assert.ok(!['pending', 'running', 'waiting-runtime'].includes(before.settleStatus), '先等待后台结算完成')
+      await restartServer(async () => {
+        const logs = await currentSessionLogs(join(root, 'profile-data/tavern/sessions'))
+        const matching = logs.filter(entry => basename(entry.directory) === before.sessionId)
+        assert.equal(matching.length, 1)
+        await dropOtherGenerations(matching[0].directory, '')
+      })
+      const after = await savedChat()
+      assert.equal(after.id, before.id)
+      assert.notEqual(after.sessionId, before.sessionId)
+      assert.ok(after.retiredForegroundSessionIds.includes(before.sessionId))
+      assert.deepEqual(after.messages.map(row => [row.role, row.turn, row.text]),
+        before.messages.map(row => [row.role, row.turn, row.text]))
+      report.turnRepairDraft.rotatedSession = after.sessionId
+    })
+    assert.deepEqual(errors, [])
+    report.status = 'passed'
+    delete report.currentStep
+    break scenario
+  }
   if (statusSectionScenario) {
     await statusSectionPlacementChecks({ page, step, report })
     assert.deepEqual(errors, [])
