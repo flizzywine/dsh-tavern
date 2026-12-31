@@ -297,8 +297,15 @@ function createTavernSendMotion(view) {
         return validRect(r) && r.bottom > top && r.top < bottom && r.right > 0 && r.left < view.innerWidth &&
             view.getComputedStyle(node).visibility !== "hidden";
     }
+    const clipOpen = "inset(0)";
+    const clipClosed = "inset(0 0 100% 0)";
+    const clipFromBottom = "inset(100% 0 0 0)";
+    const motionShadow = "var(--chip-shadow-color, rgba(0, 0, 0, .14))";
     function shadow(value) {
-        return value && value !== "none" ? value : "0 0 0 rgba(0,0,0,0)";
+        return value && value !== "none" ? value : "none";
+    }
+    function animationProgress(job) {
+        return job.animation?.effect?.getComputedTiming?.()?.progress ?? 0;
     }
     function matrix(value) {
         try { return value && value !== "none" ? new view.DOMMatrixReadOnly(value) : null; }
@@ -309,8 +316,16 @@ function createTavernSendMotion(view) {
         return { transform: s.transform && s.transform !== "none" ? s.transform : "translate3d(0,0,0)",
             width: s.width, height: s.height, padding: s.padding,
             borderRadius: s.borderRadius, backgroundColor: s.backgroundColor,
-            color: s.color, fontSize: s.fontSize, opacity: s.opacity,
+            color: s.color, fontSize: s.fontSize,
+            clipPath: s.clipPath && s.clipPath !== "none" ? s.clipPath : clipOpen,
             boxShadow: shadow(s.boxShadow) };
+    }
+    function restoreClip(job, layer, current, duration) {
+        if (current.clipPath === clipOpen || current.clipPath === "inset(0px)") return;
+        track(job, layer.animate([
+            { clipPath: current.clipPath },
+            { clipPath: clipOpen }
+        ], { duration, easing: PROFILES[job.profile].easing }));
     }
     function track(job, animation) {
         if (!animation) return null;
@@ -573,14 +588,14 @@ function createTavernSendMotion(view) {
         // visible slice while waiting, then continue from its painted position.
         if (job.profile === "webview" && box.preview.clipped) {
             const lift = Math.min(90, card.height * .5, Math.max(0, card.top));
-            layer.style.boxShadow = "0 5px 15px rgba(0,0,0,.12)";
+            layer.style.boxShadow = "0 5px 15px " + motionShadow;
             job.lift = lift;
             job.liftAnimation = layer.animate([{ transform: "translateY(0)" }, { transform: "translateY(-" + lift + "px)" }],
                 { duration: 250, easing: composerMotion.easing, fill: "forwards" });
         }
         job.phase = layer.dataset.dshSendPhase = "waiting";
         const delay = Math.max(0, job.waitMs - (now() - job.startedAt) - 150);
-        job.animation = track(job, layer.animate([{ opacity: 1 }, { opacity: 0 }],
+        job.animation = track(job, layer.animate([{ clipPath: clipOpen }, { clipPath: clipClosed }],
             { delay, duration: 150, fill: "forwards" }));
     }
     function launchNative(job, target) {
@@ -591,7 +606,7 @@ function createTavernSendMotion(view) {
         Object.assign(layer.style, {
             borderRadius: "22px",
             backgroundColor: box.surface || "Canvas",
-            boxShadow: "0 6px 18px rgba(0,0,0,.13)", willChange: "transform, opacity"
+            boxShadow: "0 6px 18px " + motionShadow, willChange: "transform, clip-path"
         });
         doc.body.appendChild(layer);
         if (typeof layer.animate !== "function") return dispose(job);
@@ -604,7 +619,7 @@ function createTavernSendMotion(view) {
         job.phase = layer.dataset.dshSendPhase = "launch";
         // Inverse padding keeps the text still as the card contracts.
         // Keep its original fill through the lift, even if the row is late.
-        const rest = { transform: "translate3d(0,0,0)", boxShadow: "0 0 0 rgba(0,0,0,0)" };
+        const rest = { transform: "translate3d(0,0,0)", boxShadow: "none" };
         if (measured && box.card) {
             const card = box.card, dx = card.left - rect.left, dy = card.top - rect.top;
             Object.assign(rest, {
@@ -612,7 +627,7 @@ function createTavernSendMotion(view) {
                 width: card.width + "px", height: card.height + "px",
                 paddingLeft: (parseFloat(layer.style.paddingLeft) - dx) + "px",
                 paddingTop: (parseFloat(layer.style.paddingTop) - dy) + "px",
-                boxShadow: card.shadow || "0 3px 10px rgba(0,0,0,.09)",
+                boxShadow: card.shadow || "0 3px 10px " + motionShadow,
                 borderRadius: card.radius
             });
         }
@@ -687,12 +702,11 @@ function createTavernSendMotion(view) {
         // for animation.finished or a bridge message here can cost an entire
         // React render between landing and the first frame of the real text.
         const timing = { delay, duration: longDraft.openMs, easing: composerMotion.easing };
-        const animation = target.animate([{ opacity: 0 }, { opacity: 1 }], { ...timing, fill: "backwards" });
+        const animation = target.animate([{ clipPath: clipFromBottom }, { clipPath: clipOpen }], { ...timing, fill: "backwards" });
         const body = target.firstElementChild;
         if (body && body.classList.contains("dsh-tavern-story-body")) {
-            // Grow the real bubble around the bottom line. Counter-scale the
-            // text at the same edge, so glyphs keep their size. A clip-path
-            // repaint can otherwise trail the compositor fade by a whole render.
+            // Grow the real bubble around the bottom line while keeping glyphs
+            // at their original size.
             const surface = target.animate(openingFrames(box, row), timing);
             const text = body.animate(counterScale(box.width / row.width, box.height / row.height), timing);
             job.surface = surface;
@@ -708,9 +722,8 @@ function createTavernSendMotion(view) {
             previous.cancel();
             job.target?.removeAttribute("data-dsh-send-opening");
         } else if (job.layer) {
-            // The flight transform is still holding the editor at its
-            // landing. Fade on that same compositor layer without repainting.
-            track(job, job.layer.animate([{ opacity: 1 }, { opacity: 0 }],
+            // Retire the preview without dimming the text.
+            track(job, job.layer.animate([{ clipPath: clipOpen }, { clipPath: clipClosed }],
                 { delay, duration: longDraft.fadeMs, fill: "forwards" }));
         } else if (!delay) {
             job.bridge?.post("sendRelease");
@@ -974,8 +987,9 @@ function createTavernSendMotion(view) {
     function animateCardFlight(job, target) {
         const layer = job.layer, cfg = PROFILES[job.profile];
         const start = layer.getBoundingClientRect(), end = flightRect(job, target);
+        if (!validRect(start) || !validRect(end)) return dispose(job);
+        if (job.phase === "waiting" && animationProgress(job) > .5) return dispose(job);
         const current = snapshot(layer);
-        if (!validRect(start) || !validRect(end) || Number(current.opacity) < .5) return dispose(job);
         const style = view.getComputedStyle(target);
         cancelLayers(job);
         job.phase = layer.dataset.dshSendPhase = "flight";
@@ -995,12 +1009,17 @@ function createTavernSendMotion(view) {
                 const duration = Math.max(longDraft.travelMs, remaining);
                 const animation = layer.animate(travelFrames(job, box.left, box.top),
                     { duration, easing: cfg.easing, fill: "forwards" });
+                restoreClip(job, layer, current, duration);
                 finishFlight(job, animation, duration + longDraft.openMs);
                 return scheduleOpening(job, target, duration);
             }
             job.liftAnimation?.cancel();
         }
-        if (job.rect.preview && launchShortTransformFlight(job, target, style, current)) return;
+        if (job.rect.preview && launchShortTransformFlight(job, target, style, current)) {
+            const duration = job.animation?.effect?.getTiming?.()?.duration;
+            if (Number.isFinite(duration)) restoreClip(job, layer, current, duration);
+            return;
+        }
         job.destination = { left: end.left, top: end.top, height: end.height };
         job.flightEnd = end;
         job.wrapAt = cfg.wrapAt;
@@ -1053,13 +1072,13 @@ function createTavernSendMotion(view) {
                 { transform: "translate3d(" + x + "px," + y + "px,0)",
                     width: current.width, height: current.height, padding: current.padding,
                     backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
-                    backdropFilter: initialFilter, boxShadow: current.boxShadow },
+                    backdropFilter: initialFilter, boxShadow: current.boxShadow, clipPath: current.clipPath },
                 { backgroundColor: surface, backdropFilter: job.editorHeight ? "none" : job.rect.card.blur, offset: .12 },
                 { backgroundColor: surface, offset: .22 },
-                { boxShadow: "0 5px 15px rgba(0,0,0,.12)", offset: .45 },
+                { boxShadow: "0 5px 15px " + motionShadow, offset: .45 },
                 { width: end.width + "px", padding: style.padding, offset: cfg.wrapAt },
                 { transform: "translate3d(0,0,0)", backgroundColor: style.backgroundColor,
-                    borderRadius: style.borderRadius, boxShadow: shadow(style.boxShadow) }
+                    borderRadius: style.borderRadius, boxShadow: shadow(style.boxShadow), clipPath: clipOpen }
             ], timing);
             return finishFlight(job, animation, flight);
         }
@@ -1068,7 +1087,7 @@ function createTavernSendMotion(view) {
         const from = {
             transform: "translate3d(" + x + "px," + y + "px,0) scale(" + scale + ")",
             backgroundColor: current.backgroundColor, borderRadius: current.borderRadius,
-            boxShadow: current.boxShadow, opacity: current.opacity
+            boxShadow: current.boxShadow, clipPath: current.clipPath
         };
         if (Math.abs(start.height - end.height * scale) > 4) from.height = start.height / scale + "px";
         Object.assign(preview.style, { position: "absolute", left: "0", top: "0", padding: current.padding,
@@ -1077,9 +1096,9 @@ function createTavernSendMotion(view) {
         const animation = layer.animate([
             from,
             { transform: "translate3d(" + x * .46 + "px," + (y * .5 - arc) + "px,0) scale(1)",
-                boxShadow: "0 8px 20px rgba(0,0,0,.16)", opacity: 1, offset: .52 },
+                boxShadow: "0 8px 20px " + motionShadow, clipPath: clipOpen, offset: .52 },
             { transform: "translate3d(0,0,0) scale(1)", backgroundColor: style.backgroundColor,
-                borderRadius: style.borderRadius, boxShadow: shadow(style.boxShadow), opacity: 1 }
+                borderRadius: style.borderRadius, boxShadow: shadow(style.boxShadow), clipPath: clipOpen }
         ], { duration: flight, easing: cfg.easing, fill: "forwards" });
         finishFlight(job, animation, flight);
     }
@@ -1095,11 +1114,11 @@ function createTavernSendMotion(view) {
         const lift = Math.max(18, Math.min(30, start.height * .55));
         const right = Math.max(2, Math.min(14, (view.innerWidth - start.left - start.width) * .22 + 4));
         const keyframes = [
-            { transform: "translate3d(0,0,0) scale(1)", opacity: 1, boxShadow: "0 0 0 rgba(0,0,0,0)" },
+            { transform: "translate3d(0,0,0) scale(1)", boxShadow: "none" },
             { transform: "translate3d(" + right * .72 + "px," + (-lift * .84) + "px,0) scale(1.04)",
-                opacity: 1, boxShadow: "0 12px 28px rgba(0,0,0,.18)", offset: .7 },
+                boxShadow: "0 12px 28px " + motionShadow, offset: .7 },
             { transform: "translate3d(" + right + "px," + (-lift) + "px,0) scale(1.02)",
-                opacity: 1, boxShadow: "0 8px 20px rgba(0,0,0,.12)" }
+                boxShadow: "0 8px 20px " + motionShadow }
         ];
         job.phase = "launch";
         layer.dataset.dshSendPhase = "launch";
@@ -1110,8 +1129,8 @@ function createTavernSendMotion(view) {
         const cfg = PROFILES[job.profile], layer = job.layer;
         job.animation = track(job, animation);
         animation.finished.then(() => {
-            if (active !== job || job.phase !== "launch") return;
-            const fade = layer.animate([{ opacity: 1 }, { opacity: 0 }],
+            if (active !== job || job.disposed || job.phase !== "launch") return;
+            const fade = layer.animate([{ clipPath: clipOpen }, { clipPath: clipClosed }],
                 { delay: cfg.holdMs || 0, duration: cfg.fadeMs, easing: "ease-out", fill: "forwards" });
             job.phase = layer.dataset.dshSendPhase = cfg.holdMs ? "waiting" : "fade";
             job.animation = track(job, fade);
@@ -1213,24 +1232,24 @@ function createTavernSendMotion(view) {
                 { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(" + scale + ")",
                     width: startBox.width + "px", height: startBox.height + "px",
                     borderRadius: current.borderRadius, backgroundColor: current.backgroundColor,
-                    boxShadow: current.boxShadow, opacity: current.opacity },
+                    boxShadow: current.boxShadow, clipPath: current.clipPath },
                 { backgroundColor: style.backgroundColor, offset: .28 },
-                { height: end.height + "px", boxShadow: "0 8px 22px rgba(0,0,0,.14)", offset: .48 },
+                { height: end.height + "px", boxShadow: "0 8px 22px " + motionShadow, offset: .48 },
                 { transform: "translate3d(0,0,0) scale(1)",
                     width: end.width + "px", height: end.height + "px",
                     borderRadius: style.borderRadius, backgroundColor: style.backgroundColor,
-                    boxShadow: shadow(style.boxShadow), opacity: 1 }
+                    boxShadow: shadow(style.boxShadow), clipPath: clipOpen }
             ], { duration: flight, easing: cfg.easing, fill: "forwards" });
             const srcAnim = srcView.animate([
-                { opacity: 1 },
-                { opacity: 0, offset: .25 },
-                { opacity: 0 }
+                { clipPath: clipOpen },
+                { clipPath: clipClosed, offset: .25 },
+                { clipPath: clipClosed }
             ], { duration: flight, easing: "ease-out", fill: "forwards" });
             const dstAnim = dstView.animate([
-                { opacity: 0 },
-                { opacity: 0, offset: .28 },
-                { opacity: 1, offset: .6 },
-                { opacity: 1 }
+                { clipPath: clipClosed },
+                { clipPath: clipClosed, offset: .28 },
+                { clipPath: clipOpen, offset: .6 },
+                { clipPath: clipOpen }
             ], { duration: flight, easing: "ease-out", fill: "forwards" });
             track(job, srcAnim);
             track(job, dstAnim);
@@ -1244,15 +1263,15 @@ function createTavernSendMotion(view) {
                 { transform: "translate3d(" + fromX + "px," + fromY + "px,0) scale(" + scale + ")",
                     width: current.width, height: current.height, padding: current.padding,
                     borderRadius: current.borderRadius, backgroundColor: current.backgroundColor,
-                    color: current.color, fontSize: current.fontSize, opacity: current.opacity,
+                    color: current.color, fontSize: current.fontSize, clipPath: current.clipPath,
                     boxShadow: current.boxShadow },
                 { transform: "translate3d(" + (fromX * .45) + "px," + (fromY * .45 - arc) + "px,0) scale(" +
-                        (scale + (1 - scale) * .55) + ")", opacity: 1,
-                    boxShadow: "0 8px 22px rgba(0,0,0,.14)", offset: .55 },
+                        (scale + (1 - scale) * .55) + ")", clipPath: clipOpen,
+                    boxShadow: "0 8px 22px " + motionShadow, offset: .55 },
                 { transform: "translate3d(0,0,0) scale(1)",
                     width: end.width + "px", height: end.height + "px", padding: style.padding,
                     borderRadius: style.borderRadius, backgroundColor: style.backgroundColor,
-                    color: style.color, fontSize: style.fontSize, opacity: 1,
+                    color: style.color, fontSize: style.fontSize, clipPath: clipOpen,
                     letterSpacing: style.letterSpacing, lineHeight: style.lineHeight,
                     boxShadow: shadow(style.boxShadow) }
             ], { duration: flight, easing: cfg.easing, fill: "forwards" });
@@ -1287,10 +1306,10 @@ function createTavernSendMotion(view) {
             if (job.button?.isConnected) {
                 const icon = job.button.querySelector("svg");
                 job.iconAnimation = icon?.animate?.([
-                    { transform: "translateY(0)", opacity: 1 },
-                    { transform: "translateY(" + cfg.iconUp + "px)", opacity: 0, offset: .4 },
-                    { transform: "translateY(" + cfg.iconDown + "px)", opacity: 0, offset: .6 },
-                    { transform: "translateY(0)", opacity: 1 }
+                    { transform: "translateY(0)", clipPath: clipOpen },
+                    { transform: "translateY(" + cfg.iconUp + "px)", clipPath: clipClosed, offset: .4 },
+                    { transform: "translateY(" + cfg.iconDown + "px)", clipPath: clipClosed, offset: .6 },
+                    { transform: "translateY(0)", clipPath: clipOpen }
                 ], { duration: cfg.iconDuration, easing: cfg.easing });
             }
             // Folding a scrolled editor and mounting the pending row can
@@ -1325,7 +1344,7 @@ function createTavernSendMotion(view) {
                 }
                 // Keep reflow on the animation clock, including frames when
                 // neither the pending nor the saved row is mounted.
-                const progress = job.flightEnd && job.phase === "flight" ? job.animation.effect.getComputedTiming().progress ?? 0 : 1;
+                const progress = job.flightEnd && job.phase === "flight" ? animationProgress(job) : 1;
                 if (job.finalText && progress >= job.wrapAt) rewrap(job, progress);
                 const next = find(job);
                 if (job.rect.preview && !job.layer) {
@@ -1361,9 +1380,9 @@ function createTavernSendMotion(view) {
                     return;
                 }
                 if (!job.target) {
-                    // A bubble that arrives while the fallback is almost gone
-                    // should simply appear, not make a faint layer swell back up.
-                    if (job.phase === "fade" && Number(snapshot(job.layer).opacity) < .35) return dispose(job);
+                    // Avoid reopening a preview that has nearly finished closing.
+                    if (job.phase === "fade" && animationProgress(job) > .65) return dispose(job);
+                    if (job.phase === "waiting" && animationProgress(job) > .5) return dispose(job);
                     animateToTarget(job, next, Math.max(cfg.minFlightMs, cfg.budget - (now() - job.startedAt)));
                     schedule();
                     return;
