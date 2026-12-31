@@ -1,4 +1,5 @@
 // universal-scroll.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 const PI = Math.PI,
   TAU = 2 * PI,
@@ -1035,7 +1036,7 @@ function loadImage(src, signal) {
     if (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap)
       return done(src.width && src.height ? src : null)
     const local = typeof src === 'string'
-    if (local && !/^(?:data:image\/|blob:)/i.test(src)) return done(null)
+    if (local && !isLocalImageUrl(src)) return done(null)
     if (!local && !(src instanceof HTMLImageElement)) return done(null)
     const img = local ? new Image() : src
     let closed = false

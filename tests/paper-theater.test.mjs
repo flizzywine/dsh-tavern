@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,6 +8,7 @@ import test from 'node:test'
 import { build } from 'esbuild'
 import { paperReadingTokens, paperWorkerDefine } from '../bin/lib/paper-worker.mjs'
 import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.js'
+import { createPrintsPackManager } from '../tavern-plugin/lib/paper-theater/prints-pack.js'
 import { packPaperTheaterArchive, unpackPaperTheaterArchive, PAPER_PACK_FORMAT } from '../tavern-plugin/lib/paper-theater/pack.js'
 import { compileReading, splitReading, marker, SCENES } from '../tavern-plugin/lib/paper-theater/contract.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
@@ -24,11 +26,87 @@ function makeHarness(t, cards = new Map([['s1', 'cards/雾港.json'], ['s2', 'ca
       store,
       cardFor: async id => cards.get(id),
       library: () => extra.library || null,
-      bindings: async card => extra.bindings?.(card) || []
+      bindings: async card => extra.bindings?.(card) || [],
+      ...(extra.printsFetch ? { printsFetch: extra.printsFetch } : {}),
+      ...(extra.printsSources ? { printsSources: extra.printsSources } : {})
     })
   })
   return ready
 }
+
+const mediaAssetsCache = new Map()
+async function readTestPrint(service, name) {
+  const hit = await service.print(name)
+  if (hit) return hit
+  if (!mediaAssetsCache.has(name)) {
+    let bytes = null
+    for (const ref of ['media-assets', 'origin/media-assets']) {
+      try {
+        bytes = execFileSync('git', ['show', `${ref}:paper-theater/prints/${name}`], { maxBuffer: 10 * 1024 * 1024 })
+        break
+      } catch {}
+    }
+    mediaAssetsCache.set(name, bytes)
+  }
+  const bytes = mediaAssetsCache.get(name)
+  return bytes ? { bytes, mime: 'image/webp', immutable: true } : null
+}
+
+test('内置预制素材包支持按需下载、SHA-256 校验、双源回退与清理缓存', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'paper-prints-pack-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const store = createProfileDataStore({ dataRoot: dir })
+  const fakeBytesA = Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 01234567')
+  const fakeBytesB = Buffer.from('RIFF\x10\x00\x00\x00WEBPVP8 abcdefgh')
+  const shaA = createHash('sha256').update(fakeBytesA).digest('hex')
+  const shaB = createHash('sha256').update(fakeBytesB).digest('hex')
+  const fileA = `letter-closed-${shaA.slice(0, 16)}.webp`
+  const fileB = `ticket-base-${shaB.slice(0, 16)}.webp`
+  const manifest = {
+    version: 2,
+    entries: {
+      'letter:closed': { layers: { closed: { file: fileA, bytes: fakeBytesA.length, sha256: shaA } } },
+      'ticket:full': { layers: { base: { file: fileB, bytes: fakeBytesB.length, sha256: shaB } } }
+    }
+  }
+  const hits = []
+  const pack = createPrintsPackManager({
+    store,
+    readManifest: () => manifest,
+    sources: ['https://mirror1.test/prints', 'https://mirror2.test/prints'],
+    async fetchImpl(url) {
+      hits.push(url)
+      // 模拟镜像 1 对 fileA 返回篡改数据，应被 SHA-256 拒绝并回退到镜像 2
+      if (url.startsWith('https://mirror1.test/') && url.endsWith(fileA)) {
+        return { ok: true, status: 200, async arrayBuffer() { return Buffer.from('X'.repeat(fakeBytesA.length)) } }
+      }
+      const bytes = url.endsWith(fileA) ? fakeBytesA : fakeBytesB
+      return { ok: true, status: 200, async arrayBuffer() { return bytes } }
+    }
+  })
+  const before = await pack.status()
+  assert.equal(before.ready, false)
+  assert.equal(before.totalFiles, 2)
+  assert.equal(before.installedFiles, 0)
+  assert.equal(await pack.readPrint(fileA), null)
+
+  await pack.startDownload()
+  const after = await pack.waitForDownload()
+  assert.equal(after.ready, true)
+  assert.equal(after.installedFiles, 2)
+  assert.equal(after.missingFiles, 0)
+  assert.equal(after.error, '')
+  assert.ok(hits.some(u => u === 'https://mirror2.test/prints/' + fileA), '损坏文件应自动回退至第二镜像')
+
+  const cachedA = await pack.readPrint(fileA)
+  assert.deepEqual(cachedA?.bytes, fakeBytesA)
+  assert.equal(cachedA?.mime, 'image/webp')
+
+  const cleared = await pack.clear()
+  assert.equal(cleared.ready, false)
+  assert.equal(cleared.installedFiles, 0)
+  assert.equal(await pack.readPrint(fileA), null)
+})
 
 test('双包与空的本卡自建组始终存在，按卡隔离且提示词使用字面量注入', async t => {
   const service = await makeHarness(t)
@@ -446,16 +524,37 @@ test('可见插图共享动效偏好，最后一张离屏释放监听，销毁�
   assert.deepEqual(steps, [[0, 0], [1, 2], [1, 0], [1, 2], [1, 1], [0, 0]])
 })
 
-test('后台队列只移交已完成的线程，取消和清空后无存活线程', async t => {
+test('预制图队列限制并发，取消和清空后中止请求且释放已解码位图', async t => {
   const { prepare } = await import('../tavern-plugin/src/client/paper/props/original/prepare.js')
-  const workers = new Set(), completed = []
-  let count = 0
-  const globals = { __DSH_PAPER_WORKER__: '', Worker: class {
-    constructor() { workers.add(this); count++ }
-    postMessage(input) { this.id = input.block.fields[0] }
-    terminate() { workers.delete(this) }
-    finish() { this.onmessage({ data: { plates: { id: this.id }, sizes: {} } }) }
-  } }
+  const inflight = new Map(), completed = []
+  let peak = 0, closed = 0, seq = 0
+  const globals = {
+    __DSH_PAPER_PRINTS__: { entries: { 'ticket:full': { layers: { base: { file: 'ticket-base.webp' } } } } },
+    __DSH_PRINT_PREFIX__: '/prints/',
+    location: { protocol: 'http:' },
+    fetch(url, { signal } = {}) {
+      const id = ++seq
+      return new Promise((resolve, reject) => {
+        const entry = {
+          aborted: false,
+          finish() {
+            inflight.delete(id)
+            resolve({ ok: true, async blob() { return { id } } })
+          }
+        }
+        inflight.set(id, entry)
+        peak = Math.max(peak, inflight.size)
+        signal?.addEventListener('abort', () => {
+          entry.aborted = true
+          inflight.delete(id)
+          reject(new Error('aborted'))
+        })
+      })
+    },
+    async createImageBitmap(blob) {
+      return { id: blob.id, width: 10, height: 10, close() { closed++ } }
+    }
+  }
   for (const [key, value] of Object.entries(globals)) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key)
     Object.defineProperty(globalThis, key, { configurable: true, value })
@@ -464,25 +563,24 @@ test('后台队列只移交已完成的线程，取消和清空后无存活线�
       else delete globalThis[key]
     })
   }
-  const submit = id => prepare({ block: { item: { template: 'custom' }, fields: [id] } },
-    plates => completed.push(plates.id), assert.fail, () => true)
-  const cancel = [1, 2, 3, 4].map(submit)
+  const submit = () => prepare({ block: { item: { template: 'ticket' }, fields: ['a', 'b', 'c', 'd'] } },
+    plates => completed.push(plates.base.id), assert.fail, () => true)
+  const cancel = [0, 1, 2, 3, 4].map(submit)
   t.after(() => cancel.forEach(stop => stop()))
-  cancel[3]()
-  await Promise.resolve()
-  const parallelism = workers.size
-  assert.ok(parallelism === 1 || parallelism === 2)
-  while (workers.size) {
-    workers.values().next().value.finish()
-    await Promise.resolve()
+  cancel[4]()
+  await new Promise(r => setTimeout(r, 0))
+  assert.ok(peak >= 1 && peak <= 3)
+  while (inflight.size) {
+    inflight.values().next().value.finish()
+    await new Promise(r => setTimeout(r, 10))
   }
-  assert.equal(count, parallelism)
-  assert.deepEqual(completed.sort(), [1, 2, 3])
-  const abort = submit(5)
-  await Promise.resolve()
-  assert.equal(workers.size, 1)
+  assert.equal(completed.length, 4)
+  const abort = submit()
+  await new Promise(r => setTimeout(r, 0))
+  assert.equal(inflight.size, 1)
   abort()
-  assert.equal(workers.size, 0)
+  assert.equal(inflight.size, 0)
+  assert.equal(closed, 0)
 })
 
 test('静止层按印版、图层和像素尺寸隔离，动态绘制和释放后不再借用', async () => {
@@ -577,6 +675,7 @@ test('自建 HTML 共用宿主帧时钟，离屏暂停、更新不重挂、纯�
 })
 
 test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保持独立', browser, async t => {
+  const service = await makeHarness(t)
   const { chromium } = await import('playwright')
   const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
     ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
@@ -587,20 +686,31 @@ test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保�
   })
   const errors = []
   page.on('pageerror', err => errors.push(err.message))
+  let fetchedPrints = 0
+  await page.route('http://ticket.test/', route =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><meta name="viewport" content="width=device-width"><main></main><div style="height:2000px"></div>' })
+  )
+  await page.route('http://ticket.test/api/dsh-tavern/paper-media**', async route => {
+    const name = new URL(route.request().url()).searchParams.get('print')
+    const media = name ? await readTestPrint(service, name) : null
+    if (!media) return route.fulfill({ status: 404 })
+    fetchedPrints++
+    return route.fulfill({ contentType: media.mime, body: media.bytes })
+  })
   const bundle = await build({
     define: await paperWorkerDefine(build),
     entryPoints: ['tavern-plugin/src/client/paper/mount.js'],
     bundle: true, platform: 'browser', format: 'iife', globalName: 'paper', write: false
   })
-  await page.setContent('<meta name="viewport" content="width=device-width"><main></main><div style="height:2000px"></div>')
+  await page.goto('http://ticket.test/')
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.evaluate(() => {
-    window.jobs = window.closedPlates = 0
+    window.workers = window.closedPlates = 0
     window.revoked = new Set()
     const revoke = URL.revokeObjectURL
     URL.revokeObjectURL = url => { revoked.add(url); revoke.call(URL, url) }
     window.Worker = class extends Worker {
-      constructor(...args) { super(...args); jobs++ }
+      constructor(...args) { super(...args); workers++ }
     }
     const close = ImageBitmap.prototype.close
     ImageBitmap.prototype.close = function () { closedPlates++; close.call(this) }
@@ -640,8 +750,9 @@ test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保�
   assert.equal(await tabs.last().getAttribute('aria-label'), '撕下右侧票根')
   assert.deepEqual(await page.evaluate(() => {
     handles[0].dispose()
-    return [jobs, closedPlates]
-  }), [1, 0])
+    return [workers, closedPlates]
+  }), [0, 0])
+  assert.equal(fetchedPrints, 3, '两张移动票根应共享同一份 3 图层预制底图')
   assert.equal(await overlay.count(), 0)
   // 新票复用完整分辨率的静止图，第一次互动恢复画布。
   await page.evaluate(() => {
@@ -666,8 +777,8 @@ test('移动票根共用印版，拖动、离屏暂停、换主题与卸载保�
   assert.deepEqual(await page.evaluate(() => {
     handles[1].dispose()
     handles[2].dispose()
-    return [jobs, closedPlates]
-  }), [1, 3])
+    return [workers, closedPlates]
+  }), [0, 3])
   assert.ok(await page.evaluate(url => revoked.has(url), url))
   assert.deepEqual(errors, [])
 })
@@ -729,11 +840,281 @@ test('不同信件独立显示和恢复，短篇手记不会读到另一篇的�
   assert.deepEqual(errors, [])
 })
 
+test('不同落款火漆信与不同站名船票共享无字底图，闭合火漆信只保留单张封面且卸载零残留', browser, async t => {
+  const service = await makeHarness(t)
+  const { chromium } = await import('playwright')
+  const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => instance.close())
+  const page = await instance.newPage({ viewport: { width: 390, height: 800 }, deviceScaleFactor: 3 })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  const fetched = []
+  await page.route('http://share.test/', route =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><main></main>' })
+  )
+  await page.route('http://share.test/api/dsh-tavern/paper-media**', async route => {
+    const name = new URL(route.request().url()).searchParams.get('print')
+    const media = name ? await readTestPrint(service, name) : null
+    if (!media) return route.fulfill({ status: 404 })
+    fetched.push(name)
+    return route.fulfill({ contentType: media.mime, body: media.bytes })
+  })
+  const bundle = await build({
+    define: await paperWorkerDefine(build),
+    entryPoints: ['tavern-plugin/src/client/paper/mount.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paper', write: false
+  })
+  await page.goto('http://share.test/')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  const out = await page.evaluate(async () => {
+    const live = new Set()
+    let workers = 0
+    const OrigWorker = window.Worker
+    window.Worker = class extends OrigWorker {
+      constructor(...a) { super(...a); workers++ }
+    }
+    const origBitmap = globalThis.createImageBitmap
+    globalThis.createImageBitmap = async (...a) => {
+      const b = await origBitmap(...a)
+      live.add(b)
+      const close = b.close.bind(b)
+      b.close = () => { live.delete(b); return close() }
+      return b
+    }
+    const snap = () => {
+      let bytes = 0
+      for (const b of live) bytes += b.width * b.height * 4
+      return { count: live.size, bytes, workers }
+    }
+    const main = document.querySelector('main')
+    const mount = (template, fields) => {
+      const host = document.createElement('div')
+      main.append(host)
+      return paper.mountCard(host, { block: { item: { template }, fields, raw: fields.join('｜') } })
+    }
+    const readyCount = cls => [...document.querySelectorAll(cls + ' > div')].filter(el => el.shadowRoot).length
+    const l1 = mount('letter', ['信一', '正文甲', '林屿'])
+    const l2 = mount('letter', ['信二', '正文乙', '陈默'])
+    for (let i = 0; i < 120 && readyCount('.pt-letter') < 2; i++) {
+      await new Promise(r => setTimeout(r, 25))
+    }
+    const lettersClosed = snap()
+    l1.dispose()
+    l2.dispose()
+
+    const t1 = mount('ticket', ['雾港渡口', '白鹭岛', '23:40', '暗记甲'])
+    const t2 = mount('ticket', ['南岸码头', '灯塔礁', '06:15', '暗记乙'])
+    for (let i = 0; i < 120 && readyCount('.pt-ticket') < 2; i++) {
+      await new Promise(r => setTimeout(r, 25))
+    }
+    const tickets = snap()
+    const [p1, p2] = [...document.querySelectorAll('.pt-ticket > div')].map(el => el.shadowRoot.querySelector('canvas').toDataURL())
+    t1.dispose()
+    t2.dispose()
+    return { lettersClosed, tickets, distinctTickets: p1 !== p2, afterDispose: snap() }
+  })
+  assert.equal(out.lettersClosed.workers, 0, '纯预制架构不应启动任何 Worker')
+  assert.equal(out.lettersClosed.count, 1, '两封不同落款的闭合火漆信只应常驻 1 张共享封面印版')
+  assert.ok(out.lettersClosed.bytes < 3.5 * 1024 * 1024, '闭合火漆信印版应低于 3.5 MiB')
+  assert.equal(fetched.filter(f => f.startsWith('letter-')).length, 1, '两封火漆信只应请求 1 张封面 WebP')
+  assert.equal(fetched.filter(f => f.startsWith('ticket-')).length, 3, '两张不同站名船票只应共享请求 1 套 3 图层 WebP')
+  assert.ok(out.tickets.bytes < 6 * 1024 * 1024, '分档船票印版应低于 6 MiB')
+  assert.equal(out.distinctTickets, true, '共享底图的两张不同船票画面应独立叠字、互不串票')
+  assert.equal(out.afterDispose.count, 0, '卸载后所有 ImageBitmap 应释放完毕')
+  assert.deepEqual(errors, [])
+})
+
+test('选表面纹理或底图后，火漆信、船票、航海图、塔罗牌、密电、日记均保留原版精绘引擎且点击互动正常', browser, async t => {
+  const service = await makeHarness(t)
+  const { chromium } = await import('playwright')
+  const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => instance.close())
+  const page = await instance.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 1 })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  await page.route('http://tex.test/', route =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><main style="max-width:720px;margin:auto"></main>' })
+  )
+  await page.route('http://tex.test/api/dsh-tavern/paper-media**', async route => {
+    const sp = new URL(route.request().url()).searchParams
+    if (sp.get('file') === 'custom.png') {
+      return route.fulfill({ contentType: 'image/png', body: png1x1 })
+    }
+    const name = sp.get('print')
+    const media = name ? await readTestPrint(service, name) : null
+    if (!media) return route.fulfill({ status: 404 })
+    return route.fulfill({ contentType: media.mime, body: media.bytes })
+  })
+  const bundle = await build({
+    define: await paperWorkerDefine(build),
+    entryPoints: ['tavern-plugin/src/client/paper/mount.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paper', write: false
+  })
+  await page.goto('http://tex.test/')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  const result = await page.evaluate(async () => {
+    const main = document.querySelector('main')
+    const img = { src: '/api/dsh-tavern/paper-media?file=custom.png', focus: [0.5, 0.5] }
+    const specs = [
+      ['letter', ['火漆信', '今晚码头见。', '林屿'], {}],
+      ['ticket', ['雾港渡口', '白鹭岛', '23:40', '暗记'], {}],
+      ['map', ['雾港及邻海', '栈桥:灯亮着。'], { skin: 'antique-vellum' }],
+      ['tarot', ['星辰', '正位', '希望', '新航线。'], { skin: '古典烫金棉纸' }],
+      ['telegram', ['0719', '灯塔三号已亮。', '林屿 23:17'], {}],
+      ['diary', ['潮汐手记', '雾散之前抵达。', '钥匙在夹层。'], {}],
+    ]
+    const handles = []
+    const summary = {}
+    for (const [template, fields, extra] of specs) {
+      const box = document.createElement('div')
+      main.append(box)
+      const h = paper.mountCard(box, { block: { item: { template, ...extra }, fields, image: img, raw: fields.join('｜') } })
+      handles.push(h)
+      box.scrollIntoView({ block: 'center' })
+      let sr = null
+      for (let i = 0; i < 120; i++) {
+        sr = box.querySelector('.pt-' + template + ' > div')?.shadowRoot
+        if (sr?.querySelector('canvas')?.width > 1) break
+        await new Promise(r => setTimeout(r, 25))
+      }
+      if (!sr) throw new Error(template + ' 降级离开了原版 shadowRoot 引擎')
+      // 给异步底图加载留一小会儿
+      await new Promise(r => setTimeout(r, 120))
+      const warn = sr.querySelector('.warn')
+      const warnText = warn && !warn.hidden ? warn.textContent : ''
+      const isPlain = !!sr.querySelector('.plain')
+      // 触发真实点击互动
+      const trigger = template === 'letter'
+        ? sr.querySelector('.stage')
+        : template === 'ticket'
+          ? sr.querySelector('.tab')
+          : template === 'map'
+            ? sr.querySelector('button')
+            : template === 'tarot'
+              ? sr.querySelector('button')
+              : template === 'telegram'
+                ? sr.querySelector('button')
+                : sr.querySelector('nav button')
+      trigger?.click()
+      await new Promise(r => setTimeout(r, 120))
+      const expanded = sr.querySelector('[aria-expanded]')?.getAttribute('aria-expanded')
+        || (sr.querySelector('figure.torn') ? 'torn' : '')
+        || (sr.querySelector('.open') ? 'open' : '')
+        || (sr.querySelector('.stage')?.getAttribute('aria-label') || 'clicked')
+      summary[template] = { hasShadow: true, isPlain, warnText, clicked: !!trigger, expanded }
+      h.dispose()
+      box.remove()
+    }
+    return summary
+  })
+  for (const tpl of ['letter', 'ticket', 'map', 'tarot', 'telegram', 'diary']) {
+    assert.equal(result[tpl].hasShadow, true, tpl + ' 应保留原版精绘引擎')
+    assert.equal(result[tpl].isPlain, false, tpl + ' 不应降级为纯文本')
+    assert.equal(result[tpl].warnText, '', tpl + ' 不应出现本地图像报错警告')
+    assert.equal(result[tpl].clicked, true, tpl + ' 应具备可点击互动入口')
+  }
+  assert.deepEqual(errors, [])
+})
+
+test('HTTP 环境下核心道具命中预制无字 WebP，零 Worker 制版且支持拆信撕票与零残留释放', browser, async t => {
+  const service = await makeHarness(t)
+  const { chromium } = await import('playwright')
+  const instance = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+    ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
+    : process.platform === 'win32' ? { channel: 'msedge' } : {})
+  t.after(() => instance.close())
+  const page = await instance.newPage({ viewport: { width: 1200, height: 900 }, deviceScaleFactor: 1 })
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  const printHits = []
+  await page.route('http://prints.test/', route =>
+    route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><main style="max-width:720px;margin:auto"></main>' })
+  )
+  await page.route('http://prints.test/api/dsh-tavern/paper-media**', async route => {
+    const p = new URL(route.request().url()).searchParams
+    const name = p.get('print')
+    const media = name ? await readTestPrint(service, name) : null
+    if (!media) return route.fulfill({ status: 404 })
+    printHits.push(name)
+    return route.fulfill({ contentType: media.mime, body: media.bytes })
+  })
+  const bundle = await build({
+    define: await paperWorkerDefine(build),
+    entryPoints: ['tavern-plugin/src/client/paper/mount.js'],
+    bundle: true, platform: 'browser', format: 'iife', globalName: 'paper', write: false
+  })
+  await page.goto('http://prints.test/')
+  await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  const out = await page.evaluate(async () => {
+    let workers = 0
+    const live = new Set()
+    const OrigWorker = window.Worker
+    window.Worker = class extends OrigWorker {
+      constructor(...a) { super(...a); workers++ }
+    }
+    const origBitmap = globalThis.createImageBitmap
+    globalThis.createImageBitmap = async (...a) => {
+      const b = await origBitmap(...a)
+      live.add(b)
+      const close = b.close.bind(b)
+      b.close = () => { live.delete(b); return close() }
+      return b
+    }
+    const main = document.querySelector('main')
+    const mount = (template, fields, extra = {}) => {
+      const d = document.createElement('div')
+      main.append(d)
+      return paper.mountCard(d, { block: { item: { template, ...extra }, fields, raw: fields.join('｜') } })
+    }
+    const waitReady = async cls => {
+      document.querySelector(cls)?.scrollIntoView({ block: 'center' })
+      for (let i = 0; i < 120; i++) {
+        const sr = document.querySelector(cls + ' > div')?.shadowRoot
+        if (sr?.querySelector('canvas')?.width > 1) return sr
+        await new Promise(r => setTimeout(r, 25))
+      }
+      throw new Error('超时未渲染：' + cls)
+    }
+    const l = mount('letter', ['信题', '正文内容。', '林屿'])
+    await waitReady('.pt-letter')
+    const t1 = mount('ticket', ['雾港渡口', '白鹭岛', '23:40', '暗记甲'])
+    const t2 = mount('ticket', ['南岸码头', '灯塔礁', '06:15', '暗记乙'])
+    for (let i = 0; i < 120 && [...document.querySelectorAll('.pt-ticket > div')].filter(el => el.shadowRoot?.querySelector('canvas')?.width > 1).length < 2; i++) {
+      await new Promise(r => setTimeout(r, 25))
+    }
+    const m = mount('map', ['雾港及邻海', '栈桥:灯亮着。'], { skin: 'antique-vellum' })
+    await waitReady('.pt-map')
+    const ta = mount('tarot', ['星辰', '正位', '希望', '新航线。'], { skin: '古典烫金棉纸' })
+    await waitReady('.pt-tarot')
+
+    const [p1, p2] = [...document.querySelectorAll('.pt-ticket > div')].map(el => el.shadowRoot.querySelector('canvas').toDataURL())
+    const loadedWorkers = workers
+    const liveBeforeDispose = live.size
+    l.dispose(); t1.dispose(); t2.dispose(); m.dispose(); ta.dispose()
+    return { loadedWorkers, distinctTickets: p1 !== p2, liveBeforeDispose, liveAfterDispose: live.size }
+  })
+  assert.equal(out.loadedWorkers, 0, '命中预制无字 WebP 时不应启动任何制版 Worker')
+  assert.ok(printHits.length >= 7, '应通过 HTTP 路由加载预制 WebP 图层: ' + printHits.length)
+  assert.equal(out.distinctTickets, true, '预制船票底图叠字后两张票画面应互不串票')
+  assert.ok(out.liveBeforeDispose > 0)
+  assert.equal(out.liveAfterDispose, 0, '卸载后所有预制解码 ImageBitmap 应释放归零')
+  assert.deepEqual(errors, [])
+})
+
 test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用道具、交互与高度上报', browser, async t => {
   // 在内存中验证源码，不覆盖本机正在使用的预览脚本。
   const preview = await build({
     entryPoints: ['tavern-plugin/src/client/paper/preview-entry.js'],
-    define: await paperWorkerDefine(build), bundle: true, minify: true, write: false
+    define: {
+      ...await paperWorkerDefine(build),
+      __DSH_PAPER_TOKENS__: JSON.stringify(await paperReadingTokens())
+    },
+    bundle: true, minify: true, write: false
   })
   const service = await makeHarness(t)
   const view = await service.request({ sessionId: 's1', op: 'read' })
@@ -759,8 +1140,8 @@ test('独立预览页通过 WebMessageChannel 渲染雾港六件和八件通用�
     route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
   )
   await page.route('http://paper.test/api/dsh-tavern/paper-media**', async route => {
-    const key = new URL(route.request().url()).searchParams.get('key')
-    const media = await service.media('s1', key)
+    const p = new URL(route.request().url()).searchParams
+    const media = p.has('print') ? await readTestPrint(service, p.get('print')) : await service.media('s1', p.get('key'))
     if (!media) return route.fulfill({ status: 404 })
     return route.fulfill({ contentType: media.mime, body: media.bytes })
   })
@@ -1012,7 +1393,7 @@ async function openPaperManager(t) {
   }
   await openManager()
   await page.getByText('启用纸上剧场').waitFor()
-  return { page, service }
+  return { page, service, openManager }
 }
 
 test('纸上剧场连续修改时保留最新选择，失败重试使用最近一次落盘版本', browser, async t => {
@@ -1053,7 +1434,7 @@ test('纸上剧场连续修改时保留最新选择，失败重试使用最近�
 })
 
 test('Web 四页管理界面支持主页、包页、新建组件、改词保别名与预览流式', browser, async t => {
-  const { page, service } = await openPaperManager(t)
+  const { page, service, openManager } = await openPaperManager(t)
   const master = page.getByRole('switch', { name: '启用纸上剧场' })
   await master.focus()
   await page.keyboard.press('Space')

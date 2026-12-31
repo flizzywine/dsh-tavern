@@ -1,9 +1,13 @@
 import { createRestLayer } from './still.js'
 import { motionPreference } from './motion.js'
+import { drawCoverImage, loadTextureImage } from '../surface.js'
 
 /* 纸上剧场 VI · 雾港私人日记。嵌入时保留脚本，在正文中放置自定义元素即可。 */
-export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin, scale }) {
   const fields = block.fields
+  const S = scale || 1.25
+  let customTexture = null
+  let baseCover = null
 
   const W = 320,
     H = 476,
@@ -53,9 +57,12 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     return el
   }
   function art(w, h, fn) {
-    let el = bitmap(2 * w, 2 * h),
+    let el = bitmap(S * w, S * h),
       g = el.getContext('2d')
-    g.scale(2, 2)
+    el.w = w
+    el.h = h
+    el.d = S
+    g.scale(S, S)
     g.lineCap = g.lineJoin = 'round'
     fn(g)
     return el
@@ -129,7 +136,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     g.shadowOffsetY = y * k
     g.shadowColor = c
   }
-  function stamp(g, pic, x, y, w = pic.width / 2, h = pic.height / 2) {
+  function stamp(g, pic, x, y, w = pic.w || pic.width / (pic.d || S), h = pic.h || pic.height / (pic.d || S)) {
     g.drawImage(pic, x, y, w, h)
   }
   function star(g, x, y, r, c) {
@@ -147,14 +154,17 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
   /* Seeded surfaces: a shallow relief normal for leather, long fibres and foxing for the stock. */
   function surface(skin) {
     return keep(skin ? 'calf' : 'rag', () => {
-      const w = 664,
-        h = 988,
+      const w = Math.ceil(S * C),
+        h = Math.ceil(S * D),
         el = bitmap(w, h),
         g = el.getContext('2d'),
         im = g.createImageData(w, h),
         d = im.data,
         r = rng(skin ? 52 : 87),
         f = new Float32Array(w * h)
+      el.w = C
+      el.h = D
+      el.d = S
       for (let n of [3, 7, 17, 43, 110, 245]) {
         let cols = Math.ceil(w / n) + 2,
           t = new Float32Array(cols * (Math.ceil(h / n) + 2))
@@ -249,7 +259,41 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     }
     g.restore()
   }
+  function drawCoverTitle(g) {
+    const title = skin?.header
+    if (!title) return
+    g.font = '600 31px ' + song
+    g.textAlign = 'center'
+    g.lineWidth = 1.8
+    g.strokeStyle = '#041410d9'
+    g.strokeText(title, 176, 282, 244)
+    g.fillStyle = '#e2bb7459'
+    g.fillText(title, 176.6, 283.5, 244)
+    g.fillStyle = '#081b14'
+    g.fillText(title, 175.6, 281, 244)
+    g.fillStyle = grad(g, 0, 252, 0, 286, '#805024', '#c89348', '#f6dea0', '#b28241', '#e9c474', '#96632a')
+    g.fillText(title, 176, 282, 244)
+  }
   function cover() {
+    if (host && baseCover) {
+      return keep('cover', () =>
+        art(C, D, (g) => {
+          const outline = rounded(0.6, 0.6, C - 1.2, D - 1.2, 12)
+          g.save()
+          g.clip(outline)
+          stamp(g, baseCover, 0, 0, C, D)
+          if (customTexture) {
+            g.save()
+            g.globalCompositeOperation = 'multiply'
+            g.globalAlpha = 0.28
+            drawCoverImage(g, customTexture, 0, 0, C, D, block.image?.focus)
+            g.restore()
+          }
+          drawCoverTitle(g)
+          g.restore()
+        }),
+      )
+    }
     return keep('cover', () =>
       art(C, D, (g) => {
         let r = rng(1906),
@@ -388,18 +432,16 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
           g.restore()
         }
         incise(beacon)
-        const title = skin.header
-        g.font = '600 31px ' + song
-        g.textAlign = 'center'
-        g.lineWidth = 1.8
-        g.strokeStyle = '#041410d9'
-        g.strokeText(title, 176, 282, 244)
-        g.fillStyle = '#e2bb7459'
-        g.fillText(title, 176.6, 283.5, 244)
-        g.fillStyle = '#081b14'
-        g.fillText(title, 175.6, 281, 244)
-        g.fillStyle = grad(g, 0, 252, 0, 286, '#805024', '#c89348', '#f6dea0', '#b28241', '#e9c474', '#96632a')
-        g.fillText(title, 176, 282, 244)
+        if (host) {
+          if (customTexture) {
+            g.save()
+            g.globalCompositeOperation = 'multiply'
+            g.globalAlpha = 0.28
+            drawCoverImage(g, customTexture, 0, 0, C, D, block.image?.focus)
+            g.restore()
+          }
+          drawCoverTitle(g)
+        }
         incise((c) => {
           line(g, 110, 314, 164, 314, c, 0.68)
           line(g, 188, 314, 242, 314, c, 0.68)
@@ -1068,8 +1110,18 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
       window.addEventListener('resize', this.resize)
       this.fit()
       this.sync()
+      if (block.image?.src) {
+        loadTextureImage(block.image.src).then(img => {
+          if (!img || this.disposed) return
+          customTexture = img
+          cache.delete('cover')
+          this.rest.invalidate()
+          this.paint()
+        })
+      }
     }
     disconnectedCallback() {
+      this.disposed = true
       this.rest.invalidate()
       this.ro?.disconnect()
       window.removeEventListener('resize', this.resize)
@@ -1404,14 +1456,18 @@ nav{display:flex;max-width:510px;align-items:center;justify-content:space-evenly
     }
   }
   if (!host) {
-    // 皮革和纸浆是最耗时的部分。正文页仍按翻阅顺序生成。
+    // 皮革、纸浆和无字装帧是最耗时的部分。正文页按翻阅顺序在客户端实时生成。
     cover()
     board(true)
     board(false)
-    paper(1)
     inside()
     return Object.fromEntries(cache)
   }
-  if (prepared) for (const [key, image] of Object.entries(prepared)) cache.set(key, image)
+  if (prepared) {
+    for (const [key, image] of Object.entries(prepared)) {
+      if (key === 'cover') baseCover = image
+      else cache.set(key, image)
+    }
+  }
   return new MistDiary()
 }

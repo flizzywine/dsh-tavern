@@ -61,12 +61,18 @@ async function syncAssets({ check = false } = {}) {
     .filter(name => name.endsWith('.webp'))
     .sort()
   let changed = 0
+  let count = names.length
   for (const name of names) {
     const src = await readFile(path.join(SOURCE_ASSETS_DIR, name))
     const dest = path.join(OUT_ASSETS_DIR, name)
     if (await writeIfChanged(dest, src, { check, label: `assets/${name}` })) changed++
   }
-  return { count: names.length, changed }
+  const printsOutDir = path.join(OUT_ASSETS_DIR, 'prints')
+  // 预制 WebP 已托管于主仓库 media-assets 分支按需下载，不重复打入独立插件包。
+  if (!check) {
+    await rm(printsOutDir, { recursive: true, force: true }).catch(() => {})
+  }
+  return { count, changed }
 }
 
 async function syncSkill({ check = false } = {}) {
@@ -150,7 +156,7 @@ async function buildClient({ check = false } = {}) {
     legalComments: 'none',
     charset: 'utf8',
     define: {
-      ...await paperWorkerDefine(esbuild.build),
+      ...await paperWorkerDefine(esbuild.build, '/api/dsh-tavern/plugin-assets/dsh-tavern-paper-theater/prints/'),
       __PAPER_THEATER_CSS__: JSON.stringify(paperCss)
     },
     plugins: [hostExternalsPlugin],

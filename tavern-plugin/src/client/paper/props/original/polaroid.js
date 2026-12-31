@@ -4,8 +4,9 @@ import { drawCoverImage } from '../surface.js'
 /* DSH Tavern    纸上剧场  /  V    雾港旧日相片
    Original offline darkroom. The coast, emulsion, sleeve and handwriting are
    drawn here. Only immutable printing plates are shared between instances. */
-export function create(host, { frames = globalThis, prepared, block, progress, photo }) {
+export function create(host, { frames = globalThis, prepared, block, progress, photo, scale }) {
   const fields = block.fields
+  const PD = scale || 1.25
 
   const { PI, abs, min, max, round, floor, ceil, sin, cos, sqrt, hypot, exp, pow, atan2 } = Math,
     TAU = PI * 2
@@ -849,7 +850,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, p
       local(x, y, () => paint('M0 -1Q.06 -.08 .78 0Q.08 .07 0 1Q-.07 .06 -.78 0Q-.09 -.04 0 -1', cream), 0, s)
   }
   function sleeveFront() {
-    const stock = plate(636, 632, (c) => paper(c, [26, 46, 48], 1.05, 1), 1.75)
+    const stock = plate(636, 632, (c) => paper(c, [26, 46, 48], 1.05, 1), PD)
     return plate(
       636,
       632,
@@ -949,7 +950,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, p
         line(5, 2, 628, 2, '#dbbd8a', 1.34)
         box(10, 8, 616, 130, grad(10, 0, 627, 0, '#120f0d8c', '#0f1a1b00', '#1914117a'))
       },
-      1.5,
+      PD,
     )
   }
   // Separate nib trajectories, not a handwriting font. Points are x,y,pressure.
@@ -1116,6 +1117,33 @@ export function create(host, { frames = globalThis, prepared, block, progress, p
     H = 700,
     F = 524,
     frame = rect(26, 25, F, F, 4)
+  function drawInscription() {
+    if (inscription === '白鹭岛，潮退之前。——林屿') {
+      script('白鹭岛，潮退之前。', 44, 586, 47)
+      local(308, 665, () => stroke('0 0 1 34 -1 2 76 -2 2 103 -1 1'), -0.052)
+      script('林屿', 421, 626, 49)
+    } else
+      local(
+        44,
+        618,
+        () => {
+          g.font = '38px KaiTi, STKaiti, serif'
+          g.fillStyle = '#102f49'
+          g.textAlign = 'left'
+          g.fillText(fields[1], 0, 0, 490)
+          g.textAlign = 'right'
+          g.font = '29px KaiTi, serif'
+          g.fillText(fields[2], 480, 53, 420)
+        },
+        -0.045,
+      )
+  }
+  function composeBack(base) {
+    return plate(W, H, () => {
+      put(base, 0, 0, W, H)
+      drawInscription()
+    }, base.d || PD)
+  }
   function stock(back) {
     return plate(
       W,
@@ -1185,29 +1213,11 @@ export function create(host, { frames = globalThis, prepared, block, progress, p
             line(x, 0, x, 554, '#9186687a', 0.92)
             line(x + 1, 0, x + 1, 554, '#fff8dfec', 1.8)
           }
-          if (inscription === '白鹭岛，潮退之前。——林屿') {
-            script('白鹭岛，潮退之前。', 44, 586, 47)
-            local(308, 665, () => stroke('0 0 1 34 -1 2 76 -2 2 103 -1 1'), -0.052)
-            script('林屿', 421, 626, 49)
-          } else
-            local(
-              44,
-              618,
-              () => {
-                g.font = '38px KaiTi, STKaiti, serif'
-                g.fillStyle = '#102f49'
-                g.textAlign = 'left'
-                g.fillText(fields[1], 0, 0, 490)
-                g.textAlign = 'right'
-                g.font = '29px KaiTi, serif'
-                g.fillText(fields[2], 480, 53, 420)
-              },
-              -0.045,
-            )
+          if (host) drawInscription()
         }
         paint(rect(1, 1, W - 2, H - 2, 3), null, '#907c5c66', 1.18)
       },
-      1.75,
+      PD,
     )
   }
   // Silver to dye. Very low contrast transfer first, then unequal diffusion
@@ -1290,22 +1300,22 @@ export function create(host, { frames = globalThis, prepared, block, progress, p
       paint(rect(72, 72, w, h, 5), '#a29175')
     })
   }
-  function make() {
+  function make(base) {
     seed = 517207
     const image = photo
       ? plate(1024, 1024, () => drawCoverImage(g, photo, 0, 0, 1024, 1024, block.image?.focus))
-      : negative()
+      : base?.negative || negative()
     plates = {
       image,
       room: darkroom(image),
-      face: stock(false),
-      back: stock(true),
-      sleeve: sleeveFront(),
-      liner: liner(),
+      face: base?.face || stock(false),
+      back: base?.back ? composeBack(base.back) : stock(true),
+      sleeve: base?.sleeve || sleeveFront(),
+      liner: base?.liner || liner(),
       cs: shadow(634, 658, 24, 0.35),
       ps: shadow(W, H, 27, 0.32),
-      blank: canvas(W, H, 1.75),
-      full: canvas(W, H, 1.75),
+      blank: canvas(W, H, PD),
+      full: canvas(W, H, PD),
     }
     compose(plates.blank, plates.room.c, 0)
     compose(plates.full, image, 1)
@@ -1586,7 +1596,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, p
       this.hit.addEventListener('contextmenu', (e) => e.preventDefault())
     }
     connectedCallback() {
-      if (!plates) make()
+      if (!plates?.blank) make(plates)
       this.mq.addEventListener?.('change', this.pref)
       this.finish()
     }
@@ -1846,9 +1856,14 @@ export function create(host, { frames = globalThis, prepared, block, progress, p
     }
   }
   if (!host) {
-    make()
-    delete plates.room.c
-    return plates
+    seed = 517207
+    return {
+      face: stock(false),
+      back: stock(true),
+      sleeve: sleeveFront(),
+      liner: liner(),
+      negative: negative(),
+    }
   }
   plates = prepared
   return new InstantPhoto()

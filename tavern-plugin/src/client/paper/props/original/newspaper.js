@@ -1,4 +1,5 @@
 // universal-newspaper-fixed.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 const { PI, sin, cos, abs, round, floor, ceil, min, max, exp, hypot } = Math,
   TAU = PI * 2
@@ -239,7 +240,7 @@ async function texture(src) {
     if (!src) return null
     let im = src
     if (typeof src === 'string') {
-      if (!/^(data:image\/|blob:)/i.test(src)) return null
+      if (!isLocalImageUrl(src)) return null
       im = new Image()
       im.src = src
     } else if (typeof ImageBitmap !== 'undefined' && src instanceof ImageBitmap)

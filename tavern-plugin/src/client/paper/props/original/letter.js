@@ -1,14 +1,16 @@
 import { cacheStill, showStill } from './still.js'
 import { paperNoise, paperSpeckle } from './grain.js'
 import { motionPreference } from './motion.js'
+import { drawCoverImage, loadTextureImage } from '../surface.js'
 
 /* DSH Tavern · 纸上剧场 / 雾港私人火漆信笺
    Original, offline Canvas 2D engraving and strip renderer. Design reference:
    Paperlab, Copyright 2026 Noor Mtir, Apache-2.0, revision 8e55b689
    (letter-fold, fold, memory and surface/creases). No upstream runtime,
    source modules, imported images, network fonts or third-party code bundled. */
-export function create(host, { frames = globalThis, prepared, block, progress, surface: recycled, initialWidth, shared }) {
+export function create(host, { frames = globalThis, prepared, block, progress, surface: recycled, initialWidth, shared, part = 'full', scale = 2, requestPart, releasePart }) {
   const fields = block.fields
+  const baseScale = scale || 2
 
   const PI = Math.PI,
     TAU = 2 * PI,
@@ -32,7 +34,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
   }
   const rand = (a, b) => a + (b - a) * rnd()
   let g
-  function surface(w, h, draw, d = 2) {
+  function surface(w, h, draw, d = baseScale) {
     const el = host ? document.createElement('canvas') : new OffscreenCanvas(1, 1)
     el.width = round(w * d)
     el.height = round(h * d)
@@ -169,27 +171,28 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     return surface(668, 810, () => {
       const w = g.canvas.width,
         h = g.canvas.height,
+        k = baseScale / 2,
         im = g.createImageData(w, h),
         a = im.data
-      const low = paperNoise(w, h, 144, rnd),
-        mid = paperNoise(w, h, 34, rnd),
-        high = paperNoise(w, h, 5, rnd)
+      const low = paperNoise(w, h, max(4, round(144 * k)), rnd),
+        mid = paperNoise(w, h, max(3, round(34 * k)), rnd),
+        high = paperNoise(w, h, max(2, round(5 * k)), rnd)
       const speckle = new Float64Array(w)
       const line = new Float64Array(w), wire = new Float64Array(w)
-      for (let x = 0; x < w; x++) wire[x] = sin(x * 0.123) * 0.6
-      for (let y = 0, k = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) wire[x] = sin((x * 0.123) / k) * 0.6
+      for (let y = 0, k2 = 0; y < h; y++) {
         seed = paperSpeckle(speckle, seed)
         line.fill(0)
         low(line, y, 10)
         mid(line, y, 6)
         high(line, y, 8)
-        const weave = cos(y * 1.16) * 1.3
+        const weave = cos((y * 1.16) / k) * 1.3
         for (let x = 0; x < w; x++) {
           const v = line[x] + speckle[x] * 18 + weave + wire[x]
-          a[k++] = 247 + v
-          a[k++] = 237 + v
-          a[k++] = 212 + v * 1.15
-          a[k++] = 255
+          a[k2++] = 247 + v
+          a[k2++] = 237 + v
+          a[k2++] = 212 + v * 1.15
+          a[k2++] = 255
         }
       }
       g.putImageData(im, 0, 0)
@@ -214,7 +217,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     })
   }
   function stock(tex, y, h, tint, off = 0) {
-    g.drawImage(tex, 0, off * 2, 1336, h * 2, -334, y, 668, h)
+    g.drawImage(tex, 0, off * tex.d, tex.width, h * tex.d, -334, y, 668, h)
     if (tint) rect(-334, y, 668, h, tint)
   }
   // A fork-tailed common tern. Separate flights, coverts, rachises and pen hatching.
@@ -683,14 +686,74 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         }
     })
   }
-  function engrave() {
+  function drawSignature() {
+    if (fields[2] === '林屿') at(73, 567, 1.08, 1.08, signature, -0.066)
+    else
+      at(
+        215,
+        604,
+        1,
+        1,
+        () => {
+          g.font = '42px KaiTi, STKaiti, serif'
+          g.textAlign = 'right'
+          g.fillStyle = ink
+          g.fillText(fields[2] || '', 0, 0, 360)
+        },
+        -0.066,
+      )
+  }
+  function dropTemp(canvas) {
+    if (canvas) {
+      canvas.width = 1
+      canvas.height = 1
+    }
+  }
+  function engrave(mode = 'full') {
     seed = 1837
     const tex = cotton(),
-      seal = wax(),
       env = deck(648, 396),
       leaf = deck(600, 792)
     const flap =
       'M-324 0 H324 C295 43 256 71 201 106 C141 144 124 172 73 193 C43 206 34 231 0 234 C-34 231 -43 206 -73 193 C-124 172 -141 144 -201 106 C-256 71 -295 43 -324 0Z'
+    const buildFace = () => surface(608, 798, () => {
+      g.translate(0, 3)
+      clip(leaf, () => {
+        stock(tex, 0, 796, grad(-298, 0, 300, 22, '#bd914025', '#fffdee3b', '#fffdf330', '#fffee334', '#bd914021'))
+        frame(600, 792)
+        at(0, 143, 1.25, 1.25, crest)
+        mirror(() => {
+          line(28, 223, 154, 223, foil(170), 0.95)
+          star(21, 223, 4, brass)
+          dot(158, 223, 1.4, sea)
+        })
+        star(0, 223, 7, sea)
+        for (let i = 0; i < 3; i++) line(-220, 353 + i * 73, 220, 353 + i * 73, '#92734349', 0.96)
+        at(0, 763, 0.919, 0.99, coast)
+        for (let y of [264, 528]) {
+          rect(
+            -303,
+            y - 24,
+            606,
+            49,
+            grad(0, y - 24, 0, y + 25, '#80501500', '#9163290e', '#86562521', '#fffcee63', '#fffcee00'),
+          )
+          line(-300, y - 0.55, 300, y - 0.55, '#8e6a3c52', 1.07)
+          line(-300, y + 1, 300, y + 1, '#ffffeff2', 1.23)
+          for (let i = 0; i < 190; i++) {
+            let x = rand(-300, 296)
+            line(x, y + rand(-1, 1), x + rand(1, 6), y + rand(-1, 1), '#a180572c', 0.63)
+          }
+        }
+      })
+      path(leaf, null, '#957a4e8c', 1)
+    })
+    if (mode === 'open') {
+      const face = buildFace()
+      dropTemp(tex)
+      return { face }
+    }
+    const seal = wax()
     const liningPlate = surface(664, 410, () => {
       clip(env, () => {
         lining()
@@ -753,6 +816,24 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       path(flap, null, '#8d7149', 1.1)
       shadow(10, 7, 0.46, () => shadow(3, 2, 0.55, () => put(seal, 0, 124), 1), 4)
     })
+    // 背板与投影一起移动，展开时只改变位置、倾角与透明度。
+    const back = surface(744, 490, () => {
+      g.translate(0, 40)
+      shadow(19, 12, 0.22, () => rect(-322, 1, 644, 394, '#ad9269'), 4)
+      shadow(4, 3, 0.28, () => put(liningPlate))
+    })
+    // 折叠时的蜡封在后台一次合成，滚动进入视口只复制成图。
+    const closed = surface(720, 476, () => {
+      at(0, 32, 1, 1, () => {
+        put(back, 0, -40)
+        put(front)
+        shadow(9, 6, 0.36, () => put(lid))
+      }, -0.014)
+    })
+    if (mode === 'closed') {
+      dropTemp(tex); dropTemp(seal); dropTemp(liningPlate); dropTemp(front); dropTemp(lid); dropTemp(back)
+      return { closed }
+    }
     const liner = surface(660, 316, () => {
       clip(flap, () => {
         lining()
@@ -766,53 +847,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       oval(0, 215, 68, 70, '#67151a')
       g.restore()
     })
-    const face = surface(608, 798, () => {
-      g.translate(0, 3)
-      clip(leaf, () => {
-        stock(tex, 0, 796, grad(-298, 0, 300, 22, '#bd914025', '#fffdee3b', '#fffdf330', '#fffee334', '#bd914021'))
-        frame(600, 792)
-        at(0, 143, 1.25, 1.25, crest)
-        mirror(() => {
-          line(28, 223, 154, 223, foil(170), 0.95)
-          star(21, 223, 4, brass)
-          dot(158, 223, 1.4, sea)
-        })
-        star(0, 223, 7, sea)
-        for (let i = 0; i < 3; i++) line(-220, 353 + i * 73, 220, 353 + i * 73, '#92734349', 0.96)
-        if (fields[2] === '林屿') at(73, 567, 1.08, 1.08, signature, -0.066)
-        else
-          at(
-            215,
-            604,
-            1,
-            1,
-            () => {
-              g.font = '42px KaiTi, STKaiti, serif'
-              g.textAlign = 'right'
-              g.fillStyle = ink
-              g.fillText(fields[2] || '', 0, 0, 360)
-            },
-            -0.066,
-          )
-        at(0, 763, 0.919, 0.99, coast)
-        for (let y of [264, 528]) {
-          rect(
-            -303,
-            y - 24,
-            606,
-            49,
-            grad(0, y - 24, 0, y + 25, '#80501500', '#9163290e', '#86562521', '#fffcee63', '#fffcee00'),
-          )
-          line(-300, y - 0.55, 300, y - 0.55, '#8e6a3c52', 1.07)
-          line(-300, y + 1, 300, y + 1, '#ffffeff2', 1.23)
-          for (let i = 0; i < 190; i++) {
-            let x = rand(-300, 296)
-            line(x, y + rand(-1, 1), x + rand(1, 6), y + rand(-1, 1), '#a180572c', 0.63)
-          }
-        }
-      })
-      path(leaf, null, '#957a4e8c', 1)
-    })
+    const face = buildFace()
     const verso = surface(608, 798, () => {
       g.translate(0, 3)
       clip(leaf, () => {
@@ -833,23 +868,11 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       })
       path(leaf, null, '#806442a8', 1)
     })
-    // 背板与投影一起移动，展开时只改变位置、倾角与透明度。
-    const back = surface(744, 490, () => {
-      g.translate(0, 40)
-      shadow(19, 12, 0.22, () => rect(-322, 1, 644, 394, '#ad9269'), 4)
-      shadow(4, 3, 0.28, () => put(liningPlate))
-    })
-    // 折叠时的蜡封在后台一次合成，滚动进入视口只复制成图。
-    const closed = surface(720, 476, () => {
-      at(0, 32, 1, 1, () => {
-        put(back, 0, -40)
-        put(front)
-        shadow(9, 6, 0.36, () => put(lid))
-      }, -0.014)
-    })
+    dropTemp(tex); dropTemp(seal); dropTemp(liningPlate)
     return { back, front, lid, liner, face, verso, closed }
   }
-  let art
+  let art, customTexture = null
+  const restTag = block.image?.src || ''
   // Hinge integrator. Walk material distance, not screen distance: every step
   // advances by ds along a unit tangent in the (vertical, depth) section.
   // A distributed turn at the spine and a small travelling bow at the tip.
@@ -992,15 +1015,23 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       }
     }
     connectedCallback() {
-      if (!art) art = engrave()
+      if (!art) art = engrave(this.goal ? 'open' : 'closed')
+      else art = { ...art }
       if (!this.ctx) {
         this.ctx = this.canvas.getContext('2d')
       }
       this.motion.addEventListener?.('change', this.reduce)
       const d = this.restScale(initialWidth)
-      if (!this.goal) this.still = showStill(art, this.canvas, 720 * d, 476 * d)
+      if (!this.goal && art.closed && !block.image?.src) this.still = showStill(prepared || art, this.canvas, 720 * d, 476 * d, restTag)
       this.finish(initialWidth, !this.still && (!recycled || this.goal !== 0 || recycled.d !== d))
-      if (shared && !this.still && !this.goal) cacheStill(art, this.canvas)
+      if (shared && !this.still && !this.goal && art.closed && !block.image?.src) cacheStill(prepared || art, this.canvas, restTag)
+      if (block.image?.src) {
+        loadTextureImage(block.image.src).then(img => {
+          if (!img || this.disposed) return
+          customTexture = img
+          if (this.p === this.goal) this.finish(undefined, true)
+        })
+      }
       if (typeof ResizeObserver === 'function') {
         this.resize = new ResizeObserver(([entry]) => {
           const width = entry.contentRect.width
@@ -1017,15 +1048,26 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       return !this.p && !this.goal ? this.canvas : null
     }
     disconnectedCallback(keepCanvas) {
+      this.disposed = true
       frames.cancelAnimationFrame(this.raf)
       this.resize?.disconnect()
       if (!keepCanvas) this.canvas.width = 1
       this.motion.removeEventListener?.('change', this.reduce)
-      this.buf = null
+      this.dropAnimBuffers()
     }
-    // 静止帧覆盖屏幕物理像素，向上取整到四分之一级，最高为原印版的双倍分辨率。
+    dropAnimBuffers() {
+      if (this.buf) {
+        this.buf.width = 1
+        this.buf = null
+      }
+      if (this.signed) {
+        this.signed.width = 1
+        this.signed = null
+      }
+    }
+    // 静止帧覆盖屏幕物理像素，向上取整到四分之一级，不超过当前印版倍率。
     restScale(width = this.stage.clientWidth || 490) {
-      return min(2, max(1, Math.ceil(width * (window.devicePixelRatio || 1) / 180) / 4))
+      return min(baseScale, max(1, Math.ceil(width * (window.devicePixelRatio || 1) / 180) / 4))
     }
     resolution(d, height = 944) {
       if (this.still) {
@@ -1038,6 +1080,40 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.canvas.height = height * d
       this.ctx.setTransform(d, 0, 0, d, 360 * d, 0)
     }
+    ensurePart(need, done) {
+      if ((need === 'closed' && art.closed) || (need === 'open' && art.face) || (need === 'full' && art.back && art.face && art.verso)) {
+        done()
+        return
+      }
+      if (requestPart) {
+        requestPart(need, plates => {
+          Object.assign(art, plates)
+          done()
+        }, () => {
+          Object.assign(art, engrave(need))
+          done()
+        })
+      } else {
+        Object.assign(art, engrave(need))
+        done()
+      }
+    }
+    trimAfterSettle() {
+      this.dropAnimBuffers()
+      if (!releasePart) return
+      // 动画结束后释放全套 6 张部件，避免引用到已关闭的 ImageBitmap；
+      // 仅保留初始挂载 part 持有的单张底图，后续若因缩放重绘再按需拉取。
+      delete art.back
+      delete art.front
+      delete art.lid
+      delete art.liner
+      delete art.verso
+      if (part !== 'closed') delete art.closed
+      if (part !== 'open') delete art.face
+      releasePart('full')
+      if (part !== 'closed') releasePart('closed')
+      if (part !== 'open') releasePart('open')
+    }
     toggle(v) {
       this.goal = +v
       progress.set(v ? 'read' : '')
@@ -1047,10 +1123,31 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.piece.classList.remove('rest', 'ready')
       this.note.setAttribute('aria-hidden', 'true')
       frames.cancelAnimationFrame(this.raf)
-      if (this.motion.matches) return this.finish()
-      this.resolution(this.stage.clientWidth > 380 ? 0.875 : 0.75)
-      this.last = performance.now()
-      this.raf = frames.requestAnimationFrame(this.tick)
+      if (this.motion.matches) {
+        const need = v ? 'open' : 'closed'
+        this.p = this.goal
+        // 同步更新正文可见性，避免等待异步制版期间出现状态延迟。
+        this.note.hidden = !this.goal
+        if (this.goal) this.stage.style.aspectRatio = '720 / 944'
+        if ((need === 'open' && art.face) || (need === 'closed' && art.closed)) {
+          this.finish()
+        } else {
+          this.piece.classList.toggle('rest', !this.goal)
+          this.piece.classList.toggle('ready', !!this.goal)
+          this.note.removeAttribute('aria-hidden')
+          this.live.textContent = this.goal ? fields.join('，') : ''
+          this.ensurePart(need, () => {
+            if (this.goal === +v) this.finish()
+          })
+        }
+        return
+      }
+      this.ensurePart('full', () => {
+        if (this.goal !== +v) return
+        this.resolution(this.stage.clientWidth > 380 ? 0.875 : 0.75)
+        this.last = performance.now()
+        this.raf = frames.requestAnimationFrame(this.tick)
+      })
     }
     tick(now) {
       const dt = max(0, now - this.last)
@@ -1064,6 +1161,14 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       frames.cancelAnimationFrame(this.raf)
       this.p = this.goal
       if (repaint) {
+        const need = this.goal ? 'open' : 'closed'
+        if ((need === 'open' && !art.face) || (need === 'closed' && !art.closed)) {
+          this.note.hidden = !this.goal
+          this.ensurePart(need, () => {
+            if (this.p === this.goal) this.finish(width, true)
+          })
+          return
+        }
         this.resolution(this.restScale(width), this.goal ? 944 : 476)
         this.paint()
       }
@@ -1071,23 +1176,80 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.piece.classList.toggle('ready', !!this.goal)
       this.note.removeAttribute('aria-hidden')
       this.live.textContent = this.goal ? fields.join('，') : ''
-      if (this.buf) {
-        this.buf.width = 1
-        this.buf = null
+      this.trimAfterSettle()
+    }
+    getSignedFace(baseFace) {
+      if (!fields[2]) return baseFace
+      if (!this.signed) {
+        this.signed = surface(608, 798, () => {
+          put(baseFace)
+          g.translate(0, 3)
+          drawSignature()
+        }, baseFace.d || baseScale)
       }
+      return this.signed
+    }
+    paintCustomTexture(x, y, w, h, alphaLevel = 0.3) {
+      if (!customTexture) return
+      g.save()
+      g.beginPath()
+      g.rect(x, y, w, h)
+      g.clip()
+      g.globalCompositeOperation = 'multiply'
+      g.globalAlpha = alphaLevel
+      drawCoverImage(g, customTexture, x, y, w, h, block.image?.focus)
+      g.restore()
     }
     paint() {
       const p = this.p,
-        { back, front, lid, liner, face, verso } = art
+        { back, front, lid, liner, face: baseFace, verso } = art
       g = this.ctx
       g.clearRect(-360, 0, 720, 944)
       const H = 474 + 392 * S(0.015, 0.393, p) + 78 * S(0.44, 0.685, p)
       this.stage.style.aspectRatio = `720 / ${H}`
       if (p === 0) {
-        put(art.closed)
+        if (art.closed) {
+          put(art.closed)
+          this.paintCustomTexture(-334, 24, 668, 420, 0.3)
+        }
         this.note.hidden = true
         return
       }
+      // 完全展开静止态仅依赖 1 张无字 face，落款直接叠画到显示画布（零额外离屏副本）。
+      if (p === 1 && baseFace) {
+        const fd = baseFace.d || baseScale
+        at(0, 465.6, 1.1, 1.1, () => {
+          const upper = profile(267, 0.054, 15, -1, 0.235),
+            lower = profile(267, 0.039, 7, 1, 0.205)
+          const up = upper[upper.length - 1],
+            down = lower[lower.length - 1]
+          const topY = -132 + min(0, up.y),
+            bottomY = 132 + max(0, down.y)
+          shadow(16, 8, 0.23, () => rect(-298, topY + 4, 596, bottomY - topY - 8, '#b59d72'), 3)
+          shadow(3, 2, 0.27, () => rect(-299, topY + 4, 598, bottomY - topY - 8, '#ccbb97'))
+          g.drawImage(baseFace, 0, 267 * fd, baseFace.width, 264 * fd, -304, -132, 608, 264)
+          g.drawImage(baseFace, 0, 531 * fd, baseFace.width, 267 * fd, -304 * down.k, 132 - 0.25, 608 * down.k, abs(down.y) + 0.5)
+          g.drawImage(baseFace, 0, 0, baseFace.width, 267 * fd, -304 * up.k, -132 + up.y, 608 * up.k, abs(up.y) + 0.5)
+          if (customTexture) {
+            g.save()
+            g.beginPath()
+            g.rect(-298, topY + 4, 596, bottomY - topY - 8)
+            g.clip()
+            g.globalCompositeOperation = 'multiply'
+            g.globalAlpha = 0.22
+            drawCoverImage(g, customTexture, -298, topY + 4, 596, bottomY - topY - 8, block.image?.focus)
+            g.restore()
+          }
+          if (fields[2]) at(0, -396, 1, 1, drawSignature)
+        }, 0)
+        this.note.hidden = false
+        this.word.style.clipPath = 'none'
+        if (!CSS.supports('font-size', '1cqw')) this.word.style.fontSize = this.stage.clientWidth * 0.0572 + 'px'
+        return
+      }
+      if (!back || !front || !lid || !liner || !baseFace || !verso) return
+      const face = this.getSignedFace(baseFace)
+      const fd = face.d || baseScale
       const pull = S(0.315, 0.523, p),
         drop = S(0.524, 0.69, p),
         rise = S(0.065, 0.32, p),
@@ -1143,7 +1305,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
               3,
             )
             shadow(3, 2, 0.27, () => rect(-299, topY + 4, 598, bottomY - topY - 8, '#ccbb97'))
-            g.drawImage(face, 0, 267 * 2, face.width, 264 * 2, -304, -132, 608, 264)
+            g.drawImage(face, 0, 267 * fd, face.width, 264 * fd, -304, -132, 608, 264)
             function half(rows, angle, dir, hinge, sy) {
               const last = rows[rows.length - 1],
                 folded = last.y * dir < 0
@@ -1170,9 +1332,9 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
                 g.drawImage(
                   face,
                   0,
-                  (dir < 0 ? 0 : 531) * 2,
+                  (dir < 0 ? 0 : 531) * fd,
                   face.width,
-                  267 * 2,
+                  267 * fd,
                   -304 * k,
                   dir < 0 ? hinge + last.y : hinge - 0.25,
                   608 * k,
@@ -1209,7 +1371,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       }
     }
   }
-  if (!host) return engrave()
+  if (!host) return engrave(part)
   art = prepared
   return new MistLetter()
 }

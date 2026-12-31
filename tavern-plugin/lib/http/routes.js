@@ -509,9 +509,12 @@ export function registerTavernHttpRoutes({
           }
           if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/api/dsh-tavern/paper-media') {
             const params = new URL(req.url, 'http://localhost').searchParams
-            const media = await paperTheater?.media(params.get('sessionId'), params.get('key')).catch(() => null)
+            const media = params.has('print')
+              ? await paperTheater?.print?.(params.get('print')).catch(() => null)
+              : await paperTheater?.media(params.get('sessionId'), params.get('key')).catch(() => null)
             if (!media) { res.writeHead(404); res.end(); return }
-            res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': media.bytes.length, 'Cache-Control': 'private, no-store',
+            res.writeHead(200, { 'Content-Type': media.mime, 'Content-Length': media.bytes.length,
+              'Cache-Control': media.immutable ? 'public, max-age=31536000, immutable' : 'private, no-store',
               'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': 'sandbox' })
             res.end(req.method === 'HEAD' ? undefined : media.bytes)
             return

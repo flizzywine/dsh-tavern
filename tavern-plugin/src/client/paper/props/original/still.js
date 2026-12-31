@@ -12,10 +12,10 @@ export function discardStill(plates) {
   if (item.url) URL.revokeObjectURL(item.url)
 }
 
-export function cacheStill(plates, canvas) {
+export function cacheStill(plates, canvas, tag = '') {
   const size = canvas.width * canvas.height
   if (!plates || cached.has(plates) || pixels + size > limit || !canvas.toBlob || !Image.prototype.decode) return
-  const item = { pixels: size }
+  const item = { pixels: size, tag }
   cached.set(plates, item)
   pixels += size
   try {
@@ -36,8 +36,9 @@ export function cacheStill(plates, canvas) {
   }
 }
 
-export function showStill(plates, canvas, width, height) {
-  const image = cached.get(plates)?.image
+export function showStill(plates, canvas, width, height, tag = '') {
+  const item = cached.get(plates)
+  const image = item?.tag === tag ? item.image : null
   if (!image || image.naturalWidth !== width || image.naturalHeight !== height) return
   const still = image.cloneNode()
   still.alt = canvas.getAttribute('aria-label') || ''

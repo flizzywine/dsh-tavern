@@ -1,4 +1,5 @@
 // universal-pocket-watch.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 const { sin, cos, PI, min, max, abs, sqrt, floor } = Math,
   TAU = 2 * PI,
@@ -747,26 +748,32 @@ function dial(g, m, im) {
   disk(g, 171, radial(g, 0, 0, 171, [0, '#00000000'], [0.89, '#00000000'], [0.965, '#1a100b1c'], [1, '#120c0ab0']))
   ring(g, 170, p[0], 1.1)
 }
-function plate(fn, m, im) {
-  let b = canvas(1000),
+function plate(fn, m, im, scale = 1.5) {
+  let s = clamp(scale || 1.5, 1.25, 2.5),
+    b = canvas(Math.round(400 * s)),
     g = ctx(b)
-  g.scale(2.5, 2.5)
+  g.scale(s, s)
   g.translate(200, 200)
   b.overflowText = fn(g, m, im)
   return b
 }
 export function preparePlates(props) {
   const m = story(props)
-  const { outer, inner: lid, face } = makePlates(m, {})
+  const d = props.plateScale || 1.5
+  if (props.blank) {
+    return { outer: plate(shell, m, null, d), face: plate(dial, m, null, d), k: m.k }
+  }
+  const { outer, inner: lid, face } = makePlates(m, {}, d)
   return { outer, inner: lid, face, k: m.k, overflowText: lid.overflowText }
 }
-function makePlates(m, images) {
+function makePlates(m, images, scale = 1.5, includeInner = true) {
   return {
     k: m.k,
-    outer: plate(shell, m, images.body),
-    inner: plate(inner, m, images.emblem),
-    face: plate(dial, m, images.face),
-    light: canvas(800),
+    d: scale,
+    outer: plate(shell, m, images.body, scale),
+    inner: includeInner ? plate(inner, m, images.emblem, scale) : null,
+    face: plate(dial, m, images.face, scale),
+    light: includeInner ? canvas(Math.round(400 * scale)) : null,
   }
 }
 function release(set) {
@@ -778,7 +785,7 @@ async function decode(source) {
     if (!source) return null
     if (typeof ImageBitmap !== 'undefined' && source instanceof ImageBitmap) return source.width ? source : null
     let im
-    if (typeof source === 'string' && /^(data:image\/|blob:)/i.test(source)) {
+    if (typeof source === 'string' && isLocalImageUrl(source)) {
       im = new Image()
       im.src = source
     } else if (source instanceof HTMLImageElement) im = source
@@ -1051,8 +1058,9 @@ function paintStage(g, M, plates, sec, winding, press) {
   }
   let b = plates.light
   if (plates.angle !== a) {
-    let l = ctx(b)
-    l.setTransform(2, 0, 0, 2, 400, 400)
+    let l = ctx(b),
+      sL = b.width / 400
+    l.setTransform(sL, 0, 0, sL, b.width / 2, b.height / 2)
     l.clearRect(-200, -200, 400, 400)
     l.drawImage(d < 0 ? plates.outer : plates.inner, -200, -200, 400, 400)
     clip(l, 199.6, () => {
@@ -1253,7 +1261,7 @@ export function mountComponent(root, initialProps = {}) {
     tick.setAttribute('aria-label', '累计上弦 ' + wind + ' 格')
     detail.hidden = !(st.open && (m.note || m.sign))
     if (detail.hidden) detail.open = false
-    detail.firstElementChild.textContent = plates?.inner.overflowText ? '铭文较长 · 展开全文' : '展开铭文与落款'
+    detail.firstElementChild.textContent = plates?.inner?.overflowText ? '铭文较长 · 展开全文' : '展开铭文与落款'
   }
   function placeHit(b, x, y, w, h) {
     b.style.left = x - w / 2 + 'px'
@@ -1325,10 +1333,11 @@ export function mountComponent(root, initialProps = {}) {
     if (dirty || !plates) {
       clearPlates()
       if (p.prepared) {
-        plates = { ...p.prepared, light: canvas(800) }
-        plates.inner.overflowText = plates.overflowText
+        const d = p.plateScale || 1.5
+        plates = { k: m.k, d, outer: p.prepared.outer, face: p.prepared.face, inner: p.prepared.inner || null, light: p.prepared.inner ? canvas(Math.round(400 * d)) : null }
+        if (plates.inner && p.prepared.overflowText) plates.inner.overflowText = p.prepared.overflowText
         p.prepared = null
-      } else plates = makePlates(m, images)
+      } else plates = makePlates(m, images, p.plateScale || 1.5, a > 0 || st.open)
       dirty = false
       sync()
     }
@@ -1353,6 +1362,11 @@ export function mountComponent(root, initialProps = {}) {
     let w = area.getBoundingClientRect().width
     if (!(w > 0)) return false
     ensure()
+    if (a > 0 && plates && (!plates.inner || !plates.light)) {
+      const d = plates.d || p.plateScale || 1.5
+      if (!plates.inner) plates.inner = plate(inner, m, images.emblem, d)
+      if (!plates.light) plates.light = canvas(Math.round(400 * d))
+    }
     let ratio = clamp(window.devicePixelRatio || 1, 1.5, 2.5)
     M = pose(w, a)
     let W = Math.round(w * ratio),

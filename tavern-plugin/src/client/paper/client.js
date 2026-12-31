@@ -368,6 +368,9 @@ export function createPaperWeb(deps) {
     const [importBind, setImportBind] = React.useState(true)
     const [importSelectNew, setImportSelectNew] = React.useState(true)
     const [exportBusy, setExportBusy] = React.useState(false)
+    const [printsInfo, setPrintsInfo] = React.useState(null)
+    const [printsBusy, setPrintsBusy] = React.useState(false)
+    const printsPollRef = React.useRef(null)
 
     const pendingSaveRef = React.useRef(null)
     const savingRef = React.useRef(false)
@@ -381,6 +384,17 @@ export function createPaperWeb(deps) {
 
     React.useEffect(() => {
       mountedRef.current = true
+      const fetchPrintsStatus = () => rpc('paperTheater', { op: 'printsStatus' }, sessionId)
+        .then(info => {
+          if (!mountedRef.current || !info) return
+          setPrintsInfo(info)
+          if (info.downloading) {
+            clearTimeout(printsPollRef.current)
+            printsPollRef.current = setTimeout(fetchPrintsStatus, 450)
+          }
+        })
+        .catch(() => {})
+      fetchPrintsStatus()
       read(sessionId).then(value => {
         if (!mountedRef.current) return
         setCatalog(value)
@@ -393,10 +407,53 @@ export function createPaperWeb(deps) {
       return () => {
         mountedRef.current = false
         clearTimeout(streamTimerRef.current)
+        clearTimeout(printsPollRef.current)
         objectUrlsRef.current.forEach(u => { try { URL.revokeObjectURL(u) } catch {} })
         objectUrlsRef.current = []
       }
     }, [sessionId])
+
+    async function handleDownloadPrints() {
+      if (printsBusy) return
+      setPrintsBusy(true)
+      try {
+        const info = await rpc('paperTheater', { op: 'downloadPrints' }, sessionId)
+        if (!mountedRef.current) return
+        setPrintsInfo(info)
+        const poll = () => rpc('paperTheater', { op: 'printsStatus' }, sessionId)
+          .then(next => {
+            if (!mountedRef.current || !next) return
+            setPrintsInfo(next)
+            if (next.downloading) {
+              clearTimeout(printsPollRef.current)
+              printsPollRef.current = setTimeout(poll, 450)
+            }
+          })
+          .catch(() => {})
+        if (info?.downloading) {
+          clearTimeout(printsPollRef.current)
+          printsPollRef.current = setTimeout(poll, 450)
+        }
+      } catch (e) {
+        if (mountedRef.current) {
+          setPrintsInfo(prev => ({ ...(prev || {}), downloading: false, error: e?.message || '触发素材包下载失败' }))
+        }
+      } finally {
+        if (mountedRef.current) setPrintsBusy(false)
+      }
+    }
+
+    async function handleClearPrints() {
+      if (printsBusy) return
+      setPrintsBusy(true)
+      try {
+        clearTimeout(printsPollRef.current)
+        const info = await rpc('paperTheater', { op: 'clearPrints' }, sessionId)
+        if (mountedRef.current) setPrintsInfo(info)
+      } finally {
+        if (mountedRef.current) setPrintsBusy(false)
+      }
+    }
 
     const scenes = React.useMemo(() => previewScenes(catalog), [catalog])
     const current = stack[stack.length - 1]
@@ -933,6 +990,54 @@ export function createPaperWeb(deps) {
             h('span', null, '提示词占用'),
             h('span', null, '约 ' + Math.round(prompt.length * 0.7) + ' tokens')
           ),
+          printsInfo && printsInfo.totalFiles > 0 && (() => {
+            const totalMb = (printsInfo.totalBytes / 1048576).toFixed(1)
+            const doneCount = printsInfo.installedFiles + (printsInfo.progress?.done || 0)
+            const shownDone = Math.min(printsInfo.totalFiles, doneCount)
+            const pct = Math.round((shownDone / printsInfo.totalFiles) * 100)
+            return h('div', { className: 'pt-mgr-card pt-mgr-prints' },
+              h('div', { className: 'pt-mgr-prints-head' },
+                h('strong', { className: 'pt-mgr-card-title', style: { marginBottom: 0 } }, '内置预制素材包'),
+                h('span', { className: 'pt-mgr-prints-badge' + (printsInfo.ready ? ' is-ready' : '') },
+                  printsInfo.downloading
+                    ? `下载中 ${shownDone} / ${printsInfo.totalFiles}`
+                    : printsInfo.ready
+                      ? `已就绪 · ${totalMb} MB`
+                      : printsInfo.installedFiles > 0
+                        ? `已缓存 ${printsInfo.installedFiles} / ${printsInfo.totalFiles}`
+                        : `未下载 · 约 ${totalMb} MB`
+                )
+              ),
+              h('p', { className: 'pt-mgr-meta-line' },
+                printsInfo.ready
+                  ? '14 款内置互动道具的高清无字预制底图已缓存到本地，开启零制版极速低内存渲染。'
+                  : '内置 14 款互动道具的无字预制底图托管于 media-assets 分支（约 ' + totalMb + ' MB）。按需下载后可跳过现场制版并显著降低内存；未下载时仍可正常阅读（自动降档绘制）。'
+              ),
+              (printsInfo.downloading || (printsInfo.installedFiles > 0 && !printsInfo.ready)) && h('div', { className: 'pt-mgr-prints-bar', role: 'progressbar', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 100 },
+                h('i', { style: { width: pct + '%' } })
+              ),
+              printsInfo.error && h('p', { role: 'alert', className: 'pt-mgr-alert' }, printsInfo.error),
+              h('div', { className: 'pt-mgr-actions' },
+                !printsInfo.ready && h('button', {
+                  type: 'button',
+                  className: 'pt-mgr-btn pt-mgr-btn-pill pt-mgr-btn-primary',
+                  disabled: printsBusy || printsInfo.downloading,
+                  onClick: handleDownloadPrints
+                }, printsInfo.downloading
+                  ? `正在下载 (${pct}%)…`
+                  : printsInfo.installedFiles > 0
+                    ? `继续下载素材包（剩余 ${printsInfo.missingFiles} 个）`
+                    : `下载预制素材包（${totalMb} MB）`
+                ),
+                printsInfo.installedFiles > 0 && !printsInfo.downloading && h('button', {
+                  type: 'button',
+                  className: 'pt-mgr-btn pt-mgr-btn-pill',
+                  disabled: printsBusy,
+                  onClick: handleClearPrints
+                }, '清理素材缓存')
+              )
+            )
+          })(),
           h('div', { className: 'pt-mgr-sec' }, '组件包'),
           catalog.groups.map(group => {
             const total = group.items.length

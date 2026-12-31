@@ -1,4 +1,5 @@
 // universal-archive-folder.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 // 一、微纹理预设。所有长度均为印版坐标，场景与题材无关。
 const { PI, sin, cos, abs, min, max, round, ceil, floor, hypot, sqrt, exp } = Math,
@@ -120,7 +121,7 @@ function canvas(w, h) {
   c.height = round(h)
   return c
 }
-function plate(w, h, fn, d = 1.6) {
+function plate(w, h, fn, d = 1.2) {
   let c = canvas(w * d, h * d),
     g = c.getContext('2d')
   g.scale(c.width / w, c.height / h)
@@ -288,7 +289,7 @@ function photo(g, img, x, y, w, h, fit = false) {
 async function decode(v) {
   try {
     if (typeof v === 'string') {
-      if (!/^(data:image\/|blob:)/i.test(v)) return null
+      if (!isLocalImageUrl(v)) return null
       let img = new Image()
       img.src = v
       v = img
@@ -549,23 +550,53 @@ function flapPlate(S, reverse) {
         return
       }
       if (custom) box(g, 26, 31, 648, 96, m.foil ? '#0e0914a6' : '#fff8def0')
-      let has = S.emblem !== 'none' || S.images.emblem
-      if (has) {
-        guilloche(g, 350, 85, 58, c)
-        badge(g, S.emblem, S.images.emblem, 350, 85, 40, c)
-      }
-      for (let side of [-1, 1]) {
-        let x = 350 + side * 186
-        for (let k of [-1, 1]) {
-          line(g, x - 94, 83 + 29 * k, x + 94, 83 + 29 * k, c, 1)
-          oval(g, x, 83 + 29 * k, 4, 2.5, c)
-        }
-        type(g, side < 0 ? l.header : l.seal, x, 85, 25, c, 202, m.modern ? sans : song, 700)
-      }
-      if (!has) for (let j = -1; j <= 1; j++) at(g, 350 + j * 21, 83, PI / 4, () => box(g, -4, -4, 8, 8, c))
+      if (!S.blank) paintFaceOverlay(g, S, c)
     })
     path(g, p, null, '#1f130c78', 1.5)
-  })
+  }, S.d)
+}
+function paintFaceOverlay(g, S, c) {
+  let m = S.m,
+    l = S.labels
+  let has = S.emblem !== 'none' || S.images.emblem
+  if (has) {
+    guilloche(g, 350, 85, 58, c)
+    badge(g, S.emblem, S.images.emblem, 350, 85, 40, c)
+  }
+  for (let side of [-1, 1]) {
+    let x = 350 + side * 186
+    for (let k of [-1, 1]) {
+      line(g, x - 94, 83 + 29 * k, x + 94, 83 + 29 * k, c, 1)
+      oval(g, x, 83 + 29 * k, 4, 2.5, c)
+    }
+    type(g, side < 0 ? l.header : l.seal, x, 85, 25, c, 202, m.modern ? sans : song, 700)
+  }
+  if (!has) for (let j = -1; j <= 1; j++) at(g, 350 + j * 21, 83, PI / 4, () => box(g, -4, -4, 8, 8, c))
+}
+function paintFrontOverlay(g, S, c) {
+  let m = S.m,
+    l = S.labels,
+    [title, no] = S.fields
+  if (l.subtitle) type(g, l.subtitle, 350, 269, 17, c, 455, mono, 600)
+  if (title) {
+    let z = 52,
+      ff = m.modern ? sans : song,
+      a
+    do {
+      a = wrap(g, title, 478, `700 ${z}px ${ff}`)
+      if (a.length <= 2) break
+      z -= 3
+    } while (z > 31)
+    if (a.length > 2) a = [a[0], a[1] + '…']
+    a.forEach((v, i) =>
+      type(g, v, 350, (l.subtitle ? 342 : 327) + (i - (a.length - 1) / 2) * (z + 5), z, c, 483, ff, 700),
+    )
+  }
+  if (no) {
+    type(g, no, 69, 478, 25, c, 348, mono, 600, 'left')
+    line(g, 69, 498, 410, 498, c, 1.1)
+  }
+  stamp(g, l.stamp, 542, 477, m)
 }
 function frontPlate(S) {
   return plate(700, 550, (g) => {
@@ -620,33 +651,14 @@ function frontPlate(S) {
               y === 237 ? 1 : -1,
             )
       })
-      if (l.subtitle) type(g, l.subtitle, 350, 269, 17, c, 455, mono, 600)
-      if (title) {
-        let z = 52,
-          ff = m.modern ? sans : song,
-          a
-        do {
-          a = wrap(g, title, 478, `700 ${z}px ${ff}`)
-          if (a.length <= 2) break
-          z -= 3
-        } while (z > 31)
-        if (a.length > 2) a = [a[0], a[1] + '…']
-        a.forEach((v, i) =>
-          type(g, v, 350, (l.subtitle ? 342 : 327) + (i - (a.length - 1) / 2) * (z + 5), z, c, 483, ff, 700),
-        )
-      }
       for (let s of [-1, 1]) {
         line(g, 350 + s * 20, 406, 350 + s * 120, 406, c)
         oval(g, 350 + s * 14, 406, 2, 2, c)
       }
       at(g, 350, 406, PI / 4, () => box(g, -4, -4, 8, 8, c))
-      if (no) {
-        type(g, no, 69, 478, 25, c, 348, mono, 600, 'left')
-        line(g, 69, 498, 410, 498, c, 1.1)
-      }
-      stamp(g, l.stamp, 542, 477, m)
+      if (!S.blank) paintFrontOverlay(g, S, c)
     })
-  })
+  }, S.d)
 }
 function pagePlate(S, index) {
   let m = S.m,
@@ -678,9 +690,9 @@ function pagePlate(S, index) {
       box(g, 0, 311, 640, 21, grad(g, 0, 311, 0, 332, '#57351700', '#5938190e', '#fffdf52b', '#57351700'))
       line(g, 0, 321, 640, 320, '#7e5d3b15')
     }
-  })
+  }, S.d)
 }
-function stripPlate() {
+function stripPlate(d = 1.2) {
   return plate(556, 40, (g) => {
     let r = random(74)
     box(g, 0, 1, 556, 38, grad(g, 0, 0, 0, 40, '#44423d', '#1b1c1b', '#222120', '#161614'))
@@ -695,39 +707,51 @@ function stripPlate() {
     }
     line(g, 1, 2, 555, 2, '#fff9cf45')
     for (let i = 0; i < 3; i++) line(g, 10 + 5 * i, 13, 10 + 5 * i, 27, '#faf2dc9a', 1.4)
-  })
+  }, d)
 }
-export function preparePlates({ fields, skin, state }) {
+export function preparePlates({ fields, skin, state, plateScale, blank = false }) {
   const S = {
-    fields, m: materials[preset(skin.preset)], labels: { ...defaults, ...skin.labels },
-    emblem: badges.includes(skin.emblem) ? skin.emblem : 'compass', images: {}
+    fields, d: plateScale || 1.2, m: materials[preset(skin.preset)], labels: { ...defaults, ...skin.labels },
+    emblem: badges.includes(skin.emblem) ? skin.emblem : 'compass', images: {}, blank
   }
-  build(S)
-  const index = clamp(Math.floor(Number(state?.page) || 0), 0, S.pages.length - 1)
-  S.page = pagePlate(S, index)
-  S.index = index
+  const opened = !blank && Number(state?.step) > 0
+  build(S, opened)
+  if (opened) {
+    const index = clamp(Math.floor(Number(state?.page) || 0), 0, S.pages.length - 1)
+    S.page = pagePlate(S, index)
+    S.index = index
+  }
   return S
 }
-function build(S) {
+function ensureInside(S, index = 0) {
+  if (!S.under) S.under = flapPlate(S, true)
+  if (!S.tape) S.tape = stripPlate(S.d)
+  if (!S.rim) {
+    S.rim = plate(
+      640,
+      640,
+      (g) => {
+        box(g, 0, 0, 640, 640, S.m.sheet)
+        frame(g, 1, 1, 638, 638, '#684e32a6', 2)
+        for (let i = 2; i < 7; i++) line(g, 0, i, 640, i, i % 2 ? '#9c806533' : '#ffffff58')
+      },
+      0.75,
+    )
+  }
+  if (!S.page) {
+    S.page = pagePlate(S, clamp(index, 0, S.pages.length - 1))
+    S.index = index
+  }
+}
+function build(S, includeInside = false) {
   Object.assign(S, layout(S))
   S.back = plate(700, 668, (g) => {
     stock(g, S, 700, 668, false, true)
     box(g, 0, 0, 700, 152, grad(g, 0, 0, 0, 152, '#1307025e', '#00000009', '#25100688'))
-  })
+  }, S.d)
   S.front = frontPlate(S)
   S.face = flapPlate(S, false)
-  S.under = flapPlate(S, true)
-  S.tape = stripPlate()
-  S.rim = plate(
-    640,
-    640,
-    (g) => {
-      box(g, 0, 0, 640, 640, S.m.sheet)
-      frame(g, 1, 1, 638, 638, '#684e32a6', 2)
-      for (let i = 2; i < 7; i++) line(g, 0, i, 640, i, i % 2 ? '#9c806533' : '#ffffff58')
-    },
-    0.75,
-  )
+  if (includeInside) ensureInside(S, 0)
 }
 function discard(S) {
   for (let k of ['back', 'front', 'face', 'under', 'tape', 'rim', 'page']) {
@@ -1019,30 +1043,34 @@ function draw(g, S, d, st) {
     if (!m.hinged || f > 0.16)
       at(g, ax, ay, 0, () => stud(g, 0, 0, m, 31, f > 0.52), pin.k, pin.k * max(0.16, abs(cos(pin.a))))
   }
+  const openInside = f > 0.0001 || p > 0.0001
+  if (openInside) ensureInside(S, st.page)
   if (f > 0.5) tongue()
-  // 袋腔与三层错位纸口，抽出时下层纸仍留在袋里。
-  for (let i = 0; i < 3; i++) shadow(g, 4, 2, () => g.drawImage(S.rim, 77 + i * 3, Y + 5 + i * 2, 640, 640))
-  let a = sheetRows(Y, p, m, bias, d.v[2]),
-    top = a[0].y,
-    k = a[0].k
-  if (p < 0.0001 || p > 0.9999) {
-    at(
-      g,
-      80 - (k - 1) * 320,
-      top,
-      0,
-      () => {
-        shadow(g, p ? 21 : 6, p ? 13 : 4, () => g.drawImage(S.page, 0, 0, 640, 640))
-        for (let b of S.pages[st.page].masks) tape(g, S, b, d.reveal.get(b.id) || 0, d.tv)
-      },
-      k,
-    )
-  } else {
-    shadow(g, 14, 9, () => box(g, 85, top + 3, 630, min(637, lip - top), '#21100545'))
-    ribbon(g, S.page, S.page, a, 400, 640, 640, 0.42)
-    for (let b of S.pages[st.page].masks) {
-      let r = a[round((b.y / 640) * 72)]
-      at(g, 400 + r.x - 320 * r.k, r.y - b.y * r.k, 0, () => tape(g, S, b, d.reveal.get(b.id) || 0, 0), r.k)
+  // 袋腔与三层错位纸口，抽出时下层纸仍留在袋里；完全闭合时被翻盖完全遮挡，无需分配内页位图。
+  if (openInside) {
+    for (let i = 0; i < 3; i++) shadow(g, 4, 2, () => g.drawImage(S.rim, 77 + i * 3, Y + 5 + i * 2, 640, 640))
+    let a = sheetRows(Y, p, m, bias, d.v[2]),
+      top = a[0].y,
+      k = a[0].k
+    if (p < 0.0001 || p > 0.9999) {
+      at(
+        g,
+        80 - (k - 1) * 320,
+        top,
+        0,
+        () => {
+          shadow(g, p ? 21 : 6, p ? 13 : 4, () => g.drawImage(S.page, 0, 0, 640, 640))
+          for (let b of S.pages[st.page].masks) tape(g, S, b, d.reveal.get(b.id) || 0, d.tv)
+        },
+        k,
+      )
+    } else {
+      shadow(g, 14, 9, () => box(g, 85, top + 3, 630, min(637, lip - top), '#21100545'))
+      ribbon(g, S.page, S.page, a, 400, 640, 640, 0.42)
+      for (let b of S.pages[st.page].masks) {
+        let r = a[round((b.y / 640) * 72)]
+        at(g, 400 + r.x - 320 * r.k, r.y - b.y * r.k, 0, () => tape(g, S, b, d.reveal.get(b.id) || 0, 0), r.k)
+      }
     }
   }
   if (lip < H) {
@@ -1532,6 +1560,7 @@ export function mountComponent(root, initialProps = {}) {
       em = badges.includes(sk.emblem) ? sk.emblem : 'compass'
     S = {
       fields: fields(),
+      d: props.plateScale || 1.2,
       m: materials[preset(sk.preset)],
       labels: { ...defaults, ...sk.labels },
       emblem: em,
@@ -1555,12 +1584,26 @@ export function mountComponent(root, initialProps = {}) {
     stage.setAttribute('aria-describedby', 'content')
     unit.replaceChildren(stage, tip, bar, brief)
     if (props.prepared) {
-      S = props.prepared
+      if (props.prepared.pages) {
+        S = props.prepared
+      } else {
+        Object.assign(S, layout(S))
+        S.back = props.prepared.back
+        S.front = plate(700, 550, (g) => {
+          g.drawImage(props.prepared.front, 0, 0, 700, 550)
+          paintFrontOverlay(g, S, foil(g, S.m, 700, 550))
+        }, S.d)
+        S.face = plate(700, 172, (g) => {
+          g.drawImage(props.prepared.face, 0, 0, 700, 172)
+          paintFaceOverlay(g, S, foil(g, S.m, 700, 172))
+        }, S.d)
+        if (Number(props.state?.step) > 0) ensureInside(S, 0)
+      }
       props.prepared = null
-    } else build(S)
+    } else build(S, Number(props.state?.step) > 0)
     st = normalize(props.state)
     if (st.step === 3) mark()
-    if (!S.page || S.index !== st.page) page()
+    if (st.step > 0 && (!S.page || S.index !== st.page)) page()
     sync()
     ready = true
     controls()
@@ -1576,18 +1619,19 @@ export function mountComponent(root, initialProps = {}) {
           }
           if (key === 'paper' || key === 'emblem') {
             S.images = images
-            page()
+            if (S.page) page()
           }
           if (key !== 'paper') {
             S.images = images
+            const hadUnder = !!S.under
             for (let k of ['face', 'under', 'front', 'back']) free(S[k])
             S.face = flapPlate(S, false)
-            S.under = flapPlate(S, true)
+            S.under = hadUnder ? flapPlate(S, true) : null
             S.front = frontPlate(S)
             S.back = plate(700, 668, (g) => {
               stock(g, S, 700, 668, false, true)
               box(g, 0, 0, 700, 152, grad(g, 0, 0, 0, 152, '#1307025e', '#00000009', '#25100688'))
-            })
+            }, S.d)
           }
           wake()
         })

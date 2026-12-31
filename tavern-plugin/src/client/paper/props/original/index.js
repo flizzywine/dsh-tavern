@@ -14,31 +14,11 @@ import { mountComponent as vitals } from './vitals.js'
 const universal = { archive, newspaper, scroll, watch, tarot, receipt, phone, vitals }
 
 export function useOriginal(block) {
-  const { template, skin, emblem, labels } = block.item
-  if (Object.hasOwn(universal, template)) return true
-  if (!Object.hasOwn(engravings, template)) return false
-  // 自定义底图与其他版式继续读取旧版换皮配置。
-  if (block.image && template !== 'polaroid') return false
-  const props = block.props || {}
-  const defaults = {
-    letter: ['tern', '私人信笺'],
-    ticket: ['anchor', '雾港轮渡公司'],
-    telegram: ['star', '雾港电报局'],
-    map: ['compass', '雾港航海图'],
-    diary: ['compass', '私人手记'],
-    polaroid: ['star', 'INSTANT FILM'],
-  }
-  const [badge, title] = defaults[template]
-  const customTitle = (props.header || labels?.header || title) !== title
-  return (
-    (props.skin || skin || 'vintage-cream') === (template === 'map' ? 'antique-vellum' : 'vintage-cream') &&
-    (props.emblem || emblem || badge) === badge &&
-    (!customTitle || ['ticket', 'telegram', 'diary', 'map'].includes(template)) &&
-    !props.accent
-  )
+  const { template } = block.item
+  return Object.hasOwn(universal, template) || Object.hasOwn(engravings, template)
 }
 
-function universalProps({ block, progress, readingMode, dark, plain }) {
+function universalProps({ block, progress, readingMode, dark, plain }, width) {
   const { item, fields, props = {} } = block
   const labels = { ...item.labels }
   for (const key of ['header', 'stamp', 'seal', 'subtitle']) if (props[key]) labels[key] = props[key]
@@ -49,13 +29,26 @@ function universalProps({ block, progress, readingMode, dark, plain }) {
   try {
     state = JSON.parse(progress.get() || '{}')
   } catch {}
+  const textures = block.image?.src
+    ? (item.template === 'tarot'
+      ? { body: block.image.src, face: block.image.src }
+      : item.template === 'archive'
+        ? { cover: block.image.src }
+        : item.template === 'receipt'
+          ? { body: block.image.src, paper: block.image.src }
+          : item.template === 'newspaper' || item.template === 'scroll'
+            ? { paper: block.image.src }
+            : { body: block.image.src })
+    : undefined
   return {
     fields: fields.map((text) => text.replaceAll('\\n', '\n')),
     skin: { preset, emblem: props.emblem || item.emblem, labels },
+    ...(textures ? { textures } : {}),
     mode: readingMode,
     dark,
     plain,
     reducedMotion: isReducedMotion(),
+    plateScale: plateScale(item.template, width),
     state,
   }
 }
@@ -104,6 +97,23 @@ function forget(parked) {
 }
 let proximity, horizon
 
+// 按容器实际物理宽度分档，避免在窄屏或 1x 屏幕上盲目分配 2x/3x 大印版。
+function plateScale(template, cssWidth) {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2)
+  const w = cssWidth || dimensions[template]?.[0] || 490
+  if (template === 'letter') return Math.min(1.5, Math.max(1, Math.ceil((w * dpr) / 720 * 4) / 4))
+  if (template === 'ticket') return Math.min(1.5, Math.max(1.125, Math.ceil((w * dpr) / 1024 * 8) / 8))
+  if (template === 'telegram') return Math.min(1.5, Math.max(1, Math.ceil((w * dpr) / 800 * 4) / 4))
+  if (template === 'diary') return Math.min(1.5, Math.max(1, Math.ceil((w * dpr) / 736 * 4) / 4))
+  if (template === 'polaroid') return Math.min(1.5, Math.max(1, Math.ceil((w * dpr) / 640 * 4) / 4))
+  if (template === 'map') return Math.min(1.5, Math.max(1, Math.ceil((w * dpr) / 1440 * 4) / 4))
+  if (template === 'tarot') return Math.min(1.125, Math.max(0.85, Math.ceil((w * 0.52 * dpr) / 640 * 8) / 8))
+  if (template === 'archive') return Math.min(1.25, Math.max(1, Math.ceil((w * dpr) / 760 * 4) / 4))
+  if (template === 'receipt') return Math.min(1.5, Math.max(1, Math.ceil((w * dpr) / 640 * 4) / 4))
+  if (template === 'watch') return Math.min(1.75, Math.max(1.25, Math.ceil((w * dpr) / 400 * 4) / 4))
+  return undefined
+}
+
 function mountWhenVisible(root, options) {
   const { block, props, progress } = options
   const { template } = block.item
@@ -122,9 +132,36 @@ function mountWhenVisible(root, options) {
   })
   root.append(placeholder)
   let disposed = false
-  let initialWidth, lastHeight, edition, inView = true, near = false, staged
+  let initialWidth, lastHeight, edition, inView = true, near = false, staged, activeScale, activePart
   const visible = () => frames?.visible ?? inView
   let instance, cancel, images, releaseTimer, localRequest, relinquish, frames
+  const extraParts = new Map()
+
+  function releaseExtraPart(part) {
+    const stop = extraParts.get(part)
+    if (!stop) return
+    extraParts.delete(part)
+    stop()
+  }
+
+  function releaseAllExtraParts() {
+    for (const stop of extraParts.values()) stop()
+    extraParts.clear()
+  }
+
+  function requestPart(part, onReady, onFailed) {
+    if (disposed) return
+    if (extraParts.has(part)) return
+    const partOpts = { ...options, part, scale: activeScale }
+    const stop = acquireEngraving(partOpts, plates => {
+      if (disposed || !extraParts.has(part)) return
+      onReady?.(plates)
+    }, error => {
+      extraParts.delete(part)
+      onFailed?.(error)
+    }, () => true)
+    extraParts.set(part, stop)
+  }
 
   function connect(prepared, photo, shared = false) {
     if (disposed) return
@@ -145,14 +182,20 @@ function mountWhenVisible(root, options) {
       if (!relinquish) images = prepared
       // 同一批印版的静止画布可直接移交。只移交像素，不转移 DOM 控件、监听器与阅读进度。
       edition = prepared
+      const restKey = template === 'ticket'
+        ? JSON.stringify([block.fields?.slice(0, 3), options.skin?.header, options.skin?.sub, options.skin?.stamp])
+        : ''
       let surface
       if (prepared && !progress.get()) {
         for (const parked of retained) {
-          surface = parked.take(prepared)
+          surface = parked.take(prepared, restKey)
           if (surface) break
         }
       }
-      instance = engravings[template](host, { ...options, prepared, photo, frames, surface, initialWidth, shared })
+      const partHooks = template === 'letter' || template === 'map'
+        ? { part: activePart, scale: activeScale, requestPart, releasePart: releaseExtraPart }
+        : { scale: activeScale }
+      instance = engravings[template](host, { ...options, ...partHooks, prepared, photo, frames, surface, initialWidth, shared })
       root.replaceChildren(host)
       instance.connectedCallback()
     }
@@ -171,6 +214,7 @@ function mountWhenVisible(root, options) {
     instance?.disconnectedCallback?.(keepCanvas)
     frames?.dispose()
     frames = null
+    releaseAllExtraParts()
     relinquish?.()
     relinquish = null
     instance = null
@@ -185,7 +229,7 @@ function mountWhenVisible(root, options) {
     if (template === 'polaroid' && block.image?.src) {
       const request = (localRequest = loadTextureImage(block.image.src))
       request.then((img) => {
-        if (localRequest === request) connect(null, img)
+        if (localRequest === request && !disposed) connect(null, img)
       })
     } else connect()
   }
@@ -193,25 +237,15 @@ function mountWhenVisible(root, options) {
   function fallback(error) {
     speculative.delete(root)
     cancel = null
-    if (error) console.warn('纸上剧场后台绘制不可用', template, error)
+    if (error) console.warn('纸上剧场预制图不可用，回退到本地绘制', template, error)
     root.removeAttribute('aria-busy')
-    if (props) {
-      connect()
-      return
-    }
-    placeholder.replaceChildren(
-      createEl('button', {
-        type: 'button',
-        text: '点击加载' + (block.item.name || '道具'),
-        onClick: loadLocally,
-      }),
-    )
+    loadLocally()
   }
 
-  // 外圈仅允许后台制版。进入内圈才参加首帧调度、分配显示画布与绑定事件。
+  // 外圈仅允许预制图加载。进入内圈才参加首帧调度、分配显示画布与绑定事件。
   function stage(plates, photo, shared) {
     const releasePlates = relinquish || (() => {
-      for (const plate of Object.values(plates)) plate?.close?.()
+      if (plates) for (const plate of Object.values(plates)) plate?.close?.()
     })
     staged = () => {
       staged = null
@@ -234,17 +268,36 @@ function mountWhenVisible(root, options) {
       if (near) cancel = schedulePaint(() => connect(), visible)
       return
     }
+    activeScale = plateScale(template, initialWidth || root.getBoundingClientRect?.().width || width)
     if (!canPrepare()) {
-      if (near) fallback()
+      if (near) {
+        if (props) props.plateScale = activeScale
+        cancel = schedulePaint(() => loadLocally(), visible)
+      }
       return
     }
     root.setAttribute('aria-busy', 'true')
     placeholder.textContent = '正在绘制' + (block.item.name || '道具') + '…'
     frames ??= createFrames(root, inView)
-    if (!props && template !== 'polaroid') {
-      relinquish = acquireEngraving(options, stage, fallback, visible)
+    if (!props) {
+      activePart = template === 'letter'
+        ? (progress.get() === 'read' ? 'open' : 'closed')
+        : template === 'map'
+          ? (progress.get() ? 'full' : 'cover')
+          : undefined
+      if (template === 'polaroid' && block.image?.src) {
+        const photoReq = loadTextureImage(block.image.src)
+        relinquish = acquireEngraving({ ...options, part: activePart, scale: activeScale }, (plates, _, shared) => {
+          photoReq.then(img => {
+            if (!disposed) stage(plates, img, shared)
+          })
+        }, fallback, visible)
+      } else {
+        relinquish = acquireEngraving({ ...options, part: activePart, scale: activeScale }, stage, fallback, visible)
+      }
       cancel = relinquish
     } else {
+      props.plateScale = activeScale
       cancel = prepare(options, stage, error => {
         if (near) fallback(error)
         else release()
@@ -253,8 +306,11 @@ function mountWhenVisible(root, options) {
   }
 
   const parked = {
-    take(prepared) {
-      if (edition !== prepared || !instance?.restCanvas) return
+    take(prepared, key = '') {
+      const ownKey = template === 'ticket'
+        ? JSON.stringify([block.fields?.slice(0, 3), options.skin?.header, options.skin?.sub, options.skin?.stamp])
+        : ''
+      if (edition !== prepared || ownKey !== key || !instance?.restCanvas) return
       const canvas = instance.restCanvas()
       if (!canvas) return
       unload(true)

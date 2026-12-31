@@ -1,4 +1,5 @@
 // universal-vitals-monitor-fixed.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 /* 一 · 文本、时间和持久状态。数字只取自作者；波形是无单位的叙事图形。 */
 const W = 1140,
@@ -420,7 +421,7 @@ function texture(c, s, x, y, w, h, k = s.grain) {
 }
 async function decode(v) {
   if (typeof v === 'string') {
-    if (!/^(data:image\/|blob:)/i.test(v)) throw Error('仅限本地图片')
+    if (!isLocalImageUrl(v)) throw Error('仅限本地图片')
     let a = new Image()
     a.src = v
     v = a

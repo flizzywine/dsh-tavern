@@ -2,22 +2,10 @@ import { compileReading, splitReading, templates, INTERACTIVE_TEMPLATES } from '
 import { animatePaper, watchArt, setPreviewMotion } from './effects.js'
 import { resolveSkin } from './props/surface.js'
 import { mountOriginal, useOriginal } from './props/original/index.js'
-import { mountLetter } from './props/letter.js'
-import { mountTicket } from './props/ticket.js'
-import { mountPolaroid } from './props/polaroid.js'
-import { mountTelegram } from './props/telegram.js'
-import { mountMap } from './props/map.js'
-import { mountDiary } from './props/diary.js'
 import { mountPostcard } from './props/postcard.js'
 import { mountWidgetSandbox } from './props/widget-sandbox.js'
 
 const PROP_MOUNTERS = {
-  letter: mountLetter,
-  ticket: mountTicket,
-  polaroid: mountPolaroid,
-  telegram: mountTelegram,
-  map: mountMap,
-  diary: mountDiary,
   postcard: mountPostcard,
   widget: mountWidgetSandbox
 }

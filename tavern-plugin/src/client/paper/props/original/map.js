@@ -1,12 +1,41 @@
 import { motionPreference } from './motion.js'
-import { parsePins } from '../map.js'
+import { drawCoverImage, loadTextureImage } from '../surface.js'
+
+const AUTO_TRACK = [
+  [0.24, 0.62],
+  [0.52, 0.44],
+  [0.77, 0.3],
+  [0.36, 0.3],
+  [0.68, 0.66],
+  [0.48, 0.72],
+]
+
+function parsePins(raw, presetPins = [], width = 1800, height = 1160) {
+  const text = String(raw || '').trim()
+  if (!text) return []
+  const chunks = text.split(/[；;]+/).map(s => s.trim()).filter(Boolean)
+  const items = chunks.map(chunk => {
+    const m = chunk.match(/^([^:：]+)[:：](.+)$/)
+    if (m) return { name: m[1].trim(), note: m[2].trim() }
+    return { name: chunk, note: '' }
+  })
+  return items.slice(0, 6).map((it, idx) => {
+    const hit = Array.isArray(presetPins)
+      ? presetPins.find(p => p.name === it.name || it.name.includes(p.name) || p.name.includes(it.name))
+      : null
+    const auto = AUTO_TRACK[idx % AUTO_TRACK.length]
+    const x = hit ? Math.max(0.08, Math.min(0.92, hit.x)) : auto[0]
+    const y = hit ? Math.max(0.12, Math.min(0.88, hit.y)) : auto[1]
+    return { name: it.name, note: it.note, x: x * width, y: y * height }
+  })
+}
 
 /* DSH Tavern · 纸上剧场 / IV   雾港古董航海图
    Original fictional hydrographic plate, verso and developable-strip renderer.
    Study reference: Paperlab (Noor Mtir, 2026, Apache-2.0, 8e55b689),
    fold curvature and crease memory. No upstream modules, images or runtime.
    Sheet coordinates are also the coordinates of the red-ink marginalia. */
-export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin, part: section = 'full', scale = 2, requestPart, releasePart }) {
   const fields = block.fields
 
   const { PI, sin, cos, abs, min, max, round, floor, sqrt, hypot, exp, atan2 } = Math,
@@ -15,7 +44,8 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     H = 1160,
     A = W / 4,
     B = H / 2,
-    D = 2
+    D = min(1.5, max(1, scale || 2)),
+    coverScale = min(1.5, max(1.25, scale || 1.5))
   const clamp = (n, l = 0, h = 1) => min(h, max(l, n)),
     lerp = (a, b, t) => a + (b - a) * t
   function ease(x) {
@@ -49,7 +79,8 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     cover,
     chart,
     small,
-    grain
+    grain,
+    customTexture = null
   function rand() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
     return seed / 4294967296
@@ -543,7 +574,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
   }
   function makeCover() {
     seed = 41729
-    return plate(A, B, 3, () => {
+    return plate(A, B, coverScale, () => {
       box(0, 0, A, B, grad(0, 0, A, B, '#e2c897', '#f5e5c1', '#efe1bc', '#f8eaca', '#dfc294'))
       for (let k = 0; k < 4; k++)
         frame(
@@ -579,7 +610,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       type('E A S T E R N   S E A S', 225, 96, 12, blue, 2, 'bold')
       type('MIST HARBOR', 226.4, 135.1, 45, ochre, 2.1, 'bold', 358)
       type('MIST HARBOR', 225, 133, 45, deep, 2.1, 'bold', 358)
-      type(skin.header, 225, 179, 26, ink, 10, 'bold', 365)
       rule(225, 205, 80)
       at(225, 338, 0, vignette)
       at(225, 445, 0, () =>
@@ -612,7 +642,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
           }
         })
       })
-      stock(A, B, 3)
+      stock(A, B, coverScale)
       box(A - 18, 0, 18, B, grad(A - 18, 0, A, 0, '#8b6a3400', '#6f4d2033', '#fff3be66'))
       pen('M392 580 Q435 564 450 522 L450 580Z', '#76512845')
       pen(
@@ -621,6 +651,91 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         gold,
         0.65,
       )
+    })
+  }
+  function paintChartDynamic() {
+    if (originalRoute) {
+      type(marks[2]?.[2] || '', 577, 524, 35, deep, 7, 'bold', 168, ivory)
+      type('EGRET  I.', 577, 555, 18, ink, 3, 'bold', 172, ivory)
+      type('雾 港', 1576, 319, 38, deep, 6, 'bold', 159, ivory)
+      type('MIST HARBOR', 1576, 354, 19, deep, 2.7, 'bold', 209, ivory)
+      type(marks[0]?.[2] || '', 1275, 391, 27, deep, 3, 'bold', 170, ivory)
+      type('Ferry  Pier', 1276, 415, 14, ink, 1.8, 'italic', 120, ivory)
+      type(marks[1]?.[2] || '', 1026, 806, 27, deep, 3, 'bold', 146, ivory)
+      type('Light  No. III   ·   Fl. 7s', 1026, 832, 15, deep, 0.8, 'italic', 180, ivory)
+    } else {
+      for (const [x, y, name] of marks)
+        type(name, x, y - 48, 27, deep, 3, 'bold', Math.min(220, 2 * Math.min(x, W - x) - 80), ivory)
+    }
+    at(305, 199, 0, () => {
+      if (fields[0]) type(fields[0], 0, -49, 25, ink, 7, 'bold', 340)
+    })
+    const knots = originalRoute
+      ? [
+          [1308, 438, 1253, 442, 1175, 476, 1131, 521],
+          [1131, 521, 1067, 585, 1103, 724, 1016, 706],
+          [1016, 706, 930, 687, 897, 741, 841, 659],
+          [841, 659, 802, 602, 807, 553, 735, 525],
+        ]
+      : marks.slice(1).map(([u, v], i) => {
+          const [x, y] = marks[i]
+          return [x, y, x + (u - x) / 3, y, x + ((u - x) * 2) / 3, v, u, v]
+        })
+    for (let [i, v] of knots.entries()) {
+      let xy = (t) => {
+        let b = 1 - t
+        return [0, 1].map(
+          (j) =>
+            b * b * b * v[j] +
+            3 * b * b * t * v[j + 2] +
+            3 * b * t * t * v[j + 4] +
+            t * t * t * v[j + 6] +
+            sin(t * PI) * (0.85 * sin(t * 18 + j * 5) + 0.35 * cos(t * 47 + j)),
+        )
+      }
+      curve(110, xy, '#ffddacbd', 7.6)
+      curve(110, xy, '#a7251b', 4.2)
+      curve(
+        100,
+        (t) => {
+          let [x, y] = xy(t)
+          return [x + R(-1.4, 2), y - 2.7 + R(-0.7, 0.8)]
+        },
+        '#8e2319ac',
+        0.96,
+      )
+      if (i === 0 || i === 2) {
+        let [x, y] = xy(0.71),
+          [u, vv] = xy(0.72)
+        at(x, y, atan2(vv - y, u - x), () => pen('M-17 -10 Q-11 -4 4 0 Q-6 1 -17 9 L-9 0Z', red, red, 1.65))
+      }
+    }
+    for (let [x, y] of marks)
+      at(x, y, R(-0.4, 0.4), () => {
+        let loop = (t) => [28 * cos(t) + 1.5 * sin(3 * t), 23 * sin(t) + 1.3 * cos(2 * t)]
+        curve(112, (t) => loop(t * T), '#ffe2b0cb', 6.4)
+        curve(118, (t) => loop(t * T), '#a42a1e', 3.9)
+        curve(
+          100,
+          (t) => {
+            let [x, y] = loop(-0.5 + 5.36 * t)
+            return [x * 1.15 + 1, y * 1.18 - 1]
+          },
+          '#96251ad6',
+          1.6,
+        )
+        dot(0, 0, 8, ivory)
+        dot(0, 0, 5.9, red)
+        dot(-1, -1, 2, '#d35536')
+      })
+  }
+  function composeChart(base) {
+    if (!base) return null
+    seed = 719897
+    const sc = base.width / W
+    return plate(W, H, sc, () => {
+      g.drawImage(base, 0, 0, W, H)
+      clip(56, 56, W - 112, H - 112, paintChartDynamic)
     })
   }
   // The coastline is subdivided once, then used for ink, the land mask, bathymetry and clipping.
@@ -1342,19 +1457,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         label('Salt  Pans', 1615, 222, 16, -0.11)
         type('MIST  SOUND', 1008, 361, 33, '#10383c', 10, 'italic', 421, '#b9c5a9')
         type('Outer  Roadstead', 1130, 484, 16, deep, 1.5, 'italic', 190, '#bad0bc')
-        if (originalRoute) {
-          type(marks[2]?.[2] || '', 577, 524, 35, deep, 7, 'bold', 168, ivory)
-          type('EGRET  I.', 577, 555, 18, ink, 3, 'bold', 172, ivory)
-          type('雾 港', 1576, 319, 38, deep, 6, 'bold', 159, ivory)
-          type('MIST HARBOR', 1576, 354, 19, deep, 2.7, 'bold', 209, ivory)
-          type(marks[0]?.[2] || '', 1275, 391, 27, deep, 3, 'bold', 170, ivory)
-          type('Ferry  Pier', 1276, 415, 14, ink, 1.8, 'italic', 120, ivory)
-          type(marks[1]?.[2] || '', 1026, 806, 27, deep, 3, 'bold', 146, ivory)
-          type('Light  No. III   ·   Fl. 7s', 1026, 832, 15, deep, 0.8, 'italic', 180, ivory)
-        } else {
-          for (const [x, y, name] of marks)
-            type(name, x, y - 48, 27, deep, 3, 'bold', Math.min(220, 2 * Math.min(x, W - x) - 80), ivory)
-        }
         // Engraved title tablet, rolled ends, alternating leaves and shell finial.
         at(305, 199, 0, () => {
           let p =
@@ -1372,7 +1474,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
             line(38, 80, 106, 80, gold)
           })
           anchor(0, -90, 1.18)
-          type(fields[0], 0, -49, 25, ink, 7, 'bold', 340)
           type('MIST HARBOR', 1, 0, 41, ochre, 1.6, 'bold', 335)
           type('MIST HARBOR', 0, -2, 41, deep, 1.6, 'bold', 335)
           type('AND   ITS   APPROACHES', 0, 33, 14, blue, 2.6, 'bold')
@@ -1419,64 +1520,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         })
         // 原航线使用手绘曲线。用户调整地点或坐标后，线段与标签跟随图钉。
 
-        const knots = originalRoute
-          ? [
-              [1308, 438, 1253, 442, 1175, 476, 1131, 521],
-              [1131, 521, 1067, 585, 1103, 724, 1016, 706],
-              [1016, 706, 930, 687, 897, 741, 841, 659],
-              [841, 659, 802, 602, 807, 553, 735, 525],
-            ]
-          : marks.slice(1).map(([u, v], i) => {
-              const [x, y] = marks[i]
-              return [x, y, x + (u - x) / 3, y, x + ((u - x) * 2) / 3, v, u, v]
-            })
-        for (let [i, v] of knots.entries()) {
-          let xy = (t) => {
-            let b = 1 - t
-            return [0, 1].map(
-              (j) =>
-                b * b * b * v[j] +
-                3 * b * b * t * v[j + 2] +
-                3 * b * t * t * v[j + 4] +
-                t * t * t * v[j + 6] +
-                sin(t * PI) * (0.85 * sin(t * 18 + j * 5) + 0.35 * cos(t * 47 + j)),
-            )
-          }
-          curve(110, xy, '#ffddacbd', 7.6)
-          curve(110, xy, '#a7251b', 4.2)
-          curve(
-            100,
-            (t) => {
-              let [x, y] = xy(t)
-              return [x + R(-1.4, 2), y - 2.7 + R(-0.7, 0.8)]
-            },
-            '#8e2319ac',
-            0.96,
-          )
-          if (i === 0 || i === 2) {
-            let [x, y] = xy(0.71),
-              [u, vv] = xy(0.72)
-            at(x, y, atan2(vv - y, u - x), () => pen('M-17 -10 Q-11 -4 4 0 Q-6 1 -17 9 L-9 0Z', red, red, 1.65))
-          }
-        }
-        for (let [x, y] of marks)
-          at(x, y, R(-0.4, 0.4), () => {
-            let loop = (t) => [28 * cos(t) + 1.5 * sin(3 * t), 23 * sin(t) + 1.3 * cos(2 * t)]
-            curve(112, (t) => loop(t * T), '#ffe2b0cb', 6.4)
-            curve(118, (t) => loop(t * T), '#a42a1e', 3.9)
-            curve(
-              100,
-              (t) => {
-                let [x, y] = loop(-0.5 + 5.36 * t)
-                return [x * 1.15 + 1, y * 1.18 - 1]
-              },
-              '#96251ad6',
-              1.6,
-            )
-            dot(0, 0, 8, ivory)
-            dot(0, 0, 5.9, red)
-            dot(-1, -1, 2, '#d35536')
-          })
+        if (host) paintChartDynamic()
       })
       // Neatline and minute divisions.
       for (let i = 0; i < 6; i++) {
@@ -1544,13 +1588,20 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         }
     })
   }
+  let localChart = false
   function prepare() {
     if (chart) return
     chart = makeChart()
-    small = plate(W, H, 1, () => {
-      g.imageSmoothingQuality = 'high'
-      g.drawImage(chart, 0, 0, W, H)
-    })
+    small = chart
+    localChart = true
+  }
+  function dropChart() {
+    if (localChart && chart) {
+      chart.width = chart.height = 1
+    }
+    localChart = false
+    chart = small = null
+    if (section === 'cover') releasePart?.('chart')
   }
   // Fold order (face up): tuck the two outside leaves underneath, turn the right stack to the left,
   // then bring the southern half over the north. The cover is printed on the verso of leaf SW.
@@ -1594,7 +1645,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     }
   }
   function part(im, x, y, w, h, u, v, b = w, d = h) {
-    let k = im === cover ? 3 : im === chart ? D : 1
+    let k = im === cover ? im.width / A : im === chart ? im.width / W : 1
     g.drawImage(im, x * k, y * k, w * k, h * k, u, v, b, d)
   }
   // One affine projection per ribbon. Adjacent ribbons share their endpoints; the small
@@ -1739,6 +1790,13 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       if (!cover) cover = makeCover()
       this.measure()
       this.ui()
+      if (block.image?.src) {
+        loadTextureImage(block.image.src).then(img => {
+          if (!img || this.disposed) return
+          customTexture = img
+          this.paint()
+        })
+      }
       if (typeof ResizeObserver !== 'undefined') {
         this.ro = new ResizeObserver(this.resize)
         this.ro.observe(this.stage)
@@ -1746,7 +1804,8 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       window.addEventListener('beforeprint', this.before)
       window.addEventListener('afterprint', this.after)
     }
-    disconnectedCallback() {
+    disconnectedCallback(keepCanvas) {
+      this.disposed = true
       this.ro?.disconnect()
       window.removeEventListener('resize', this.resize)
       window.removeEventListener('beforeprint', this.before)
@@ -1758,6 +1817,12 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       this.drag = null
       this.p = round(this.p)
       this.goal = this.p
+      if (!keepCanvas) this.cv.width = 1
+      if (localChart && chart) {
+        chart.width = chart.height = 1
+        localChart = false
+        chart = small = null
+      }
     }
     measure() {
       if (this.printing) return
@@ -1766,7 +1831,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       this.h = max(1, this.stage.clientHeight)
       this.x *= this.w / old
       this.y *= this.w / old
-      let d = clamp(window.devicePixelRatio || 1, 1.5, 3)
+      let d = clamp(window.devicePixelRatio || 1, 1, 2)
       this.cv.width = round(this.w * d)
       this.cv.height = round(this.h * d)
       this.paint()
@@ -1818,6 +1883,16 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
         g.scale(k, k)
         if (this.zoom < 1.7) shadow(1, 1, W - 2, H - 2, 22, 0.27, 11)
         g.drawImage(chart, 0, 0, W, H)
+        if (customTexture) {
+          g.save()
+          g.beginPath()
+          g.rect(18, 18, W - 36, H - 36)
+          g.clip()
+          g.globalCompositeOperation = 'multiply'
+          g.globalAlpha = 0.28
+          drawCoverImage(g, customTexture, 18, 18, W - 36, H - 36, block.image?.focus)
+          g.restore()
+        }
         g.restore()
         this.hit(x, y, W * k, H * k)
         this.positionMarks()
@@ -1852,6 +1927,17 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
         shadow(0, 0, A + 3, B + 6, 6, 0.33, 6)
         stack(0, 0, A, B, 7)
         part(cover, 0, 0, A, B, 0, 0)
+        if (customTexture) {
+          g.save()
+          g.beginPath()
+          g.rect(14, 14, A - 28, B - 28)
+          g.clip()
+          g.globalCompositeOperation = 'multiply'
+          g.globalAlpha = 0.34
+          drawCoverImage(g, customTexture, 14, 14, A - 28, B - 28, block.image?.focus)
+          g.restore()
+        }
+        if (skin?.header) type(skin.header, 225, 179, 26, ink, 10, 'bold', 365)
         box(0, B - 6, A, 6, grad(0, B - 6, 0, B, '#fff3ca00', '#fff4d466', '#76553555'))
       } else if (v) {
         shadow(0, 0, A, B + reach, 14 + rise * 0.036, 0.25, 10)
@@ -1960,6 +2046,21 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
       if (!this.anim && this.p < 3) this.go(min(3, floor(this.p) + 1), focus)
     }
     go(dest, focus = false) {
+      if (dest > 0 && !chart && !this.motion.matches && requestPart) {
+        this.more.setAttribute('aria-busy', 'true')
+        requestPart('chart', plates => {
+          chart = composeChart(plates.chart)
+          small = chart
+          localChart = true
+          this.more.removeAttribute('aria-busy')
+          this.go(dest, focus)
+        }, () => {
+          this.more.removeAttribute('aria-busy')
+          prepare()
+          this.go(dest, focus)
+        })
+        return
+      }
       frames.cancelAnimationFrame(this.anim)
       this.anim = 0
       this.goal = dest
@@ -1980,6 +2081,7 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
         this.anim = 0
         this.paint()
         this.ui()
+        if (dest === 0) dropChart()
         if (focus) (dest === 3 ? this.el : this.more).focus({ preventScroll: true })
       }
       if (this.motion.matches || dist < 0.001) {
@@ -2082,7 +2184,13 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
         moved: false,
         amount: 0,
       }
-      if (this.p < 3) prepare()
+      if (this.p < 3 && !chart && !this.motion.matches && requestPart) {
+        requestPart('chart', plates => {
+          chart = composeChart(plates.chart)
+          small = chart
+          localChart = true
+        }, () => prepare())
+      } else if (this.p < 3) prepare()
     }
     move(e) {
       if (!this.points.has(e.pointerId) || !this.drag) return
@@ -2185,10 +2293,24 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
     }
   }
   if (!host) {
+    if (section === 'cover') return { cover: makeCover() }
+    if (section === 'chart') {
+      const c = makeChart()
+      return { chart: c }
+    }
     cover = makeCover()
-    prepare()
-    return { cover, chart, small }
+    const c = makeChart()
+    return { cover, chart: c }
   }
-  if (prepared) ({ cover, chart, small } = prepared)
+  if (prepared) {
+    cover = prepared.cover
+    if (prepared.chart) {
+      chart = composeChart(prepared.chart)
+      small = chart
+      localChart = true
+    } else {
+      chart = small = null
+    }
+  }
   return new AntiqueChart()
 }

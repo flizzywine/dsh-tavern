@@ -1,4 +1,5 @@
 // universal-thermal-receipt-fixed.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 const { PI, min, max, sin, cos, abs, exp, floor, ceil, round: iround } = Math,
   T = PI * 2,
@@ -283,7 +284,7 @@ function grain(g, id, x, y, w, h, a = 1) {
 async function decode(v) {
   try {
     if (typeof v === 'string') {
-      if (!/^(data:image\/|blob:)/i.test(v)) return null
+      if (!isLocalImageUrl(v)) return null
       let im = new Image()
       im.src = v
       v = im
@@ -391,13 +392,26 @@ function emblem(g, m, im, x, y, r, c) {
 }
 // 与初版相同的外壳图板，局部零点就是胶辊切线。
 const metal = (g, y, h) => lin(g, 0, y, 0, y + h, '#242a2c', '#fff', '#a1a9ac', '#50595d', '#dce0dd', '#323b40')
-function shell(m, images) {
-  let b = canvas(1280, 800),
+function paintBodyHeader(g, m, images) {
+  let p = cases[m.k],
+    L = m.labels
+  fade(g, 0.82, () => {
+    emblem(g, m, images.emblem, 320, -90, 21, p[5])
+    label(g, L.header, 320, -52, 15, 217, p[5], 700)
+    for (let x of [166, 446]) {
+      line(g, x, -87, x + 28, -87, p[5], 1)
+      for (let j = 0; j < 3; j++) line(g, x + j * 14, -90, x + j * 14, -84, p[5], 1)
+    }
+  })
+}
+function shell(m, images, scale = 1.25, blank = false) {
+  let s = clamp(scale || 1.25, 1, 2),
+    b = canvas(iround(640 * s), iround(400 * s)),
     g = ctx(b),
     k = m.k,
     p = cases[k],
     L = m.labels
-  g.setTransform(2, 0, 0, 2, 0, 360)
+  g.setTransform(s, 0, 0, s, 0, 180 * s)
   let side = lin(g, 60, 0, 580, 0, p[4], p[2], p[1], p[2], p[2], p[3], p[4])
   for (let x of [112, 446]) {
     box(g, x, 175, 82, 32, '#161c1c', 12)
@@ -495,14 +509,7 @@ function shell(m, images) {
     circle(g, x, -104.6, 4.1, metal(g, -109, 9))
     line(g, x - 2, -103, x + 2, -106, '#30393f', 1.25)
   }
-  fade(g, 0.82, () => {
-    emblem(g, m, images.emblem, 320, -90, 21, p[5])
-    label(g, L.header, 320, -52, 15, 217, p[5], 700)
-    for (let x of [166, 446]) {
-      line(g, x, -87, x + 28, -87, p[5], 1)
-      for (let j = 0; j < 3; j++) line(g, x + j * 14, -90, x + j * 14, -84, p[5], 1)
-    }
-  })
+  if (!blank) paintBodyHeader(g, m, images)
   box(g, 103, -27, 434, 65, '#ffffff7c', 26)
   box(g, 103, -29, 434, 64, lin(g, 0, -29, 0, 35, p[4], p[3], p[1], p[0]), 26)
   box(g, 109, -24, 422, 53, lin(g, 0, -24, 0, 29, '#080b0c', '#192023', '#394345', '#0c1012'), 22)
@@ -708,10 +715,10 @@ function page(S, index, back = false) {
 }
 export function preparePlates(props) {
   const m = story(props)
-  return { body: shell(m, {}), paper: tile(5 + m.j), button: tile(0) }
+  return { body: shell(m, {}, props.plateScale || 1.25, !!props.blank), paper: tile(5 + m.j), button: tile(0) }
 }
-function plates(m, images, doc) {
-  return { m, images, doc, body: shell(m, images), cache: new Map() }
+function plates(m, images, doc, scale = 1.25) {
+  return { m, images, doc, body: shell(m, images, scale), cache: new Map() }
 }
 function release(S) {
   if (S) {
@@ -803,6 +810,7 @@ function machine(g, S, press, tilt, busy, phase, tr) {
   g.save()
   g.translate(0, Y)
   g.drawImage(S.body, 0, -180, 640, 400)
+  if (S.blankBody) paintBodyHeader(g, S.m, S.images)
   mark(g, tr, 'body', 157, -168)
   mark(g, tr, 'base', 446, 207)
   mark(g, tr, 'roller', 143, 0)
@@ -1380,11 +1388,11 @@ export function mountComponent(root, initialProps = {}) {
     if (dirty || !S) {
       clear()
       if (p.prepared) {
-        S = { m, images, doc, body: p.prepared.body, cache: new Map() }
+        S = { m, images, doc, body: p.prepared.body, blankBody: !!p.prepared.blankBody, cache: new Map() }
         tiles.set(5 + m.j, p.prepared.paper)
         tiles.set(0, p.prepared.button)
         p.prepared = null
-      } else S = plates(m, images, doc)
+      } else S = plates(m, images, doc, p.plateScale || 1.25)
       dirty = false
       sync()
     }

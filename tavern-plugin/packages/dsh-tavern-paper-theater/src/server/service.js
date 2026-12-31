@@ -31,8 +31,10 @@ import {
 } from '../../../../lib/paper-theater/pack.js'
 import { createPaperWidgetStore } from '../../../../lib/paper-theater/widget-store.js'
 import { auditWidgetHtml, buildWidgetTexturePrompt, WIDGET_EMBLEM_PRESETS } from '../../../../lib/paper-theater/widget-prompt.js'
+import { createPrintsPackManager } from '../../../../lib/paper-theater/prints-pack.js'
 import harborManifest from '../../../../lib/paper-theater/reading.json'
 import basicManifest from '../../../../lib/paper-theater/basic.json'
+import printsManifest from '../../../../lib/paper-theater/prints/manifest.json'
 
 const hash = text => createHash('sha256').update(text).digest('hex')
 const filename = card => 'paper-theater/' + hash(card) + '.json'
@@ -125,6 +127,11 @@ export function createStandalonePaperTheater({
 }) {
   const mediaPath = (card, digest) => 'paper-theater/media/' + hash(card) + '/' + digest
   const widgetStore = createPaperWidgetStore({ store })
+  const printsPack = createPrintsPackManager({
+    store,
+    readManifest: () => printsManifest,
+    readBundled: name => (typeof readBuiltinAsset === 'function' ? readBuiltinAsset('prints/' + name) : Promise.resolve(null))
+  })
   const pendingImports = new Map()
 
   async function generateWidgetTexture({ prompt, width = 768, height = 768, background = 'opaque', slotKey = 'body' } = {}) {
@@ -867,6 +874,15 @@ export function createStandalonePaperTheater({
     if (op === 'widgetGenerateTexture') {
       return await generateWidgetTexture(args)
     }
+    if (op === 'printsStatus') {
+      return await printsPack.status()
+    }
+    if (op === 'downloadPrints') {
+      return await printsPack.startDownload()
+    }
+    if (op === 'clearPrints') {
+      return await printsPack.clear()
+    }
 
     const { view, rawEditable, baseItems, artMap } = await read(sessionId)
     if (op === 'read') return view
@@ -1069,6 +1085,7 @@ export function createStandalonePaperTheater({
     inspectPack,
     promptForGame,
     widgetStore,
+    printsPack,
     generateWidgetTexture
   }
 }

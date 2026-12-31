@@ -1,10 +1,11 @@
 import { createRestLayer } from './still.js'
 import { motionPreference } from './motion.js'
+import { drawCoverImage, loadTextureImage } from '../surface.js'
 
 /* DSH Tavern · 纸上剧场 / III   雾港密电
    Original offline drawing. The printed form and the two sides of the seal are
    reusable plates. The message itself is a single ordinary DOM text node. */
-export function create(host, { frames = globalThis, prepared, block, progress, skin }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin, scale }) {
   const fields = block.fields
 
   const { sin, cos, abs, hypot, exp, min, max, floor, ceil, round, sqrt, pow, PI } = Math,
@@ -17,7 +18,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
   }
   const W = 800,
     H = 660,
-    D = 2,
+    D = scale || 1.25,
     L = 678,
     B = 38,
     Y = 444,
@@ -609,6 +610,71 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     dot(-14, 14, 2.3, black)
     dot(78, 0, 1.75, black)
   }
+  let customTexture = null
+  function paintSheetText(ctx) {
+    const prev = g
+    g = ctx
+    g.save()
+    g.setTransform(D, 0, 0, D, 0, 0)
+    g.lineJoin = g.lineCap = 'round'
+    local(
+      144,
+      130,
+      () => {
+        if (fields[0]) letters(fields[0], 21, 2, 'bold ' + Math.min(35, 164 / fields[0].length) + 'px ' + mono, oxide, 1.9, 2)
+      },
+      -0.016,
+    )
+    const metal = grad(0, 199, 0, 252, '#203f40', '#112e31', '#254647', '#122e32', '#193535')
+    if (skin?.header) letters(skin.header, 400, 246, 'bold 52px ' + song, metal, 13, 1)
+    if (skin?.sub) letters(skin.sub, 400, 284, 'bold 24px ' + serif, navy, 3.7, 1)
+    for (let [x, v] of [
+      [166, sender],
+      [636, delivery],
+    ]) {
+      if (!v) continue
+      local(
+        x + 43,
+        355,
+        () =>
+          letters(
+            v,
+            0,
+            0,
+            'bold ' + Math.min(33, 108 / Math.max(1, v.length * 0.7)) + 'px ' + mono,
+            black,
+            1.2,
+            2,
+          ),
+        x === 166 ? -0.044 : 0.012,
+      )
+    }
+    g.save()
+    g.globalCompositeOperation = 'multiply'
+    g.globalAlpha = 0.84
+    local(
+      535.8 + 101,
+      437.7 + 101,
+      () => {
+        if (skin?.stamp) letters(skin.stamp, 0, -27, 'bold 20px ' + song, oxide, 1)
+        if (delivery) letters(delivery, 0, 10, 'bold 29px ' + mono, oxide, 1.7)
+      },
+      -0.266,
+      0.986,
+      1,
+    )
+    g.restore()
+    g.restore()
+    g = prev
+  }
+  function composeTapeFace(base) {
+    if (!base || !skin?.tape) return base
+    return plate(L, 2 * B, () => {
+      put(base, 0, 0)
+      const gilt = grad(0, 14, 0, 62, '#a9854c', '#e6c883', '#b38b4d', '#f1d99a', '#8d6936')
+      letters(skin.tape, L / 2, 35, 'bold 24px ' + song, gilt, 5)
+    }, base.d || D)
+  }
   function form() {
     rules()
     local(400, 124, emblem)
@@ -618,7 +684,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       () => {
         letters('Nº', -46, 0, 'italic bold 28px ' + serif, navy, 1, 1)
         line(-48, 4, -32, 4, petrol, 1.1)
-        letters(fields[0], 21, 2, 'bold ' + Math.min(35, 164 / fields[0].length) + 'px ' + mono, oxide, 1.9, 2)
         line(-64, 13, 65, 13, blue, 0.84)
       },
       -0.016,
@@ -640,32 +705,19 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       },
       -0.084,
     )
-    const metal = grad(0, 199, 0, 252, '#203f40', '#112e31', '#254647', '#122e32', '#193535')
-    letters(skin.header, 400, 246, 'bold 52px ' + song, metal, 13, 1)
-    letters(skin.sub, 400, 284, 'bold 24px ' + serif, navy, 3.7, 1)
     for (let [x, k, v] of [
-      [166, '发件人', sender],
+      [166, '发件人', ''],
       [400, '收件人', '私人'],
-      [636, '送达', delivery],
+      [636, '送达', ''],
     ]) {
       letters(k, x - 53, 352, 'bold 21px ' + song, petrol, 1.8, 1)
-      local(
-        x + 43,
-        355,
-        () =>
-          letters(
-            v,
-            0,
-            0,
-            v === '私人'
-              ? 'bold 29px ' + song
-              : 'bold ' + Math.min(33, 108 / Math.max(1, v.length * 0.7)) + 'px ' + mono,
-            black,
-            v === '私人' ? 4 : 1.2,
-            2,
-          ),
-        x === 166 ? -0.044 : 0.012,
-      )
+      if (v)
+        local(
+          x + 43,
+          355,
+          () => letters(v, 0, 0, 'bold 29px ' + song, black, 4, 2),
+          0.012,
+        )
     }
     local(192, 569, key, -0.012, 0.88)
     letters('经手', 329, 566, 'bold 19px ' + song, petrol, 2, 1)
@@ -709,8 +761,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
           line(-54, y, 54, y, oxide, 2.3)
           line(-51, y * 1.2, 51, y * 1.2, oxide, 0.92)
         }
-        letters(skin.stamp, 0, -27, 'bold 20px ' + song, oxide, 1)
-        letters(delivery, 0, 10, 'bold 29px ' + mono, oxide, 1.7)
         letters('19 JUL', 0, 39, 'bold 14px ' + mono, oxide, 1)
         star(0, 47, 3, oxide, 4)
       },
@@ -832,7 +882,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
               star(93, 0, 4, '#e0bb7b', 4)
             })
           })
-          letters(skin.tape, L / 2, 35, 'bold 24px ' + song, gilt, 5)
           letters('CONFIDENTIAL', L / 2, 57, 'bold 12.8px ' + serif, gilt, 3.2)
           for (let i = 0; i < 3; i++) {
             let x = L - 27 - 6 * i
@@ -1088,9 +1137,9 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
  </style>
  <div class="telegram" role="group" lang="zh-CN" aria-label="雾港密电">
  <div class="sheet">
- <canvas class="form" width="1600" height="1320" role="img" aria-label="雾港电报局，MIST HARBOR TELEGRAPH。编号 0719，1897 年 7 月 19 日。发件人 L.Y.，收件人 私人，送达时间 23:17。"></canvas>
+ <canvas class="form" width="${round(W * D)}" height="${round(H * D)}" role="img" aria-label="雾港电报局，MIST HARBOR TELEGRAPH。编号 0719，1897 年 7 月 19 日。发件人 L.Y.，收件人 私人，送达时间 23:17。"></canvas>
  <p class="words" id="telegram-text" hidden aria-hidden="true"></p>
- <canvas class="film" width="1600" height="780" aria-hidden="true"></canvas><div class="grip" aria-hidden="true"></div>
+ <canvas class="film" width="${round(W * D)}" height="${round((H - 270) * D)}" aria-hidden="true"></canvas><div class="grip" aria-hidden="true"></div>
  </div>
  <button type="button" aria-expanded="false" aria-controls="telegram-text" aria-describedby="hint"><span class="label">从右上角揭开密电</span></button>
  <span id="hint" class="sr">可点按，也可从黑纸条的右上角向左拖动。按回车或空格切换，按 Escape 复原。</span><span class="sr status" role="status" aria-atomic="true"></span>
@@ -1153,17 +1202,46 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         if (typeof ResizeObserver !== 'undefined') this.observer = new ResizeObserver(this.resize)
       }
     }
+    paintForm() {
+      const ctx = this.form.getContext('2d')
+      ctx.setTransform(1, 0, 0, 1, 0, 0)
+      ctx.clearRect(0, 0, this.form.width, this.form.height)
+      ctx.drawImage(plates.sheet, 0, 0, this.form.width, this.form.height)
+      if (customTexture) {
+        ctx.save()
+        ctx.setTransform(D, 0, 0, D, 0, 0)
+        ctx.beginPath()
+        ctx.rect(28, 22, 744, 606)
+        ctx.clip()
+        ctx.globalCompositeOperation = 'multiply'
+        ctx.globalAlpha = 0.26
+        drawCoverImage(ctx, customTexture, 28, 22, 744, 606, block.image?.focus)
+        ctx.restore()
+      }
+      paintSheetText(ctx)
+    }
     connectedCallback() {
       if (!plates) plates = engrave()
-      this.form.getContext('2d').drawImage(plates.sheet, 0, 0)
+      if (plates.face && !plates._tapeLabeled) {
+        plates = { ...plates, face: composeTapeFace(plates.face), _tapeLabeled: true }
+      }
+      this.paintForm()
       this.motion.addEventListener?.('change', this.reduce)
       if (this.resize) {
         this.resize()
         this.observer?.observe(this.wrap)
       }
       this.settle()
+      if (block.image?.src) {
+        loadTextureImage(block.image.src).then(img => {
+          if (!img || this.disposed) return
+          customTexture = img
+          this.paintForm()
+        })
+      }
     }
     disconnectedCallback() {
+      this.disposed = true
       this.rest.invalidate()
       frames.cancelAnimationFrame(this.idle)
       this.dropCapture()

@@ -1,4 +1,5 @@
 // universal-tarot-card.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 const PI = Math.PI,
   T = 2 * PI,
@@ -345,7 +346,7 @@ function photo(c, image, x, y, w, h, cover = true) {
 }
 async function decode(v) {
   if (typeof v === 'string') {
-    if (!/^(blob:|data:image\/)/i.test(v)) throw Error('仅限本地图像')
+    if (!isLocalImageUrl(v)) throw Error('仅限本地图像')
     let img = new Image()
     img.src = v
     v = img
@@ -1058,39 +1059,52 @@ function plate(s, f, img, face, q) {
     throw e
   }
 }
-export function preparePlates({ fields: input, skin }) {
+export function preparePlates({ fields: input, skin, state, plateScale }) {
+  const q = plateScale || 1
   const s = skinOf(skin)
   const f = fields(input)
-  const back = plate(s, f, {}, false, 1.5)
-  const front = plate(s, f, {}, true, 1.5)
-  return { back: back.base, backMask: back.mask, front: front.base, frontMask: front.mask }
+  const back = plate(s, f, {}, false, q)
+  if (state?.open) {
+    const front = plate(s, f, {}, true, q)
+    return { back: back.base, backMask: back.mask, front: front.base, frontMask: front.mask }
+  }
+  return { back: back.base, backMask: back.mask }
+}
+// 全局复用单个金属箔合成草稿板，避免每张塔罗牌常驻一张冗余整版。
+let sharedMetal = null
+function metalBuffer(w, h) {
+  if (!sharedMetal) sharedMetal = sheet(w, h)
+  else if (sharedMetal.width !== w || sharedMetal.height !== h) {
+    sharedMetal.width = w
+    sharedMetal.height = h
+  }
+  return sharedMetal
 }
 function build(s, f, img, q, prepared) {
-  let backPlate = prepared ? { base: prepared.back, mask: prepared.backMask } : plate(s, f, img, false, q),
-    frontPlate
-  try {
-    frontPlate = prepared ? { base: prepared.front, mask: prepared.frontMask } : plate(s, f, img, true, q)
-  } catch (e) {
-    drop(backPlate.base)
-    drop(backPlate.mask)
-    throw e
-  }
+  let backPlate = prepared?.back ? { base: prepared.back, mask: prepared.backMask } : plate(s, f, img, false, q),
+    frontPlate = prepared?.front ? { base: prepared.front, mask: prepared.frontMask } : null
   let a = backPlate.base
   return {
     s,
     back: backPlate,
     front: frontPlate,
-    mix: sheet(a.width, a.height),
-    metal: sheet(a.width, a.height),
+    mix: null,
     rest: sheet(a.width, a.height),
+    ensureFront() {
+      if (!this.front) this.front = plate(s, f, img, true, q)
+      return this.front
+    },
+    ensureMix() {
+      if (!this.mix) this.mix = sheet(a.width, a.height)
+      return this.mix
+    },
     destroy() {
       for (let el of [
-        this.back.base,
-        this.back.mask,
-        this.front.base,
-        this.front.mask,
+        this.back?.base,
+        this.back?.mask,
+        this.front?.base,
+        this.front?.mask,
         this.mix,
-        this.metal,
         this.rest,
       ])
         drop(el)
@@ -1101,11 +1115,11 @@ function build(s, f, img, q, prepared) {
 function light(pack, plate, A, B, p, target) {
   let s = pack.s,
     [lo, mid, hi, hot] = s.foil,
-    metal = pack.metal,
-    c = ctx(metal),
-    d = ctx(target),
     w = target.width,
-    h = target.height
+    h = target.height,
+    metal = metalBuffer(w, h),
+    c = ctx(metal),
+    d = ctx(target)
   let tilt = A * 0.64 + B * 0.31 + Math.sin(p * PI) * 0.69,
     band = 0.4 + tilt * 0.71
   let x = w * band,
@@ -1365,7 +1379,9 @@ function render(el, pack, w, o) {
     if (Math.abs(du) < 0.002) continue
     if (active !== front) {
       active = front
-      img = light(pack, front ? pack.front : pack.back, lim(a + x * 0.7), lim(b + y * 0.75), p, pack.mix)
+      img = !front && p === 0 && a === 0 && b === 0 && x === 0 && y === 0
+        ? pack.rest
+        : light(pack, front ? pack.ensureFront() : pack.back, lim(a + x * 0.7), lim(b + y * 0.75), p, pack.ensureMix())
     }
     let sw = img.width / 128,
       sx = (front ? 127 - i : i) * sw,
@@ -1570,7 +1586,7 @@ export function mountComponent(root, initialProps = {}) {
     if (!(width > 0)) return false
     w = Math.min(680, width)
     let h = 900 + 140 * sat((600 - w) / 260),
-      scale = Math.min(3, Math.max(1.5, window.devicePixelRatio || 1)),
+      scale = Math.min(2, Math.max(1, window.devicePixelRatio || 1)),
       cw = Math.round(w * scale),
       ch = Math.round((cw * h) / 1000)
     stage.style.aspectRatio = '1000 / ' + h
@@ -1592,15 +1608,16 @@ export function mountComponent(root, initialProps = {}) {
       if (dirty || !pack) {
         pack?.destroy()
         pack = null
+        const q = props.plateScale || 1
         try {
-          pack = build(s, f, images, 1.5, props.prepared)
+          pack = build(s, f, images, q, props.prepared)
           props.prepared = null
         } catch (e) {
           if (!Object.keys(images).length) throw e
           errors.push('纹理')
           images = {}
           note()
-          pack = build(s, f, images, 1.5)
+          pack = build(s, f, images, q)
         }
         light(pack, pack.back, -0.16, 0.13, 0, pack.rest)
         dirty = false

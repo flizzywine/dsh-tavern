@@ -1,4 +1,5 @@
 // universal-smartphone-chat.html · 仅保留组件运行时。
+import { isLocalImageUrl } from './local-image.js'
 
 // 一、文字协议与状态层。fields 不含触发词。step 0 熄屏、1 锁屏、2 阅读；scroll 是从旧到新的归一化位置。
 const { min, max, round, ceil, floor, cos, sin, PI, exp, abs, hypot } = Math,
@@ -322,7 +323,7 @@ async function decode(src) {
     let im = src
     if (!im) return null
     if (typeof src === 'string') {
-      if (!/^(data:image\/|blob:)/i.test(src)) return null
+      if (!isLocalImageUrl(src)) return null
       im = new Image()
       im.src = src
     } else if (typeof ImageBitmap !== 'undefined' && im instanceof ImageBitmap)

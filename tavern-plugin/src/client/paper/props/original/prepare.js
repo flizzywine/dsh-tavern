@@ -1,20 +1,14 @@
 import { discardStill } from './still.js'
 import { hasAnimationWork } from './frames.js'
-import { loadTextureImage } from '../surface.js'
+import { canUsePrints, loadPrintEntry, matchPrintEntry } from './prints.js'
 
-// 多个预览、聊天楼层共用并发上限，避免同时分配多张高分辨率画布。
+// 限制同时解码的预制图任务数，避免首屏同时并发解码过多位图引起峰值抖动。
 const pending = new Set()
-const limit = globalThis.navigator?.hardwareConcurrency > 3 ? 2 : 1
+const limit = 3
 let running = 0
-let source
 
 export function canPrepare() {
-  return (
-    typeof __DSH_PAPER_WORKER__ === 'string' &&
-    typeof Worker === 'function' &&
-    typeof OffscreenCanvas === 'function' &&
-    typeof createImageBitmap === 'function'
-  )
+  return canUsePrints()
 }
 
 // 按当前可见性选取，预加载区仍保持 FIFO，不为排队读取布局。
@@ -23,87 +17,66 @@ function nextJob(queue) {
   return queue.values().next().value
 }
 
-// 完成后只向已排队任务移交线程。队列清空、失败或中止时立即回收。
-function drain(reusable) {
+function drain() {
   while (running < limit && pending.size) {
     const job = nextJob(pending)
     pending.delete(job)
     running++
-    job.start(reusable)
-    reusable = null
+    job.start()
   }
-  reusable?.terminate()
 }
 
-export function prepare({ block, skin, props }, ready, failed, visible) {
-  let worker, url, timeout
+export function prepare({ block, skin, props, part }, ready, failed, visible) {
+  let abortController
   let done = false
-  function stop(reuse = false) {
+
+  function stop() {
     if (done) return
     done = true
-    clearTimeout(timeout)
-    if (reuse) worker.onmessage = worker.onerror = worker.onmessageerror = null
-    else worker?.terminate()
-    if (url) URL.revokeObjectURL(url)
+    abortController?.abort()
+    abortController = null
     if (!pending.delete(job)) running--
-    queueMicrotask(() => drain(reuse ? worker : null))
+    queueMicrotask(drain)
   }
 
-  function fail(error) {
-    if (done) return
-    stop()
-    failed(error)
-  }
-
-  async function start(reusable) {
-    worker = reusable
+  async function start() {
     try {
-      timeout = setTimeout(() => fail('绘制超时'), 30000)
-      const { template, pins } = block.item
-      const input = { block: { item: { template, pins }, fields: block.fields }, skin, props }
-      const transfer = []
-      if (template === 'polaroid' && block.image?.src) {
-        const img = await loadTextureImage(block.image.src)
-        if (done) return
-        if (img) {
-          input.block.image = { focus: block.image.focus }
-          input.photo = await createImageBitmap(img)
-          if (done) {
-            input.photo.close()
-            return
-          }
-          transfer.push(input.photo)
+      const printEntry = matchPrintEntry({ block, skin, props, part })
+      if (!printEntry) {
+        stop()
+        ready(null)
+        return
+      }
+      abortController = new AbortController()
+      try {
+        const plates = await loadPrintEntry(printEntry, abortController.signal)
+        if (done) {
+          if (plates) for (const image of Object.values(plates)) image?.close?.()
+          return
         }
-      }
-      source ||= new Blob([__DSH_PAPER_WORKER__], { type: 'text/javascript' })
-      if (!worker) {
-        url = URL.createObjectURL(source)
-        worker = new Worker(url, { name: 'paper-plates' })
-      }
-      worker.onerror = (event) => {
-        event.preventDefault()
-        fail(event.message)
-      }
-      worker.onmessageerror = fail
-      worker.onmessage = ({ data: { plates, sizes } }) => {
-        if (done) return
-        for (const [key, size] of Object.entries(sizes)) Object.assign(plates[key], size)
-        stop(true)
+        stop()
         ready(plates)
+      } catch {
+        if (done) return
+        // 离线或资源不可达时静默交回组件主线程降档绘制，不出现白屏。
+        stop()
+        ready(null)
       }
-      worker.postMessage(input, transfer)
     } catch (error) {
-      fail(error)
+      if (done) return
+      stop()
+      failed?.(error)
     }
   }
+
   const job = { start, visible }
   pending.add(job)
   queueMicrotask(drain)
   return () => stop()
 }
 
-// 旧版道具的印版只读，动画缓冲和进度归各实例。最后一个使用者离开时
-// 取消未完成的任务或关闭位图。照片和自行管理位图的通用道具不参与共享。
+// 无字预制底图只读，动画缓冲和进度归各实例。最后一个使用者离开时
+// 取消未完成的请求或立即 close() 释放 ImageBitmap 显存/内存。
 const editions = new Map()
 const deliveries = new Set()
 let deliveryFrame = 0
@@ -134,10 +107,10 @@ export function schedulePaint(paint, visible) {
 }
 
 export function acquireEngraving(options, ready, failed, visible) {
-  const { block, skin } = options
-  const { template, pins } = block.item
-  // 信封正文由 DOM 排版，仅落款写入印版。
-  const key = JSON.stringify([template, pins, template === 'letter' ? block.fields[2] : block.fields, skin])
+  const { block, skin, part, scale } = options
+  const { template } = block.item
+  // 所有 6 个版画道具底图均已无字化，同模板/分部下跨剧情 100% 共享同一份预制 ImageBitmap。
+  const key = JSON.stringify([template, part || 'full', scale || 1.25])
   let edition = editions.get(key)
   if (!edition) {
     edition = { users: new Set() }
@@ -145,6 +118,7 @@ export function acquireEngraving(options, ready, failed, visible) {
     edition.stop = prepare(options, plates => {
       edition.stop = null
       edition.plates = plates
+      edition.ready = true
       for (const user of edition.users) user.schedule()
     }, error => {
       editions.delete(key)
@@ -162,7 +136,7 @@ export function acquireEngraving(options, ready, failed, visible) {
     }
   }
   edition.users.add(user)
-  if (edition.plates) queueMicrotask(() => {
+  if (edition.ready) queueMicrotask(() => {
     if (edition.users.has(user)) user.schedule()
   })
   return () => {
@@ -171,6 +145,6 @@ export function acquireEngraving(options, ready, failed, visible) {
     editions.delete(key)
     edition.stop?.()
     discardStill(edition.plates)
-    for (const image of Object.values(edition.plates || {})) image?.close?.()
+    if (edition.plates) for (const image of Object.values(edition.plates)) image?.close?.()
   }
 }

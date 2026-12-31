@@ -1,11 +1,12 @@
 import { cacheStill, showStill } from './still.js'
 import { paperNoise, paperSpeckle } from './grain.js'
 import { motionPreference } from './motion.js'
+import { drawCoverImage, loadTextureImage } from '../surface.js'
 
 /* DSH Tavern · 纸上剧场 / 02  雾港夜航渡轮票
    Original penwork, engine turning, paper and tear renderer. No dependencies.
    All printing plates are shared; perforation, gesture and timing are per ticket. */
-export function create(host, { frames = globalThis, prepared, block, progress, skin, surface, initialWidth, shared }) {
+export function create(host, { frames = globalThis, prepared, block, progress, skin, surface, initialWidth, shared, scale = 2 }) {
   const fields = block.fields
 
   const W = 1024,
@@ -14,8 +15,10 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     B = W - A,
     VW = 1136,
     VH = 672,
-    D = 2,
+    D = scale || 2,
     P = 10
+  const restTag = JSON.stringify([fields.slice(0, 3), skin?.header, skin?.sub, skin?.stamp, block.image?.src || ''])
+  let customTexture = null
   const { PI, sin, cos, abs, min, max, sqrt, exp, round, floor, hypot } = Math,
     T = PI * 2
   const clamp = (x) => max(0, min(1, x)),
@@ -583,7 +586,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         line(-47, y, 47, y, c, 2.45)
         line(-42, y * 1.16, 42, y * 1.16, c, 0.93)
       }
-      type(skin.stamp, 0, 0, 32, c, 3, 800, 73)
       star(0, -32, 5, c)
       type('II', 0, 32, 14, c, 1, 700)
       g.globalCompositeOperation = 'destination-out'
@@ -625,8 +627,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         oval(0, 0, 19, 19, null, light, 0.72)
         anchor(0, 0, 0.53, light)
       })
-    type(skin.header, 375, 76, 38, navy, 9.4, 700, 344)
-    type(skin.sub, 375, 113, 19.5, ink, 3.65, 700, 368)
     for (let x of [221, 529]) {
       star(x, 76, 9, gold)
       dot(x + 15, 76, 1.6, gold)
@@ -638,10 +638,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       star(375 + i * 268, 133, 4.7, teal)
     }
     star(375, 133, 6.5, ink)
-    type(fields[0], 204, 174, 61, navy, 13, 700, 152)
-    type(fields[1], 525, 174, 61, navy, 6.8, 700, 206)
-    type(fields[0].startsWith('雾港') ? 'MIST HARBOR' : 'FROM', 204, 218, 17.2, ink, 2.85, 700, 201)
-    type(fields[1] === '白鹭岛' ? 'EGRET ISLAND' : 'TO', 525, 218, 17.2, ink, 2.9, 700, 222)
     local(350, 177, 0, () => {
       pen('M-58 -9 L-32 -1 H33 L24 -12 Q42 -3 60 0 Q42 3 24 12 L33 1 H-32 L-58 9 L-47 0Z', ink)
       for (let i = 0; i < 4; i++) pen(`M${-48 + i * 5} -7 l9 7 -9 7`, null, paper, 1.05)
@@ -664,7 +660,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       [608, '票号'],
     ])
       type(k, x, 434, 22, ink, 5, 600)
-    type(fields[2], 122, 474, 46, navy, 0.85, 700, 143)
     type('北极燕鸥号', 304, 474, 33, navy, 1.8, 650, 188)
     type('II', 458, 474, 45, navy, 2, 700)
     serial(608, 474, 171, 36)
@@ -731,7 +726,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         star(0, 67, 4.8, gold)
         star(0, -65, 4.8, gold)
       })
-      type(fields[2], x, 432, 38, navy, 1.35, 700, 148)
       serial(x, 478, 160, 34)
       line(62, 454, 212, 454, ink, 1.2)
     } else {
@@ -748,32 +742,6 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       local(x, 114, 0, lantern, 0.86, 0.86)
       line(85, 151, 189, 151, gold, 1.3)
       star(x, 151, 5.6, teal)
-      if (words === '潮退之时，寻第三盏灯。') {
-        for (let [xx, s, y] of [
-          [169, '潮退之时', 195],
-          [106, '寻第三盏灯', 202],
-        ])
-          Array.from(s).forEach((ch, j) => type(ch, xx, y + j * 44, 37, navy, 0, 650, 40))
-        type('，', 176, 357, 33, navy)
-        oval(122, 401, 4.3, 4.3, null, navy, 1.82)
-      } else {
-        const chars = Array.from(words),
-          cols = Math.max(2, Math.ceil(Math.sqrt(chars.length / 1.6))),
-          rows = Math.ceil(chars.length / cols),
-          size = Math.min(38, 128 / cols, 205 / rows)
-        chars.forEach((ch, i) =>
-          type(
-            ch,
-            137 + ((cols - 1) / 2 - Math.floor(i / rows)) * size,
-            195 + (i % rows) * size,
-            size * 0.9,
-            navy,
-            0,
-            650,
-            size,
-          ),
-        )
-      }
       local(167, 400, -0.045, () => {
         g.strokeStyle = wine
         g.lineWidth = 2
@@ -785,35 +753,91 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       type('041729', x, 488, 18.5, wine, 3.5, 700)
     }
   }
+  function paintMainText(ctx) {
+    const old = g
+    g = ctx
+    type(skin.header, 375, 76, 38, navy, 9.4, 700, 344)
+    type(skin.sub, 375, 113, 19.5, ink, 3.65, 700, 368)
+    type(fields[0], 204, 174, 61, navy, 13, 700, 152)
+    type(fields[1], 525, 174, 61, navy, 6.8, 700, 206)
+    type(fields[0].startsWith('雾港') ? 'MIST HARBOR' : 'FROM', 204, 218, 17.2, ink, 2.85, 700, 201)
+    type(fields[1] === '白鹭岛' ? 'EGRET ISLAND' : 'TO', 525, 218, 17.2, ink, 2.9, 700, 222)
+    type(fields[2], 122, 474, 46, navy, 0.85, 700, 143)
+    if (skin.stamp) {
+      g.save()
+      g.globalCompositeOperation = 'multiply'
+      fade(0.86, () => local(631, 371, -0.245, () => type(skin.stamp, 0, 0, 32, '#9a3029', 3, 800, 73)))
+      g.restore()
+    }
+    g = old
+  }
+  function paintStubFrontText(ctx) {
+    const old = g
+    g = ctx
+    type(fields[2], B / 2, 432, 38, navy, 1.35, 700, 148)
+    g = old
+  }
+  function paintStubBackText(ctx) {
+    const old = g
+    g = ctx
+    if (words === '潮退之时，寻第三盏灯。') {
+      for (let [xx, s, y] of [
+        [169, '潮退之时', 195],
+        [106, '寻第三盏灯', 202],
+      ])
+        Array.from(s).forEach((ch, j) => type(ch, xx, y + j * 44, 37, navy, 0, 650, 40))
+      type('，', 176, 357, 33, navy)
+      oval(122, 401, 4.3, 4.3, null, navy, 1.82)
+    } else if (words) {
+      const chars = Array.from(words),
+        cols = Math.max(2, Math.ceil(Math.sqrt(chars.length / 1.6))),
+        rows = Math.ceil(chars.length / cols),
+        size = Math.min(38, 128 / cols, 205 / rows)
+      chars.forEach((ch, i) =>
+        type(
+          ch,
+          137 + ((cols - 1) / 2 - Math.floor(i / rows)) * size,
+          195 + (i % rows) * size,
+          size * 0.9,
+          navy,
+          0,
+          650,
+          size,
+        ),
+      )
+    }
+    g = old
+  }
   // A single run of rag stock: mottling, woven lines, flecks and pressed fibres.
   function stock() {
     return make(W, H, () => {
-      const w = W * D,
-        h = H * D,
+      const w = round(W * D),
+        h = round(H * D),
+        k = D / 2,
         im = g.createImageData(w, h),
         b = im.data
-      const cloud = paperNoise(w, h, 146, random),
-        pulp = paperNoise(w, h, 23, random),
-        dust = paperNoise(w, h, 5, random)
+      const cloud = paperNoise(w, h, max(4, round(146 * k)), random),
+        pulp = paperNoise(w, h, max(3, round(23 * k)), random),
+        dust = paperNoise(w, h, max(2, round(5 * k)), random)
       const speckle = new Float64Array(w)
       const line = new Float64Array(w), wire = new Float64Array(w)
       const edge = new Float64Array(Math.min(w, h) + 1)
-      for (let i = 0; i < edge.length; i++) edge[i] = exp(-i / 29)
-      for (let x = 0; x < w; x++) wire[x] = 0.61 * sin(x * 0.24)
-      for (let y = 0, k = 0; y < h; y++) {
+      for (let i = 0; i < edge.length; i++) edge[i] = exp(-i / (29 * k))
+      for (let x = 0; x < w; x++) wire[x] = 0.61 * sin((x * 0.24) / k)
+      for (let y = 0, k2 = 0; y < h; y++) {
         seed = paperSpeckle(speckle, seed)
         line.fill(0)
         cloud(line, y, 12)
         pulp(line, y, 6)
         dust(line, y, 9)
-        const weave = 1.32 * cos(y * 1.31)
+        const weave = 1.32 * cos((y * 1.31) / k)
         for (let x = 0; x < w; x++) {
           const wear = edge[min(x, w - x, y, h - y)]
           const v = line[x] + 20 * speckle[x] + weave + wire[x] - 11 * wear
-          b[k++] = 244 + v
-          b[k++] = 232 + v - 4 * wear
-          b[k++] = 202 + v * 1.18 - 6 * wear
-          b[k++] = 255
+          b[k2++] = 244 + v
+          b[k2++] = 232 + v - 4 * wear
+          b[k2++] = 202 + v * 1.18 - 6 * wear
+          b[k2++] = 255
         }
       }
       g.putImageData(im, 0, 0)
@@ -973,6 +997,8 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         g.restore()
       }
     })
+    tex.width = tex.height = 1
+    body.width = body.height = 1
     return { base, stub, reverse }
   }
   // The free edge is a family of horizontal paper strips. The advancing crack
@@ -987,6 +1013,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     return pitch * (floor(q) + 0.66 * f + 0.34 * smooth(0.35, 0.62, f))
   }
   function curled(ctx, src, t, dir, scale) {
+    const srcD = src.height / (H + P * 2)
     const front = crack(t),
       release = smooth(1, 1.34, t),
       press = 1 - release
@@ -1013,9 +1040,9 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       ctx.drawImage(
         src,
         0,
-        (y + P) * D,
+        (y + P) * srcD,
         src.width,
-        h * D,
+        h * srcD,
         dx - P,
         top - 0.15,
         B + 2 * P - shrink,
@@ -1158,13 +1185,22 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       } else window.addEventListener('resize', this.resize)
       const changed = this.setSize(initialWidth || this.cv.getBoundingClientRect().width, true)
       this.settle(this.goal, !this.still && (!surface || changed || this.goal !== 0))
-      if (shared && !this.still && !this.goal) cacheStill(plates, this.cv)
+      if (shared && !this.still && !this.goal && !block.image?.src) cacheStill(plates, this.cv, restTag)
+      if (block.image?.src) {
+        loadTextureImage(block.image.src).then(img => {
+          if (!img || this.disposed) return
+          customTexture = img
+          this.dropBuffer()
+          this.draw()
+        })
+      }
     }
     restCanvas() {
       if (this.still) return null
       return !this.time && !this.goal && !this.anim && !this.ptr ? this.cv : null
     }
     disconnectedCallback(keepCanvas) {
+      this.disposed = true
       this.observer?.disconnect()
       window.removeEventListener('resize', this.resize)
       this.mq.removeEventListener?.('change', this.reduce)
@@ -1180,12 +1216,12 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       if (width && this.setSize(width)) this.draw()
     }
     setSize(width, initial = false) {
-      const r = max(1, min(2, Math.ceil(((width * (window.devicePixelRatio || 1)) / VW) * 4) / 4))
+      const r = max(1, min(D, Math.ceil(((width * (window.devicePixelRatio || 1)) / VW) * 4) / 4))
       const scale = min(1.25, max(0.625, Math.ceil(width * 2 / VW * 8) / 8))
       const rescale = this.overlay && scale !== this.motionScale
       this.motionScale = scale
       this.ratio = r
-      if (initial && !this.goal) this.still = showStill(plates, this.cv, round(VW * r), round(VH * r))
+      if (initial && !this.goal && !block.image?.src) this.still = showStill(plates, this.cv, round(VW * r), round(VH * r), restTag)
       if (this.still && this.still.naturalWidth === round(VW * r)) return false
       if (!rescale && this.cv.width === round(VW * r) && this.cv.height === round(VH * r)) return false
       this.cv.width = round(VW * r)
@@ -1206,6 +1242,10 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         this.buf.width = 1
         this.buf = null
         this.bg = null
+      }
+      if (this.stubWithText) {
+        this.stubWithText.width = 1
+        this.stubWithText = null
       }
     }
     down(e) {
@@ -1307,6 +1347,17 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         c.rotate(-0.014)
         c.translate(-W / 2, -H / 2)
         c.drawImage(plates.base, -50, -50, A + 100, H + 100)
+        if (customTexture) {
+          c.save()
+          c.beginPath()
+          c.rect(4, 4, A - 8, H - 8)
+          c.clip()
+          c.globalCompositeOperation = 'multiply'
+          c.globalAlpha = 0.28
+          drawCoverImage(c, customTexture, 0, 0, W, H, block.image?.focus)
+          c.restore()
+        }
+        paintMainText(c)
         c.restore()
         const overlay = this.overlay = sheet(VW - left, VH, this.motionScale)
         overlay.style.cssText = 'position:absolute;right:0;top:0;width:' + ((VW - left) / VW * 100) + '%'
@@ -1367,7 +1418,20 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       c.translate(sx, sy)
       c.rotate(-0.014)
       c.translate(-W / 2, -H / 2)
-      if (!moving) c.drawImage(base, -50, -50, A + 100, H + 100)
+      if (!moving) {
+        c.drawImage(base, -50, -50, A + 100, H + 100)
+        if (customTexture) {
+          c.save()
+          c.beginPath()
+          c.rect(4, 4, A - 8, H - 8)
+          c.clip()
+          c.globalCompositeOperation = 'multiply'
+          c.globalAlpha = 0.28
+          drawCoverImage(c, customTexture, 0, 0, W, H, block.image?.focus)
+          c.restore()
+        }
+        paintMainText(c)
+      }
       let bending = t > 0 && t < 1.34
       if (bending) {
         if (!this.buf) {
@@ -1376,7 +1440,14 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
           this.bg = this.buf.getContext('2d')
           this.bg.scale(scale, scale)
         }
-        curled(this.bg, stub, t, d, r)
+        if (!this.stubWithText) {
+          this.stubWithText = make(B + P * 2, H + P * 2, () => {
+            g.drawImage(stub, 0, 0, B + P * 2, H + P * 2)
+            g.translate(P, P)
+            paintStubFrontText(g)
+          }, D)
+        }
+        curled(this.bg, this.stubWithText, t, d, r)
       }
       // As the final bridge lets go, transfer the displacement from the flexible
       // strips to the centre of mass. Project the turn about the long axis.
@@ -1413,6 +1484,23 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         c.shadowOffsetX = 3 * r
         c.shadowOffsetY = 7 * r
         c.drawImage(src, x, y, w, h)
+        c.restore()
+      }
+      if (!bending) {
+        c.save()
+        c.translate(-B / 2, -H / 2)
+        if (customTexture) {
+          c.save()
+          c.beginPath()
+          c.rect(2, 2, B - 4, H - 4)
+          c.clip()
+          c.globalCompositeOperation = 'multiply'
+          c.globalAlpha = 0.26
+          drawCoverImage(c, customTexture, -A, 0, W, H, block.image?.focus)
+          c.restore()
+        }
+        if (turn > PI * 0.5) paintStubBackText(c)
+        else paintStubFrontText(c)
         c.restore()
       }
       if (arc > 0.012) {

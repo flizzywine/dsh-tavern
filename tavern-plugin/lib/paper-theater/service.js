@@ -32,6 +32,7 @@ import {
 } from './pack.js'
 import { createPaperWidgetStore } from './widget-store.js'
 import { auditWidgetHtml, buildWidgetTexturePrompt, WIDGET_EMBLEM_PRESETS } from './widget-prompt.js'
+import { createPrintsPackManager } from './prints-pack.js'
 
 export { readingGroup }
 
@@ -93,9 +94,15 @@ function collectArtMap(manifests, registerBuiltin) {
   return artMap
 }
 
-export function createPaperTheater({ store, cardFor, library, ensureLibrary, bindings, bindPack, getAssetGeneration }) {
+export function createPaperTheater({ store, cardFor, library, ensureLibrary, bindings, bindPack, getAssetGeneration, printsFetch, printsSources }) {
   const mediaPath = (card, digest) => 'paper-theater/media/' + hash(card) + '/' + digest
   const widgetStore = createPaperWidgetStore({ store })
+  const printsPack = createPrintsPackManager({
+    store,
+    readBundled: name => local('prints/' + name).catch(() => null),
+    ...(typeof printsFetch === 'function' ? { fetchImpl: printsFetch } : {}),
+    ...(Array.isArray(printsSources) ? { sources: printsSources } : {})
+  })
   const pendingImports = new Map()
 
   async function generateWidgetTexture({ prompt, width = 768, height = 768, background = 'opaque', slotKey = 'body' } = {}) {
@@ -856,6 +863,15 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
     if (op === 'widgetGenerateTexture') {
       return await generateWidgetTexture(args)
     }
+    if (op === 'printsStatus') {
+      return await printsPack.status()
+    }
+    if (op === 'downloadPrints') {
+      return await printsPack.startDownload()
+    }
+    if (op === 'clearPrints') {
+      return await printsPack.clear()
+    }
 
     const { view, rawEditable, baseItems, artMap } = await read(sessionId)
     if (op === 'read') return view
@@ -1117,7 +1133,11 @@ export function createPaperTheater({ store, cardFor, library, ensureLibrary, bin
     exportPack,
     inspectPack,
     widgetStore,
+    printsPack,
     generateWidgetTexture,
+    async print(name) {
+      return await printsPack.readPrint(name)
+    },
     async media(sessionId, key) {
       const { resources } = await read(sessionId)
       return resources.get(key)?.()
