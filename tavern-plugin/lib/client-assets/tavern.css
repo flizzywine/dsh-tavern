@@ -9,6 +9,18 @@
   --dsh-safe-bottom: var(--dsha-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
   --dsh-safe-left: var(--dsha-safe-area-inset-left, env(safe-area-inset-left, 0px));
 }
+body.dsh-tavern-shell-active { -webkit-tap-highlight-color: transparent; }
+body.dsh-tavern-shell-active,
+body.dsh-tavern-shell-active * {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+body.dsh-tavern-shell-active::-webkit-scrollbar,
+body.dsh-tavern-shell-active *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
 :root, body, [data-dsh-card-stage-scheme] {
   /* ---- DSH Tavern Unified Semantic Tokens (.stitch/DESIGN.md & docs/specs/ui-architecture.md) ----
      Themeable color tokens map to host --dsw-* by default and can be overridden
@@ -6143,7 +6155,9 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: var(--dsh-z-drawer) !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
   padding-bottom: var(--dsh-safe-bottom) !important;
-  transform: translate3d(-101%, 0, 0) !important; will-change: transform;
+  /* Avoid !important on transform: Chromium rejects !important transform animations
+     from GPU compositing (compositeFailed=262144), forcing main-thread per-frame reflow. */
+  transform: translate3d(-101%, 0, 0); will-change: transform;
   visibility: hidden !important; pointer-events: none !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s linear .24s;
 }
@@ -6152,7 +6166,7 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   position: fixed !important; inset: 0 auto 0 0 !important; z-index: var(--dsh-z-drawer) !important;
   width: 100vw !important; max-width: none !important; border-right: 0 !important; box-shadow: none !important;
   padding-bottom: var(--dsh-safe-bottom) !important;
-  transform: none !important; visibility: visible !important; pointer-events: auto !important;
+  transform: translate3d(0, 0, 0); visibility: visible !important; pointer-events: auto !important;
   transition: transform .24s var(--dsh-motion-ease-out), visibility 0s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] [data-slot="sidebar"] > [class*="_root"] {
