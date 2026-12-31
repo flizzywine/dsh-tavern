@@ -1495,7 +1495,16 @@ export function chooseRulesAction(rules, state, record, choice = {}) {
 }
 
 /** The actions available now, for the model: id, label, who starts it, when to use it and its parameters. */
-export function describeActions(rules, state, { byWho = false } = {}) {
+export function describeActions(rules, state) {
+  return describeAvailableActions(rules, state, false)
+}
+
+// tavern_check status, including the same-turn background backfill, shows eligible members' parameter previews.
+export function describeStatusActions(rules, state) {
+  return describeAvailableActions(rules, state, true)
+}
+
+function describeAvailableActions(rules, state, memberParams) {
   const view = viewOf(rules, state), scope = scopeOf(rules, null, view, {})
   if (!rules.party) return available(rules, view).map(action => describeAction(rules, action, view, scope, {}))
   // An action of one member is listed with the members it is open to now (a teammate's interview is open while the player's is done).
@@ -1510,7 +1519,7 @@ export function describeActions(rules, state, { byWho = false } = {}) {
     if (!open.length) return []
     const who = view.members.length > 1 ? '（必须写：玩家自己的写 ' + rules.party.player + '，同事的写同事的名字）' : '（不写就是玩家自己的 ' + rules.party.player + '）'
     const extra = { who: { label: '哪位' + rules.party.label + who, oneOf: open.map(member => member.view.who) } }
-    return [describeAction(rules, action, view, scope, extra, byWho ? open : null)]
+    return [describeAction(rules, action, view, scope, extra, memberParams ? open : null)]
   })
 }
 function describeAction(rules, action, view, scope, extra, members) {
@@ -1527,7 +1536,8 @@ function describeMemberParam(rules, item, members) {
     const { oneOf, min, max } = i ? describeItem(rules, item, view, scope) : first
     return [view.who, compact({ oneOf, min, max })]
   })
-  const signature = value => JSON.stringify(item.kind === 'keyOf' ? value.oneOf.toSorted() : value)
+  // keyOf and among validate membership. Preserve the first member's display order for a shared list.
+  const signature = ({ oneOf, min, max }) => JSON.stringify({ oneOf: oneOf?.toSorted(), min, max })
   const shared = signature(variants[0][1])
   if (variants.every(([, value]) => signature(value) === shared)) return first
   const { label, int, onlyWhen } = first

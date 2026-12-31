@@ -2135,7 +2135,10 @@ function chooseRulesAction(rules, state, record, choice = {}) {
   const given = choice && typeof choice === "object" ? choice : {}, asking = new Set((record.choices || []).map((row) => row.id));
   return settleOrWait(own, view, { ...prepare2(own, view, ask, seed, actor), actor }, ask, seed, { ...record.choice || {}, ...given }, asking, Object.keys(given).some((id) => !asking.has(id)));
 }
-function describeActions(rules, state, { byWho = false } = {}) {
+function describeActions(rules, state) {
+  return describeAvailableActions(rules, state, false);
+}
+function describeAvailableActions(rules, state, memberParams) {
   const view = viewOf(rules, state), scope = scopeOf(rules, null, view, {});
   if (!rules.party) return available(rules, view).map((action) => describeAction(rules, action, view, scope, {}));
   const members = view.members.map((name2) => {
@@ -2149,7 +2152,7 @@ function describeActions(rules, state, { byWho = false } = {}) {
     if (!open.length) return [];
     const who = view.members.length > 1 ? "\uFF08\u5FC5\u987B\u5199\uFF1A\u73A9\u5BB6\u81EA\u5DF1\u7684\u5199 " + rules.party.player + "\uFF0C\u540C\u4E8B\u7684\u5199\u540C\u4E8B\u7684\u540D\u5B57\uFF09" : "\uFF08\u4E0D\u5199\u5C31\u662F\u73A9\u5BB6\u81EA\u5DF1\u7684 " + rules.party.player + "\uFF09";
     const extra = { who: { label: "\u54EA\u4F4D" + rules.party.label + who, oneOf: open.map((member) => member.view.who) } };
-    return [describeAction(rules, action, view, scope, extra, byWho ? open : null)];
+    return [describeAction(rules, action, view, scope, extra, memberParams ? open : null)];
   });
 }
 function describeAction(rules, action, view, scope, extra, members) {
@@ -2170,7 +2173,7 @@ function describeMemberParam(rules, item, members) {
     const { oneOf, min, max } = i ? describeItem(rules, item, view, scope) : first;
     return [view.who, compact({ oneOf, min, max })];
   });
-  const signature = (value) => JSON.stringify(item.kind === "keyOf" ? value.oneOf.toSorted() : value);
+  const signature = ({ oneOf, min, max }) => JSON.stringify({ oneOf: oneOf?.toSorted(), min, max });
   const shared = signature(variants[0][1]);
   if (variants.every(([, value]) => signature(value) === shared)) return first;
   const { label, int, onlyWhen } = first;

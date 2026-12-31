@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { awaitingStopTeammate, bindPlayer, compileRulesV2, describeActions, readRulesState, rulesConstraints } from '../tavern-plugin/mods/dice/rules-engine.js'
-import { backfillRulesCall, checkSettlement, rulesPaths, runRulesCall, secretVariables } from '../tavern-plugin/mods/dice/check-tool.js'
+import { awaitingStopTeammate, bindPlayer, compileRulesV2, readRulesState, rulesConstraints } from '../tavern-plugin/mods/dice/rules-engine.js'
+import { backfillRulesCall, checkSettlement, createCheckTool, rulesPaths, runRulesCall, secretVariables } from '../tavern-plugin/mods/dice/check-tool.js'
 import { seededDraw } from '../tavern-plugin/mods/dice/check-engine.js'
 import { withModHidden } from '../tavern-plugin/lib/mod-tools.js'
 import tools from '../tavern-plugin/mods/dice/tools.js'
@@ -764,16 +764,19 @@ test('status lists a teammate’s own entries and bounds when only that teammate
   assert.equal(result.changes[0].to, 0)
 })
 
-test('status keeps shared bounds and describes differing options by who, including in backfill', () => {
+test('foreground and same-turn backfill status keep shared bounds and describe differing options by who', async () => {
   const spec = { ...TEAM, actions: { practice: TEAM.actions.practice, use: { label: '使用',
     params: { ability: { keyOf: 'pages' }, hours: { int: { min: 1, max: 'time' } } },
     effects: [{ var: 'pages', key: 'ability', remove: true }, { var: 'time', add: '-hours' }] } } }
-  const play = game(compileRulesV2(spec))
-  play.variables.特工 = { 玩家: { 时间: 2, 能力: { 观察: { 练: false } } }, 队友: { 时间: 2, 能力: { 攀登: { 练: false } } } }
-  const sheet = () => play.call(2, { op: 'status' }).actions
-  const back = args => backfillRulesCall(args, { card: { extensions: { 'dsh.rules': spec } }, turn: 2,
-    variables: { snapshot: play.variables, turn: 1 }, results: play.records.map(row => JSON.stringify(row)) })
-  const actions = sheet()
+  const card = { extensions: { 'dsh.rules': spec } }, records = []
+  const variables = { turn: 1, snapshot: { 特工: {
+    玩家: { 时间: 2, 能力: { 观察: { 练: false } } }, 队友: { 时间: 2, 能力: { 攀登: { 练: false } } } } } }
+  const tool = createCheckTool({ activeTurnOf: () => 2, chatForSession: async () => ({ mode: 'story' }), isBackground: () => false,
+    readCard: async () => card, results: async () => records, variables: () => variables })
+  const front = args => tool.execute(args, { agent: { session: { id: 'front' } } })
+  const sheet = async () => (await front({ op: 'status' })).actions
+  const back = args => backfillRulesCall(args, { card, turn: 2, variables, results: records })
+  const actions = await sheet()
   assert.deepEqual(back({ op: 'status' }).actions, actions)
   assert.deepEqual(actions.map(a => a.action), ['practice', 'use'])
   for (const { params } of actions) {
@@ -782,27 +785,55 @@ test('status keeps shared bounds and describes differing options by who, includi
     assert.deepEqual(params.ability.byWho, { 玩家: { oneOf: ['观察'] }, 队友: { oneOf: ['攀登'] } })
   }
   assert.deepEqual(actions[1].params.hours, { label: 'hours', int: true, min: 1, max: 2 })
-  const result = play.call(2, { op: 'act', action: 'use', params: { who: '队友', ability: '攀登', hours: 1 }, reason: 'r' })
+  const result = await front({ op: 'act', action: 'use', params: { who: '队友', ability: '攀登', hours: 1 }, reason: 'r' })
   assert.equal(result.changes[0].path, '/特工/队友/能力/攀登')
+  records.push(tool.output.render({}, result)[0].text)
   const updated = back({ op: 'status' }).actions
-  assert.deepEqual(updated, sheet())
+  assert.deepEqual(updated, await sheet())
   assert.deepEqual(updated[1].params.ability.byWho.队友.oneOf, [])
   assert.deepEqual(updated[1].params.hours.byWho, { 玩家: { min: 1, max: 2 }, 队友: { min: 1, max: 1 } })
   assert.throws(() => back({ op: 'act', action: 'use', params: { who: '队友', ability: '观察', hours: 1 }, reason: 'r' }), /no entries/)
 })
 
-test('member options are opt-in for game plugins and shared for identical key sets', () => {
+test('status shares keyOf and among candidates that only differ in order', () => {
   const rules = compileRulesV2({ ...TEAM, actions: { use: { label: '使用', when: 'time > 0',
-    params: { ability: { keyOf: 'pages' } }, effects: [{ var: 'pages', key: 'ability', remove: true }] } } })
+    params: { ability: { keyOf: 'pages' }, second: { among: 'keys(pages)' },
+      related: { among: "ability == '攀登' ? keys(pages) : keys(start)" } },
+    effects: [{ var: 'pages', key: 'ability', remove: true }] } } })
   const member = (...names) => ({ 时间: 1, 能力: Object.fromEntries(names.map(name => [name, { 练: false }])) })
-  const party = { 玩家: { ...member('观察'), 时间: 0 }, 甲: member('攀登', '跑步'), 乙: member('跑步', '攀登') }
-  const describe = options => describeActions(rules, readRulesState(rules, { 特工: party }), options)[0].params
-  assert.deepEqual(describe().ability.oneOf, ['观察'])
-  const shared = describe({ byWho: true })
+  const play = game(rules)
+  play.variables.特工 = { 玩家: { ...member('观察'), 时间: 0 }, 甲: member('攀登', '跑步'), 乙: member('跑步', '攀登') }
+  const status = () => play.call(2, { op: 'status' }).actions[0].params
+  const shared = status()
   assert.deepEqual(shared.who.oneOf, ['甲', '乙'])
   assert.deepEqual(shared.ability, { label: 'ability', oneOf: ['攀登', '跑步'] })
-  party.乙 = member('跑步')
-  assert.deepEqual(describe({ byWho: true }).ability.byWho, { 甲: { oneOf: ['攀登', '跑步'] }, 乙: { oneOf: ['跑步'] } })
+  assert.deepEqual(shared.second, { label: 'second', oneOf: ['攀登', '跑步'] })
+  assert.deepEqual(shared.related, { label: 'related' })
+  const act = related => play.call(2, { op: 'act', action: 'use', reason: 'r', params: { who: '乙', ability: '攀登', second: '跑步', related } })
+  assert.match(act('观察').refused, /related.*must be one of/)
+  assert.equal(act('跑步').status, 'settled')
+  const different = { 甲: { oneOf: ['攀登', '跑步'] }, 乙: { oneOf: ['跑步'] } }
+  assert.deepEqual(status().ability.byWho, different)
+  assert.deepEqual(status().second.byWho, different)
+})
+
+test('the installed tavernDiceRules service keeps the two-argument player view', async t => {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const dice = await import('../tavern-plugin/lib/host/mod-dice.mjs')
+  const root = new Context()
+  t.after(() => root.fiber.dispose())
+  root.provide('tavern', { registerMod() {} })
+  await root.plugin(dice).await()
+  const service = root.get('tavernDiceRules')
+  const rules = service.compileRulesV2({ ...TEAM, actions: { practice: { ...TEAM.actions.practice, when: 'time > 0' } } })
+  const state = service.readRulesState(rules, { 特工: { 玩家: { 时间: 0, 能力: { 观察: { 练: false } } },
+    甲: { 时间: 1, 能力: { 攀登: { 练: false } } }, 乙: { 时间: 1, 能力: { 跑步: { 练: false } } } } })
+  assert.equal(service.describeActions.length, 2)
+  const actions = service.describeActions(rules, state)
+  assert.deepEqual(actions[0].params.who.oneOf, ['甲', '乙'])
+  assert.deepEqual(actions[0].params.ability, { label: '哪一项', oneOf: ['观察'] })
+  assert.deepEqual(service.describeActions(rules, state, { byWho: true }), actions)
+  assert.deepEqual(service.describeActions(rules, state, null), actions)
 })
 
 // A catalogue over a base table: the card's fixed items live in the rules, the save holds only what play listed.

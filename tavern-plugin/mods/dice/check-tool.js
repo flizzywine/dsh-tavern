@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { compileRules, describeChecks, describeState, initialState, rollCheck, settleCheck, withVariables } from './check-engine.js'
-import { bindPlayer, chooseRulesAction, entryPath, compileRulesV2, describeActions, describeRulesState, foldRecords, readRulesState, RULES_FORMAT, rulesConstraints, runRulesAction } from './rules-engine.js'
+import { bindPlayer, chooseRulesAction, entryPath, compileRulesV2, describeRulesState, describeStatusActions, foldRecords, readRulesState, RULES_FORMAT, rulesConstraints, runRulesAction } from './rules-engine.js'
 
 // A card's rules sit in its data under extensions["dsh.rules"] (format dsh-rules v2, README.md); the older check rules
 // (dsh-check-rules v1) under extensions["dsh.dice"].rules are still read. A game reads them from the card it plays with
@@ -179,7 +179,7 @@ export function runRulesCall(rules, records, args, seed, { variables, turn } = {
   }
   switch (request.op) {
     case 'status':
-      return { status: 'sheet', rules: rules.name, ...(rules.guide ? { guide: rules.guide } : {}), actions: describeActions(rules, state, { byWho: true }), values: describeRulesState(rules, state),
+      return { status: 'sheet', rules: rules.name, ...(rules.guide ? { guide: rules.guide } : {}), actions: describeStatusActions(rules, state), values: describeRulesState(rules, state),
         ...(awaiting ? { awaiting: { id: awaiting.id, label: awaiting.label, choices: awaiting.choices } } : {}) }
     case 'act': {
       if (awaiting) throw new Error(awaiting.label + ' ' + awaiting.id + ' still waits for ' + (awaiting.who ? 'your choice for ' + awaiting.who : 'the player\'s choice') + ': op=choose first (an empty choice keeps the defaults)')
