@@ -4,6 +4,21 @@
    Never target @dsh-tavern/ui (.dt-scope) components here. */
 
 body.dsh-tavern-shell-active { -webkit-tap-highlight-color: transparent; }
+/* Prevent scrollbars from reserving layout space across desktop and mobile
+   (Chromium treats styled ::-webkit-scrollbar as classic layout-consuming bars
+   and aliases overflow:overlay to auto; 0px scrollbar preserves full width
+   while keeping wheel, trackpad, touch and keyboard scrolling intact). */
+body.dsh-tavern-shell-active,
+body.dsh-tavern-shell-active * {
+  scrollbar-gutter: auto;
+  scrollbar-width: none;
+}
+body.dsh-tavern-shell-active::-webkit-scrollbar,
+body.dsh-tavern-shell-active *::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
 body.dsh-tavern-shell-active button[aria-label="新建会话"], body.dsh-tavern-shell-active button[aria-label="New session"] { display: none; }
 body.dsh-tavern-shell-active [data-turn-tail] > [data-slot="conversation.chat.turnTail"] + div > [data-slot="conversation.chat.assistant-actions"] + button { display: none; }
 body.dsh-tavern-shell-active [data-turn-tail]:where(:not([data-dsh-tavern-workbench-actions])) [data-slot="conversation.chat.assistant-actions"] > :where([data-slot-item]) > :where(:not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions)) { display: none; }
@@ -134,7 +149,34 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     align-items: center;
     justify-content: center;
   }
-  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] { display: none; }
+  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 2px 2px 0;
+    font-size: 11px;
+    line-height: 16px;
+    opacity: 0.78;
+  }
+  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock]::-webkit-scrollbar { display: none; }
+  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] :is([class*="_anchor"], [class*="_pill"], [class*="_trigger"], [class*="_root"]) {
+    flex: 0 0 auto;
+    min-height: 0;
+    height: 20px;
+    padding-block: 0;
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] svg {
+    width: 12px;
+    height: 12px;
+  }
   body.dsh-tavern-shell-active [data-composer-card] > [class*="_row"] { flex-wrap: wrap; row-gap: 4px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] > [class*="_trailing"] { margin-inline-start: auto; max-width: 100%; }
 }
@@ -157,15 +199,29 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
 @property --dsh-drawer-exit { syntax: "*"; inherits: false; }
 
 /* The host's unlayered drawer transitions win over the feature layer. Keep
-   fullscreen travel on transform, with visibility delayed only on exit.
-   Docked desktop panes keep the host's grid and slide timing in sync. */
+   fullscreen travel on GPU-composited transform with pre-promoted layers and
+   native spring-like deceleration curves for 120Hz mobile smoothness. */
+body.dsh-tavern-shell-active [data-sidebar-drawer] > [class*="_sidebarCol"],
+body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
+  will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout style paint;
+}
+@media (pointer: coarse) {
+  /* Keep off-screen drawer tiles warm on high-DPI mobile WebViews instead of
+     evicting GPU textures via visibility:hidden on every close. */
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
+    visibility: visible;
+  }
+}
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-instant]) > [class*="_sidebarCol"],
 body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-  transition: var(--dsh-drawer-return, transform 310ms cubic-bezier(.19,.78,.24,1), visibility 0s);
+  transition: var(--dsh-drawer-return, transform 260ms cubic-bezier(0.22, 1, 0.36, 1), visibility 0s);
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer][data-sidebar-collapsed]:not([data-sidebar-instant]) > [class*="_sidebarCol"],
 body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"]:not([data-sidebar-right-open]) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-  transition: var(--dsh-drawer-exit, transform 265ms cubic-bezier(.3,.05,.2,1), visibility 0s 265ms);
+  transition: var(--dsh-drawer-exit, transform 220ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s 220ms);
 }
 :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-drawer] > [class*="_sidebarCol"],
 :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {

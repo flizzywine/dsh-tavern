@@ -3912,7 +3912,7 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
   transform: translate3d(-101%, 0, 0) !important;
-  visibility: hidden !important; pointer-events: none !important;
+  visibility: hidden; pointer-events: none !important;
   transition: transform .22s var(--dsh-motion-ease-out), visibility 0s linear .22s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
