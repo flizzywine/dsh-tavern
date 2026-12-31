@@ -176,8 +176,8 @@ function packFigureStill(figure) {
     const outfit = figure?.outfit, state = figure?.state, name = state ? (state.stage ? state.stage.src : state.src) : null;
     const hash = typeof name === 'string' && outfit?.sprite?.assets && Object.hasOwn(outfit.sprite.assets, name) ? outfit.sprite.assets[name] : null;
     if (typeof hash !== 'string' || !figure.ref?.packId) return null;
-    const avatar = typeof window === 'undefined' && typeof require === 'function' ? require('../../lib/domain/pack-avatar.cjs') : {packSpriteCrop, packCropHead, DEFAULT_AVATAR_CROP:PACK_AVATAR_DEFAULT_CROP};
-    const crop = avatar.packSpriteCrop(outfit, state.id) || avatar.DEFAULT_AVATAR_CROP, head = avatar.packCropHead(crop);
+    const avatar = typeof window === 'undefined' && typeof require === 'function' ? require('../../lib/domain/pack-avatar.cjs') : {packPortraitCrop, packCropHead};
+    const crop = avatar.packPortraitCrop(outfit, state.id, hash), head = avatar.packCropHead(crop);
     return {hash, head:{x:crop.x + crop.w / 2, top:head.top, chin:head.chin}};
 }
 // the shown speaker's still (a face record's `still`) as the lazy media descriptor the scene acquires when it draws it (as a tap
