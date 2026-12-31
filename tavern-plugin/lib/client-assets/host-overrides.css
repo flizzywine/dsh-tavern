@@ -20,8 +20,9 @@ body.dsh-tavern-shell-active *::-webkit-scrollbar {
   display: none;
 }
 /* Hide redundant host footer bar once SidebarUpdateFooter merges the
-   Settings trigger into the unified bottom row. */
-body.dsh-tavern-shell-active [data-slot="sidebar"]:has(.dt-update-footer) [class*="_footArea"]:has(button[aria-label="设置"], button[aria-label="Settings"]) {
+   Settings trigger into the unified bottom row. Avoid :has(...[aria-label])
+   so toggling sidebar buttons never triggers full-document :has() invalidation. */
+body.dsh-tavern-shell-active [data-slot="sidebar"]:has(.dt-update-footer) [class*="_footArea"] {
   height: 0;
   min-height: 0;
   padding: 0;
@@ -185,9 +186,11 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     padding-top: 38px;
   }
   /* Declutter mobile header & composer: hide developer-oriented subagent badges
-     and the always-full-access permission shield on narrow phone screens. */
+     and the always-full-access permission shield on narrow phone screens.
+     Target buttons directly (never via :has([aria-label])) to avoid full-document
+     style invalidation whenever any aria-label mutates. */
   body.dsh-tavern-shell-active [data-slot="conversation.session.header.actions"] .dsh-tavern-subagent-menu-wrap,
-  body.dsh-tavern-shell-active [data-slot="conversation.session.header.actions"] [class*="_root"]:has(> button[aria-label*="子智能体"], > button[aria-label*="subagent" i]),
+  body.dsh-tavern-shell-active [data-slot="conversation.session.header.actions"] button:is([aria-label*="子智能体"], [aria-label*="subagent" i]),
   body.dsh-tavern-shell-active [data-composer-card] button:is([aria-label^="访问模式"], [aria-label^="Access mode"]) {
     display: none;
   }

@@ -176,14 +176,20 @@ function installTavernLandingStyles(doc) {
   }
   doc.addEventListener('pointerdown', onTouchPointerDown, { capture: true, passive: true });
 
-  // Prevent host drawer auto-focus & bulk `inert` toggling on mobile touch screens
-  // from forcing full-document layout + AXTree recalculation on Frame 1 of drawer slides.
+  // Prevent host drawer auto-focus, modal-dialog attributes (`aria-modal`/`role`),
+  // and bulk `inert` toggling on mobile touch screens from forcing full-document
+  // style + layout + AXTree recalculation on Frame 1 of drawer slides.
   const htmlProto = win && win.HTMLElement && win.HTMLElement.prototype;
   const elProto = win && win.Element && win.Element.prototype;
   const isTouchMobile = () => Boolean(win && win.innerWidth <= 767 && win.matchMedia && win.matchMedia('(pointer: coarse)').matches);
   const isDrawerFrameCol = (el) => Boolean(
     el && el.nodeType === 1 && el.parentElement &&
     el.parentElement.hasAttribute && el.parentElement.hasAttribute('data-sidebar-drawer')
+  );
+  const isDrawerSidebarRoot = (el) => Boolean(
+    el && el.nodeType === 1 && el.parentElement &&
+    el.parentElement.getAttribute && el.parentElement.getAttribute('data-slot') === 'sidebar' &&
+    el.closest && el.closest('[data-sidebar-drawer] > [class*="_sidebarCol"]')
   );
   const origFocus = htmlProto && typeof htmlProto.focus === 'function' ? htmlProto.focus : null;
   const patchedFocus = origFocus ? function tavernMobileDrawerFocusGuard(options) {
@@ -208,11 +214,17 @@ function installTavernLandingStyles(doc) {
   const origRemoveAttr = elProto && typeof elProto.removeAttribute === 'function' ? elProto.removeAttribute : null;
   const inertDesc = htmlProto ? Object.getOwnPropertyDescriptor(htmlProto, 'inert') : null;
   const patchedSetAttr = origSetAttr ? function tavernMobileInertSetAttr(name, value) {
-    if (name === 'inert' && isTouchMobile() && isDrawerFrameCol(this)) return;
+    if (isTouchMobile()) {
+      if (name === 'inert' && isDrawerFrameCol(this)) return;
+      if ((name === 'aria-modal' || (name === 'role' && value === 'dialog')) && isDrawerSidebarRoot(this)) return;
+    }
     return origSetAttr.call(this, name, value);
   } : null;
   const patchedRemoveAttr = origRemoveAttr ? function tavernMobileInertRemoveAttr(name) {
-    if (name === 'inert' && isTouchMobile() && isDrawerFrameCol(this) && !this.hasAttribute('inert')) return;
+    if (isTouchMobile()) {
+      if (name === 'inert' && isDrawerFrameCol(this) && !this.hasAttribute('inert')) return;
+      if ((name === 'aria-modal' || name === 'role') && isDrawerSidebarRoot(this) && !this.hasAttribute(name)) return;
+    }
     return origRemoveAttr.call(this, name);
   } : null;
   if (patchedSetAttr && elProto) {
@@ -238,9 +250,43 @@ function installTavernLandingStyles(doc) {
     for (const col of doc.querySelectorAll('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [inert]')) {
       if (origRemoveAttr) origRemoveAttr.call(col, 'inert');
     }
+    for (const root of doc.querySelectorAll('[data-sidebar-drawer] > [class*="_sidebarCol"] [data-slot="sidebar"] > [aria-modal], [data-sidebar-drawer] > [class*="_sidebarCol"] [data-slot="sidebar"] > [role="dialog"]')) {
+      if (origRemoveAttr) {
+        origRemoveAttr.call(root, 'aria-modal');
+        if (root.getAttribute('role') === 'dialog') origRemoveAttr.call(root, 'role');
+      }
+    }
   }
 
+  // Prune dead cross-platform host :has([data-sidebar-collapsed]) rules on non-matching
+  // platforms (e.g. html[data-windows-titlebar]:has([data-sidebar-collapsed="true"]) on
+  // Android/macOS) that otherwise force a ~50ms full-document style recalculation on
+  // every mobile drawer toggle even when the platform attribute is absent.
+  function pruneDeadPlatformCollapsedRules() {
+    const htmlEl = doc.documentElement;
+    if (!htmlEl || !doc.styleSheets) return;
+    const isWinTitlebar = htmlEl.hasAttribute('data-windows-titlebar');
+    const isDarwin = htmlEl.getAttribute('data-platform') === 'darwin';
+    if (isWinTitlebar && isDarwin) return;
+    for (const sheet of Array.from(doc.styleSheets)) {
+      let rules;
+      try { rules = sheet.cssRules; } catch (_) { continue; }
+      if (!rules) continue;
+      for (let i = rules.length - 1; i >= 0; i--) {
+        const sel = rules[i] && rules[i].selectorText;
+        if (!sel || !sel.includes('data-sidebar-collapsed')) continue;
+        if ((!isWinTitlebar && sel.includes('data-windows-titlebar') && sel.includes(':has(')) ||
+            (!isDarwin && sel.includes('[data-platform="darwin"]'))) {
+          try { sheet.deleteRule(i); } catch (_) {}
+        }
+      }
+    }
+  }
+  pruneDeadPlatformCollapsedRules();
+  const pruneTimer = win ? win.setTimeout(pruneDeadPlatformCollapsedRules, 800) : 0;
+
   return function () {
+    if (pruneTimer && win) win.clearTimeout(pruneTimer);
     if (patchedFocus && htmlProto && htmlProto.focus === patchedFocus) {
       try { htmlProto.focus = origFocus; } catch (_) {}
     }
