@@ -211,12 +211,13 @@ export async function verifyOutboundUrl(rawUrl, {
   throw new OutboundUrlError('Target network address is not allowed by outbound policy', 403, 'PRIVATE_ADDRESS_BLOCKED')
 }
 
-function stripCrossOriginHeaders(headers) {
+function stripCrossOriginHeaders(headers, originBoundHeaders) {
   if (!headers || typeof headers !== 'object') return {}
   const out = {}
   for (const [k, v] of Object.entries(headers)) {
     const lower = k.toLowerCase()
     if (lower === 'authorization' || lower === 'cookie' || lower === 'proxy-authorization') continue
+    if (originBoundHeaders.includes(lower)) continue
     out[k] = v
   }
   return out
@@ -247,6 +248,7 @@ export async function fetchWithSafeRedirects(rawUrl, {
   maxRedirects = 5,
   fetchImpl = globalThis.fetch,
   policy = {},
+  originBoundHeaders = [],
 } = {}) {
   const controller = new AbortController()
   let timedOut = false
@@ -333,7 +335,7 @@ export async function fetchWithSafeRedirects(rawUrl, {
 
       const verifiedNext = await verifyOutboundUrl(nextUrl.href, policy)
       if (verifiedNext.origin !== currentUrl.origin) {
-        currentHeaders = stripCrossOriginHeaders(currentHeaders)
+        currentHeaders = stripCrossOriginHeaders(currentHeaders, originBoundHeaders)
       }
       if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === 'POST')) {
         currentMethod = 'GET'
