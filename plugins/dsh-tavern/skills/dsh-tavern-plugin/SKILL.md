@@ -42,6 +42,7 @@ Rules of thumb:
 
 - Call `ctx.tavern.*` / `ctx.tavernUi.*`; bind media and async work to the `gameId` / `turn` / `textVersion` the API gives you.
 - Prefer **observe** and **add** hooks; **replace** hooks must return validated results or Tavern falls back.
+- For official MVU, project the successful foreground tool value with `registerTool({ settlementResult })` and read `tick(ctx).toolSettlementResults` on the adopted reply. Check `capabilities.toolSettlementResults` for older hosts.
 - Persist settings with `savePluginData`; secrets go in DSH credentials — never in the plugin folder that updates overwrite.
 - New folders load host-side within seconds; host `index.mjs` edits need a full DSH restart; browser `client.js` hot-reloads. Always verify under **Settings → DSH Tavern → Plugins** and in a real game before claiming success.
 - Wrap browser `apply` work in `try/catch` so a single plugin cannot fail the whole page boot.

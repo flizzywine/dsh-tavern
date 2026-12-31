@@ -24,6 +24,7 @@ const VERSION_MESSAGE_FIELDS = Object.freeze([
   'bodyHostRegexApplied',
   'bodyPluginProjection',
   'foregroundToolResults',
+  'toolSettlementResults',
   'worldbookEntries',
   'tavernPluginData'
 ])

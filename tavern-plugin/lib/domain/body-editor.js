@@ -355,6 +355,7 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       ...replyProse(text, { ...reply, projectionText: text }),
       // The scene stays the original reply's (scene-illustration.js), however often it is reworded.
       ...(kind === 'body.edit' ? { storyEdited: true } : {}),
+      ...(kind === 'body.edit' && message.toolSettlementResults ? { toolSettlementResults: null } : {}),
       ...(kind === 'body.polish' ? { polishedFrom: message.polishedFrom || sceneSourceDigest(source(message)) } : {}),
       ...(polished ? { polished: true } : {}),
       ...(target ? { bodyEdit: { formatVersion: 4, id: 'tavern-body-edit:' + randomUUID(), seq: target.assistantSeq, turn: target.turn } } : {})

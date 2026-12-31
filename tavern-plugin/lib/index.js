@@ -2348,6 +2348,7 @@ export async function apply(ctx, config) {
     notifyPluginTimeline: (...args) => notifyPluginTimeline(...args),
   })
   pluginApi = pluginApiBridge.pluginApi
+  ctx.on('tools/result', pluginApi.foregroundPluginResults.observe, { global: true })
   const { resolveGalleryContext, figureRecords, figureImageExtras } = pluginApiBridge
   const pluginBodyGeneration = createPluginBodyGeneration({ chatForSession, routeChatForSession: sessionId => chatHeaderForSession(sessionId, ['mode', 'foregroundFrames', 'timeline', 'regenInProgress', 'regenRecovery']), readRevision: readChatRevision,
     updateChat, settings: readTavernSettings, providers: pluginApi.bodyGenerators,
@@ -2822,6 +2823,7 @@ export async function apply(ctx, config) {
   const { regenerate: nativeRegenBody, regenerateWithProvider, switchReplyVersion, recover: recoverRegeneration, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback: undoRollbackTurn } = createRoundHistory({
     chatBackedPlay: true,
     toolNetworkFor: name => pluginApi.toolNetworkFor(name),
+    collectPluginResults: pluginApi.foregroundPluginResults.collect,
     extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),
     diagnostics: mvuDiagnostics,
     extractForegroundChoices: extractConfiguredForegroundChoices,
@@ -3802,6 +3804,7 @@ export async function apply(ctx, config) {
     foregroundWorldbookLimit,
     pluginBodyGeneration,
     toolNetworkFor: name => pluginApi.toolNetworkFor(name),
+    collectPluginResults: pluginApi.foregroundPluginResults.collect,
     extractWorldbookReadEntries: (session, turn) => playWorldbooks.extractTurnReadEntries(session, turn),
     followScriptBinding: boundScriptActivation.follow,
     turnStarted: (sessionId, turn) => storyEvents.emit('turn-started', { sessionId, turn }),

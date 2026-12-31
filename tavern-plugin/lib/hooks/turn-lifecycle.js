@@ -185,6 +185,7 @@ export function registerTurnLifecycleHooks({
   turnStarted,
   userMessageForTurn,
   toolNetworkFor,
+  collectPluginResults,
   extractWorldbookReadEntries,
   foregroundWorldbookLimit,
   chatBackedPlay = false,
@@ -278,6 +279,10 @@ export function registerTurnLifecycleHooks({
       }
     }
     const projectedMessageId = assistant.storyToolSubmission ? 'tavern-tool-reply:' + randomUUID() : randomUUID()
+    const incomplete = interrupted || reachedOutputLimit(assistant)
+    const pluginResults = incomplete || payload.signal?.aborted ? [] : collectPluginResults?.(session, payload.turn, {
+      replySeq: assistant.receiptIndex ?? assistant.event?.seq, requestId
+    })
     let replyMessageId = String(assistant.event?.data?.message?.id || '')
     let foregroundToolResults = []
     try {
@@ -307,8 +312,9 @@ export function registerTurnLifecycleHooks({
       assistantText: assistant === null ? '' : assistant.text,
       replyMessageId: projectedMessageId,
       foregroundToolResults,
+      pluginResults,
       worldbookReadEntries,
-      incomplete: interrupted || reachedOutputLimit(assistant),
+      incomplete,
       incompleteReason: '这次生成达到输出上限或被中断，保留了已生成的部分正文',
       nativeAnchor: roundAnchor(payload.turn, inputEventForTurn(session, payload.turn), assistant.event)
     })

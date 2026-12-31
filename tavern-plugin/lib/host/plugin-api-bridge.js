@@ -306,6 +306,12 @@ export function createPluginApiBridge({
     get modHost() { return ctx.get('tavernManagedModules') },
     scriptLibrary,
     toolInstructions: true,
+    async readForegroundToolScope(sessionId) {
+      if (backgroundAgentRunner.owns(sessionId)) return null
+      const chat = await chatHeaderForSession(sessionId, ['id', 'mode', 'timeline.branchId', 'regenRecovery.discarded.assistant.turn'])
+      if (!chat || groupOfMode(chat.mode || 'story') !== 'play') return null
+      return { chatId: chat.id, branchId: chat.timeline?.branchId, replacingTurn: chat.regenRecovery?.discarded?.assistant?.turn }
+    },
     // A new turn sees the plugin manager's switch as soon as it is written,
     // even when the host has not disposed the old plugin fiber yet.
     writingPluginEnabled: folder => !existsSync(path.join(dataRoot, 'plugins', folder, DISABLED_FILE)),

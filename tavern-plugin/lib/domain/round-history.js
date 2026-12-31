@@ -32,6 +32,7 @@ import { legacyMessageUid } from './message-uid.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
 import { trimChatCompactionForTurn } from './chat-compaction.js'
 import { extractTurnForegroundToolResults } from './foreground-tool-results.js'
+import { bindForegroundPluginResults } from './foreground-plugin-results.js'
 import { activeHistoryWorldbookEntries, mergeWorldbookHistoryEntries } from './worldbook-auto-injection.js'
 
 // Both regeneration paths (native and plugin) read the same tail rule.
@@ -270,7 +271,7 @@ export function createRoundHistory({
   chats, sessions, scripts, timeline, queueSettlement, replyCommitted, cancelSettlement, present, diagnostics, sessionPatch,
   readRegenerationMaterials, prepareRegenerationFrame, prepareRegenerationFrameCache, prepareRegenerationReply,
   extractForegroundChoices = extractForegroundStoryChoices, notifyRegeneration, trace, chatBackedPlay = false,
-  toolNetworkFor, extractWorldbookReadEntries
+  toolNetworkFor, extractWorldbookReadEntries, collectPluginResults
 }) {
   const isChatBackedPlay = chat => Boolean(chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story'))
   const { read: readChat, forSession: chatForSession, readCard: readChatCard, readState: readChatState, readRevision: readChatRevision, update: updateChat } = chats
@@ -664,6 +665,10 @@ export function createRoundHistory({
         regenReadEntries,
         activeHistoryWorldbookEntries(draft)
       )
+      const pluginResults = keptStreamed ? [] : bindForegroundPluginResults(collectPluginResults?.(session, syntheticTurn, {
+        replySeq: directResult?.receiptIndex ?? directResult?.event?.seq,
+        requestId: 'regeneration:' + operationId,
+      }), originalChat)
       const row = {
         role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0, swipes: [prose.projectionText],
         ...(failedTail ? { messageUid: operationId } : {}),
@@ -671,6 +676,7 @@ export function createRoundHistory({
         ...(Array.isArray(oldRow?.modToolResults) && oldRow.modToolResults.length ? { modToolResults: cloneJsonLike(oldRow.modToolResults) } : {}),
         ...(oldRow?.worldbookLookups ? { worldbookLookups: cloneJsonLike(oldRow.worldbookLookups) } : {}),
         ...(regenToolResults.length > 0 ? { foregroundToolResults: regenToolResults } : {}),
+        ...(pluginResults.length > 0 ? { toolSettlementResults: pluginResults } : {}),
         ...(regenWorldbookEntries.length > 0 ? { worldbookEntries: regenWorldbookEntries } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {})
       }

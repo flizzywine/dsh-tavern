@@ -1,4 +1,5 @@
 import { bodyGenerationFailure } from './body-generation-failure.js'
+import { bindForegroundPluginResults } from './foreground-plugin-results.js'
 import { closeBodyOperationAsTerminal, retireUncommittedBodyPlaceholders } from './story-timeline.js'
 import { extractForegroundStoryChoices } from './candidate-generation.js'
 import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
@@ -1128,6 +1129,7 @@ export function createTurnOrchestrator(options) {
         }
         delete draft.promptTemplateInput
         const persistedToolResults = !adopted ? normalizeForegroundToolResults(input.foregroundToolResults) : []
+        const pluginResults = !adopted && !input.incomplete ? bindForegroundPluginResults(input.pluginResults, chat) : []
         const persistedWorldbookEntries = !adopted
           ? mergeWorldbookHistoryEntries(
               frame?.source?.worldBook?.automaticEntries,
@@ -1144,6 +1146,7 @@ export function createTurnOrchestrator(options) {
           ...(hostRegex ? { bodyHostRegexApplied: true } : {}),
           ...(generated?.regexScripts !== undefined || generated?.projectionWarning ? { bodyPluginProjection: true } : {}),
           ...(persistedToolResults.length > 0 ? { foregroundToolResults: persistedToolResults } : {}),
+          ...(pluginResults.length > 0 ? { toolSettlementResults: pluginResults } : {}),
           ...(persistedWorldbookEntries.length > 0 ? { worldbookEntries: persistedWorldbookEntries } : {}),
           ...(input.incomplete === true ? { incomplete: true, incompleteReason: str(input.incompleteReason) || '这次生成被中断，保留了已生成的部分正文' } : {}),
           ...(validAnchor(input.nativeAnchor) && input.nativeAnchor.turn === turn ? { nativeAnchor: { ...input.nativeAnchor } } : {})
