@@ -5,7 +5,15 @@ import vm from './fixtures/client-vm.mjs'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
 
-import { DEFAULT_HEADER_ITEMS } from '../tavern-plugin/lib/domain/tavern-settings.js'
+import { DEFAULT_HEADER_ITEMS, headerItems } from '../tavern-plugin/lib/domain/tavern-settings.js'
+
+test('已满的旧顶栏切换 BGM 时保留原有顺序', () => {
+  const items = Array.from({ length: 24 }, (_, i) => `plugin:page${i}`)
+  for (const id of ['header:bgm', 'header:bgm-off']) {
+    const next = [...items, id]
+    assert.deepEqual(headerItems({ items: next }).items, next)
+  }
+})
 
 const client = await readClientSource()
 const css = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')

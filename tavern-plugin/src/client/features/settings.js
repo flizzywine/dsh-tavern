@@ -190,7 +190,7 @@
             function headerItemsOf(settings) {
                 const input = settings && settings.headerItems;
                 if (!input || typeof input !== "object" || !Array.isArray(input.items)) return { display: TAVERN_HEADER_DEFAULT.display, items: [...TAVERN_HEADER_DEFAULT.items] };
-                return { display: input.display === "icon" ? "icon" : "icon-text", items: input.items.filter(item => typeof item === "string").slice(0, 24) };
+                return { display: input.display === "icon" ? "icon" : "icon-text", items: input.items.filter(item => typeof item === "string") };
             }
             // 对话始终在首位；旧配置或手改配置里缺了它、或排到后面，都在读取时纠正。
             function viewTabsOf(settings) {
@@ -263,27 +263,30 @@
             const [busy, setBusy] = React.useState(false), [notice, setNotice] = React.useState("");
             const [dragging, setDragging] = React.useState("");
             const dragRef = React.useRef("");
-            const config = preferences && preferences.headerItems ? preferences.headerItems : TAVERN_HEADER_DEFAULT;
-            const items = Array.isArray(config.items) ? config.items : [];
+            const config = tavernHeaderWithBgm(preferences?.headerItems || TAVERN_HEADER_DEFAULT);
+            const mobile = useTavernMobileHeader();
+            const items = config.items.filter(id => id !== "header:bgm-off" && (!mobile || !desktopHeaderItem(id)));
             const known = React.useMemo(function () {
                 const list = [], seen = new Set();
                 function push(entry) { if (!entry || !entry.id || seen.has(entry.id)) return; seen.add(entry.id); list.push(entry); }
                 push({ id: "header:export", label: (globalThis.__dshTavernT?.("common.18889679") ?? "导出") });
                 push({ id: "dsh-tavern:status", label: (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态") });
+                push(tavernBgmHeaderTool());
+                if (!mobile) tavernDesktopHeaderTools().forEach(push);
                 catalog.forEach(push);
                 return list;
-            }, [catalog, locale]);
+            }, [catalog, locale, mobile]);
             const byId = React.useMemo(function () {
                 const map = new Map(known.map(entry => [entry.id, entry]));
                 return id => map.get(id) || { id: id, label: String(id).replace(/^[^:]+:/, "") };
             }, [known]);
             const groups = React.useMemo(function () {
-                const headerTools = known.filter(entry => entry.id === "header:export");
-                return [[(globalThis.__dshTavernT?.("settings.883b0829") ?? "顶栏工具"), headerTools]].concat(tavernStartGroups(known.filter(entry => entry.id !== "header:export"), tavernUiExtensions.startGroups()));
+                const isTool = entry => entry.id === "header:export" || entry.id === "header:bgm" || desktopHeaderItem(entry.id);
+                return [[(globalThis.__dshTavernT?.("settings.883b0829") ?? "顶栏工具"), known.filter(isTool)]].concat(tavernStartGroups(known.filter(entry => !isTool(entry)), tavernUiExtensions.startGroups()));
             }, [known, locale]);
             async function save(next) {
                 setBusy(true); setNotice("");
-                try { await displayPreferences.save({ headerItems: { display: next.display, items: next.items } }); setNotice((globalThis.__dshTavernT?.("common.9aa2ecbd") ?? "已保存，对所有对话立即生效")); }
+                try { await saveTavernHeader(next, config.items, mobile); setNotice((globalThis.__dshTavernT?.("common.9aa2ecbd") ?? "已保存，对所有对话立即生效")); }
                 catch (error) { setNotice((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: String(error.message || error) }) : ("保存失败：" + String(error.message || error)))); }
                 finally { setBusy(false); }
             }
@@ -331,7 +334,7 @@
                     h("span", { className: "dsh-tavern-header-summary-chevron", "aria-hidden": true }, "▾")) : null,
                 h("div", { className: "dsh-tavern-settings-copy" },
                     collapsible ? null : heading,
-                    h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("settings.462ed57b") ?? "决定会话顶栏显示哪些按钮、按什么顺序、要不要文字。改动立即保存，对所有对话生效。全屏和右侧栏按钮由宿主提供，始终保留在最右。"))),
+                    h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("settings.462ed57b") ?? "改动立即保存，对所有对话生效。桌面端未添加「打开右侧栏」时，原按钮仍在最右侧。"))),
                 h("div", { className: "dsh-tavern-header-modes", role: "radiogroup", "aria-label": (globalThis.__dshTavernT?.("settings.e00ebc58") ?? "顶栏显示方式") },
                     mode("icon", (globalThis.__dshTavernT?.("settings.947da5df") ?? "只显示图标"), (globalThis.__dshTavernT?.("settings.6b2078cb") ?? "最省空间，悬停显示名称"),
                         h(React.Fragment, null, h("span", { className: "dsh-tavern-header-mode-chip is-square" }, tavernStartIcon("dsh-tavern:worldbooks", null, 13)), h("span", { className: "dsh-tavern-header-mode-chip is-square" }, tavernStartIcon("dsh-tavern:cards", null, 13)))),
@@ -350,7 +353,7 @@
                             onDragEnd: function () { dragRef.current = ""; setDragging(""); }
                         }, "⋮⋮"),
                         h("span", { className: "dsh-tavern-header-list-icon", "aria-hidden": true }, tavernStartIcon(id, entry, 16)),
-                        h("span", { className: "dsh-tavern-header-list-name" }, h("strong", null, entry.label), h("small", null, id === "header:export" || id === "dsh-tavern:status" ? (globalThis.__dshTavernT?.("settings.56477e84") ?? "原有按钮") : (globalThis.__dshTavernT?.("settings.e09f3884") ?? "侧栏页面"))),
+                        h("span", { className: "dsh-tavern-header-list-name" }, h("strong", null, entry.label), h("small", null, id === "header:bgm" || desktopHeaderItem(id) ? (globalThis.__dshTavernT?.("settings.883b0829") ?? "顶栏工具") : id === "header:export" || id === "dsh-tavern:status" ? (globalThis.__dshTavernT?.("settings.56477e84") ?? "原有按钮") : (globalThis.__dshTavernT?.("settings.e09f3884") ?? "侧栏页面"))),
                         h("span", { className: "dsh-tavern-header-list-ops" },
                             h("button", { type: "button", className: "dsh-tavern-header-op", "aria-label": (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移"), title: (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移"), disabled: busy || index === 0, onClick: function () { void move(id, -1); } }, "↑"),
                             h("button", { type: "button", className: "dsh-tavern-header-op", "aria-label": (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移"), title: (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移"), disabled: busy || index === items.length - 1, onClick: function () { void move(id, 1); } }, "↓"),
@@ -366,7 +369,7 @@
                     })),
                 h("div", { className: "dsh-tavern-header-foot" },
                     h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("settings.eed5ac2b") ?? "手机和窄窗口上统一只显示图标；放不下的页面会收进顶栏末尾的「⋯」菜单。酒馆状态和导出不会收起。")),
-                    h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { void save({ display: TAVERN_HEADER_DEFAULT.display, items: [...TAVERN_HEADER_DEFAULT.items] }); } }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"))),
+                    h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { void save(tavernHeaderWithBgm(TAVERN_HEADER_DEFAULT)); } }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"))),
                 notice ? h("p", { className: "dsh-tavern-settings-desc", role: "status" }, notice) : null,
                 h(TavernViewTabsSettings));
         }

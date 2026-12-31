@@ -5051,7 +5051,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
 .dsh-tavern-header-item { display: inline-flex; align-items: center; flex: none; min-width: 0; }
 .dsh-tavern-header-item.is-folded { display: none; }
 /* 一行的按钮必须是同一套外观：状态、导出原本各自带填充/描边，直接并排会像两个控件组。 */
-.dsh-tavern-header-items :is(.dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button) {
+.dsh-tavern-header-items :is(.fork-gal-toggle, .dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button) {
   appearance: none; box-sizing: border-box;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: var(--dsh-tavern-header-button); min-width: var(--dsh-tavern-header-button); min-height: 0;
@@ -5060,16 +5060,21 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   font: inherit; font-size: 13px; font-weight: 500; letter-spacing: 0; white-space: nowrap; cursor: pointer;
   transition: background 140ms ease, color 140ms ease;
 }
-.dsh-tavern-header-items :is(.dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button):hover {
+.dsh-tavern-header-items :is(.fork-gal-toggle, .dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button):hover {
   border: 0; background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary);
 }
-.dsh-tavern-header-items :is(.dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button):active { transform: none; }
-.dsh-tavern-header-items :is(.dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button):focus-visible {
+.dsh-tavern-header-items :is(.fork-gal-toggle, .dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button):active { transform: none; }
+.dsh-tavern-header-items :is(.fork-gal-toggle, .dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button):focus-visible {
   outline: 2px solid var(--dsh-tavern-accent); outline-offset: -2px;
 }
 .dsh-tavern-header-items .dsh-tavern-export-action[aria-expanded="true"] { background: var(--dsh-tavern-accent-soft); color: var(--dsh-tavern-accent); }
-.dsh-tavern-header-items.is-icon .dsh-tavern-header-action-label { display: none; }
-.dsh-tavern-header-items.is-icon :is(.dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button) {
+.dsh-tavern-header-items.is-icon .dsh-tavern-header-action-label,
+.dsh-tavern-header-items.is-icon .fork-gal-toggle > span,
+.dsh-tavern-header-item[data-header-item="header:bgm"]:empty,
+.dsh-tavern-header-item[data-header-item="header:stage"]:empty { display: none; }
+/* Only the matching session's custom shortcut replaces the host's expand control. */
+[class*="_titleRow"]:has([data-header-item="header:sidebar"]) [data-conversation-header-corner] [data-sidebar-right-expand] { display: none; }
+.dsh-tavern-header-items.is-icon :is(.fork-gal-toggle, .dsh-tavern-header-page, .dsh-tavern-header-settings, .dsh-tavern-export-action, .dsh-tavern-header-more-button) {
   width: var(--dsh-tavern-header-button); padding: 0; gap: 0;
 }
 .dsh-tavern-header-more { flex: none; }

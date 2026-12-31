@@ -264,6 +264,7 @@
                                 renderSlot: open ? props.renderSlot : null,
                                 openStatus: function () { props.openStatus(owner); },
                                 headerVisible: headerVisible,
+                                showBgm: props.showBgm,
                                 visibleHeaderIds: props.visibleHeaderIds,
                                 mergedShortcuts: props.mergedShortcuts,
                                 onActivateShortcut: props.onActivateShortcut ? function (targetId) { props.onActivateShortcut(targetId, root.current); } : null,
@@ -2221,12 +2222,19 @@
 			)), "dsh-tavern: card stage toggle");
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
 				{ name: "conversation.session.header.utilities", id: "dsh-fork-gal-stage-toggle", order: 83 },
-				function (props) { return tavernStageBoundary((globalThis.__dshTavernT?.("common.a0bb5df1") ?? "舞台按钮"), React.createElement(GalStageToggle, { key: props.sessionId, sessionId: props.sessionId })); }
+				function (props) {
+					if (!useTavernMobileHeader()) return null;
+					return tavernStageBoundary((globalThis.__dshTavernT?.("common.a0bb5df1") ?? "舞台按钮"), React.createElement(GalStageToggle, { key: props.sessionId, sessionId: props.sessionId }));
+				}
 			)), "dsh-tavern: galgame stage toggle");
 			// the BGM player's chat placement (bgm-player.js).
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(
 				{ name: "conversation.session.header.utilities", id: "dsh-fork-bgm-player", order: 82 },
-				function (props) { return tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), React.createElement(BgmChat, { key: props.sessionId, sessionId: props.sessionId })); }
+				function (props) {
+                    const header = useTavernHeaderItems();
+                    if (!useTavernMobileHeader() || !header.items.includes("header:bgm")) return null;
+                    return tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), React.createElement(BgmChat, { key: props.sessionId, sessionId: props.sessionId }));
+                }
 			)), "dsh-tavern: BGM player");
 			// Plugins' header tools (tavernUi.registerHeaderTool), left of BGM; a phone lists them in its ⋯ menu (phone-play.js).
 			ctx.effect(() => slots.inject("conversation.session.header.utilities", () => slots.register(

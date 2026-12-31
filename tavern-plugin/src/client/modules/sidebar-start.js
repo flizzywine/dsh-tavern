@@ -3,7 +3,7 @@
 // by default the top bar has no 酒馆状态 button (the status tab stays in the right sidebar);
 // only 导出 (the fork's ⋯ menu). The owner can add pages, 酒馆状态 included, in 顶栏设置. Same default as DEFAULT_HEADER_ITEMS.
 const TAVERN_HEADER_DEFAULT = Object.freeze({ display: "icon-text", items: Object.freeze(["header:export"]) });
-const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:export"]);
+const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:export", "header:stage", "header:sidebar", "header:bgm"]);
 
 const TAVERN_START_GROUPS = Object.freeze([
 	[(globalThis.__dshTavernT?.("sidebarStart.f79acae4") ?? "本局"), Object.freeze(["dsh-tavern:status", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"]), "session"],
@@ -13,6 +13,7 @@ const TAVERN_START_GROUPS = Object.freeze([
 
 const TAVERN_START_ICON_PATHS = Object.freeze({
     "paper-theater": "M3 5h18v14H3z M3 6l9 7 9-7 M3 18l6-6m6 0 6 6",
+	'header:sidebar': 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM15 3v18',
 	status: 'M3.7 19a10 10 0 1 1 16.6 0ZM12 14l5-5M12 6v1M5 13h1m12 0h1M7 8l.7.7M11 14a1 1 0 1 0 2 0 1 1 0 1 0-2 0',
 	'conversation-settings': 'M10 2h4l.7 2.6 2 .9 2.4-1.3 2 3.5-2 1.9v4.8l2 1.9-2 3.5-2.4-1.3-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.3-2-3.5 2-1.9V9.6l-2-1.9 2-3.5 2.4 1.3 2-.9zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
 	cards: 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21a8 8 0 0 1 16 0',
@@ -222,10 +223,17 @@ function useTavernHeaderCatalog() {
     return React.useSyncExternalStore(tavernHeaderCatalog.subscribe, tavernHeaderCatalog.snapshot, tavernHeaderCatalog.snapshot);
 }
 
+// Before BGM was configurable it appeared next to the shortcuts, even for an empty list.
+function tavernHeaderWithBgm(config) {
+	const items = config.items;
+	if (items.includes("header:bgm") || items.includes("header:bgm-off")) return config;
+	return { ...config, items: [...items, "header:bgm"] };
+}
+
 function useTavernHeaderItems() {
 	const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
 	const value = preferences && preferences.headerItems;
-	return value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT;
+	return tavernHeaderWithBgm(value && Array.isArray(value.items) ? value : TAVERN_HEADER_DEFAULT);
 }
 
 // A pair of small landscapes for the two session shortcuts. The silhouettes inherit
