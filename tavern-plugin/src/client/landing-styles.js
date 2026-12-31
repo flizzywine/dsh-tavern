@@ -176,7 +176,32 @@ function installTavernLandingStyles(doc) {
   }
   doc.addEventListener('pointerdown', onTouchPointerDown, { capture: true, passive: true });
 
+  // Prevent host drawer auto-focus on hidden/off-screen toggle buttons from forcing
+  // a synchronous full-document layout flush on Frame 1 of touch drawer open/close.
+  const htmlProto = win && win.HTMLElement && win.HTMLElement.prototype;
+  const origFocus = htmlProto && typeof htmlProto.focus === 'function' ? htmlProto.focus : null;
+  const patchedFocus = origFocus ? function tavernMobileDrawerFocusGuard(options) {
+    if (
+      this &&
+      this.nodeType === 1 &&
+      win &&
+      win.innerWidth <= 767 &&
+      this.hasAttribute('data-dsh-automatic-focus') &&
+      this.closest &&
+      this.closest('[data-sidebar-drawer] > [class*="_sidebarCol"], [data-sidebar-drawer] > [class*="_leadingSeat"]')
+    ) {
+      return;
+    }
+    return origFocus.call(this, options);
+  } : null;
+  if (patchedFocus && htmlProto) {
+    try { htmlProto.focus = patchedFocus; } catch (_) {}
+  }
+
   return function () {
+    if (patchedFocus && htmlProto && htmlProto.focus === patchedFocus) {
+      try { htmlProto.focus = origFocus; } catch (_) {}
+    }
     doc.removeEventListener('scroll', onScrollCapture, true);
     doc.removeEventListener('pointerdown', onTouchPointerDown, true);
     if (scrollRaf && win) { win.cancelAnimationFrame(scrollRaf); scrollRaf = 0; }

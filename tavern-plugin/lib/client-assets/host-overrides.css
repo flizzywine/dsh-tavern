@@ -280,45 +280,18 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-d
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer]:not([data-sidebar-instant]) > [class*="_sidebarCol"],
 body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-  transition: var(--dsh-drawer-return, transform 360ms cubic-bezier(0.2, 0.9, 0.25, 1), visibility 0s);
+  transition: var(--dsh-drawer-return, transform 320ms cubic-bezier(0.2, 0.9, 0.25, 1), visibility 0s);
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer][data-sidebar-collapsed]:not([data-sidebar-instant]) > [class*="_sidebarCol"],
 body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"]:not([data-sidebar-right-open]) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
-  transition: var(--dsh-drawer-exit, transform 300ms cubic-bezier(0.32, 0.08, 0.24, 1), visibility 0s 300ms);
+  transition: var(--dsh-drawer-exit, transform 260ms cubic-bezier(0.32, 0.08, 0.24, 1), visibility 0s 260ms);
 }
-/* Native-style parallax depth & scrim on the main column while mobile drawers slide in/out. */
+/* Isolate the 500+ node center column from drawer layout/style invalidation;
+   keep it stationary so high-DPI mobile WebViews never re-rasterize chat during drawer slides. */
 @media (max-width: 767px) {
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"] {
-    position: relative;
-    will-change: transform;
-    transition: transform 300ms cubic-bezier(0.32, 0.08, 0.24, 1);
+    contain: layout style;
   }
-  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"]::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    z-index: 60;
-    background: var(--dsh-ui-scrim);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 280ms ease;
-  }
-  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_centerCol"] {
-    transform: translate3d(14%, 0, 0);
-    transition: transform 360ms cubic-bezier(0.2, 0.9, 0.25, 1);
-  }
-  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:has([data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]) > [class*="_centerCol"] {
-    transform: translate3d(-14%, 0, 0);
-    transition: transform 360ms cubic-bezier(0.2, 0.9, 0.25, 1);
-  }
-  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:is(:not([data-sidebar-collapsed]), :has([data-sidebar-right-panel="fullscreen"][data-sidebar-right-open])) > [class*="_centerCol"]::after {
-    opacity: 0.45;
-  }
-}
-:root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"],
-:root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"]::after {
-  transition: none;
-  transform: none;
 }
 :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-drawer] > [class*="_sidebarCol"],
 :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
