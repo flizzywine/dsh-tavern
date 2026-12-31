@@ -1,5 +1,6 @@
 import { preservePlayerInboxOnDispose } from '../host/agent-inbox.js'
 import { virtualWorldbookRestoreRefs } from '../domain/worldbook-virtual-surface.js'
+import { isWorldbookSkillNotice } from '../domain/worldbook-skill-changes.js'
 import { worldbookContextDelta } from '../domain/worldbook-context-delta.js'
 import { isContextOverflow, normalizeProviderOverflow, requestFailureOf } from '../domain/provider-overflow.js'
 import { synchronizeBodyEdits } from '../domain/body-editor.js'
@@ -175,13 +176,24 @@ export function registerRequestHooks({
     }
     if (chat && !playChat) await stage('prep.variables', () => synchronizeTemplateHistory(payload.agent.session, chat, session => sessionStore.flush(session)))
     if (chat && !playChat) await stage('prep.bodyEdits', () => synchronizeBodyEdits(payload.agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits))
-    const prepared = await foregroundStrategies.prepareStep({
-      sessionId,
-      payload,
-      decision: openingRequest?.project(payload.agent.session, chat, decision) ?? decision,
-      chat,
-      requestId: requestIdForMessages(payload.messages)
-    })
+    let prepared
+    try {
+      prepared = await foregroundStrategies.prepareStep({
+        sessionId,
+        payload,
+        decision: openingRequest?.project(payload.agent.session, chat, decision) ?? decision,
+        chat,
+        requestId: requestIdForMessages(payload.messages)
+      })
+    } catch (error) {
+      // The host settles rejected claims in place. A worldbook notice is
+      // reconstructed from its last committed snapshot on the next real send.
+      if (error?.code === 'TAVERN_TURN_OUT_OF_ORDER' && error.capturedIds?.length
+        && payload.messages.every(message => error.capturedIds.includes(message.id) || isWorldbookSkillNotice(message))) {
+        return { kind: 'reject' }
+      }
+      throw error
+    }
     if (foregroundStrategies.pureWritingTurn?.(sessionId)) return prepared
     // Turn preparation waits for the preceding settlement and may also persist
     // a new worldbook state. Both projections need the post-preparation snapshot.

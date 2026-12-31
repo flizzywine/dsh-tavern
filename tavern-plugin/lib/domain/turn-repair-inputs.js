@@ -4,6 +4,16 @@ import { sessionEvents } from './session-events.js'
 const fields = ['sessionId', 'turnRepairInputs']
 const metadata = { source: 'foreground.turn-repair-input', touchUpdatedAt: false }
 const records = chat => Array.isArray(chat?.turnRepairInputs) ? chat.turnRepairInputs : []
+const hasDraftText = row => Boolean(row.text) && !row.content
+
+export function turnRepairFileForPreview(chat, sessionId, attachmentId) {
+  if (!attachmentId || chat?.sessionId !== sessionId) return
+  for (const row of records(chat)) {
+    if (row.sessionId !== sessionId || !Array.isArray(row.content) || row.state === 'closed') continue
+    const part = row.content.find(block => block.type === 'file' && block.attachment?.attachmentId === attachmentId)
+    if (part) return part.attachment
+  }
+}
 
 export function blockedTurnRepairIds(chat, sessionId, messages) {
   const entries = records(chat)
@@ -48,11 +58,12 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
     const rows = messages.filter(message => inputKind(message) === 'player' && typeof message.id === 'string' && message.id)
       .map(message => {
         const parts = message.content || []
-        const text = parts.every(part => part.type === 'text') ? parts.map(part => part.text).join('\n') : ''
-        return { sessionId, id: message.id, turn, text, state: 'pending' }
+        const text = parts.filter(part => part.type === 'text').map(part => part.text).join('\n')
+        const content = parts.some(part => part.type !== 'text') ? structuredClone(parts) : undefined
+        return { sessionId, id: message.id, turn, text, state: 'pending', ...(content ? { content } : {}) }
       })
     if (!rows.length) return
-    await update(chatId, (existing, head) => {
+    const saved = await update(chatId, (existing, head) => {
       if (head.sessionId !== sessionId) return
       const ids = new Set(existing.map(keyOf))
       return [...existing, ...rows.filter(row => {
@@ -62,6 +73,10 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
         return true
       })]
     })
+    if (saved?.sessionId === sessionId) {
+      const persisted = new Set(records(saved).filter(hasDraftText).map(keyOf))
+      return rows.filter(row => persisted.has(keyOf(row))).map(row => row.id)
+    }
   }
 
   async function settle(chat, report) {
@@ -76,7 +91,11 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
       return rows.map(row => {
         const state = states.get(keyOf(row))
         if (!state || !['pending', 'detaching'].includes(row.state)) return row
-        return { ...row, state, text: state === 'closed' ? '' : row.text }
+        if (state === 'closed') {
+          const { content: _content, ...identity } = row
+          return { ...identity, state, text: '' }
+        }
+        return { ...row, state }
       })
     })
     await withAgent(originalId, async agent => {
@@ -87,7 +106,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
       const detach = new Map()
       let events = sessionEvents(agent.session)
       for (const row of active) {
-        if (!row.text || !queued(row.id) || inputDisposition(events, row) !== 'ended') continue
+        if (!hasDraftText(row) || !queued(row.id) || inputDisposition(events, row) !== 'ended') continue
         if (row.state === 'pending') detach.set(keyOf(row), 'detaching')
       }
       if (detach.size) {
@@ -101,7 +120,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
         const key = keyOf(row)
         const disposition = inputDisposition(events, row)
         if (queued(row.id)) {
-          if (!idle() || !row.text || disposition !== 'ended' || typeof inbox.remove !== 'function') continue
+          if (!idle() || !hasDraftText(row) || disposition !== 'ended' || typeof inbox.remove !== 'function') continue
           if (!inbox.remove(row.id)) continue
           removedHere.add(key)
           if (queued(row.id)) continue
@@ -115,7 +134,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
           results.set(key, interrupted ? 'uncertain' : 'closed')
           continue
         } else if (disposition !== 'ended' && !removedHere.has(key)) continue
-        if (row.text) results.set(key, 'ready')
+        if (hasDraftText(row)) results.set(key, 'ready')
       }
       if (results.size) await flush(agent.session)
     })
@@ -127,7 +146,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
       }
       publish(targetId)
     }
-    return active.every(row => !row.text || results.has(keyOf(row)))
+    return active.every(row => !hasDraftText(row) || results.has(keyOf(row)))
   }
 
   async function draft(sessionId, { action, id, client }) {

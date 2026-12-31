@@ -28,6 +28,7 @@ import {displayRegressionRules, displayRegressionChecks} from './display-regress
 import { storyWriteOperationChecks } from './story-write-ops.mjs'
 import { surfaceRecoveryChecks } from './surface-recovery.mjs'
 import { queuedInputChecks } from './queued-input.mjs'
+import { turnRepairDeliveryChecks } from './turn-repair-delivery.mjs'
 import { stringify as stringifyYaml } from 'yaml'
 import { applySidebarDefaults } from '../../bin/launcher-settings.mjs'
 import { castCardFileChecks, castSpeechChecks, castStageChecks, castStageInputChecks, dshCardPlayChecks } from './cast-stage.mjs'
@@ -64,6 +65,7 @@ const displayScenario = pinScenario || process.argv.includes('--display-regressi
 const recoveryScenario = process.argv.includes('--surface-recovery')
 const queuedInputScenario = process.argv.includes('--queued-input')
 const turnRepairDraftScenario = process.argv.includes('--turn-repair-draft')
+const turnRepairDeliveryScenario = process.argv.includes('--turn-repair-delivery')
 const helperApiScenario = process.argv.includes('--helper-api')
 const startupSmokeScenario = process.argv.includes('--startup-smoke')
 const foregroundCandidatesScenario = process.argv.includes('--foreground-candidates')
@@ -339,7 +341,7 @@ try {
           TAVERN_E2E_BACKGROUND_DUMP: process.argv.includes('--edit-candidates') ? join(output, 'background-requests.jsonl') : '',
           TAVERN_E2E_CAST: castScenario ? '1' : '',
           TAVERN_E2E_MEMORY_AUDIT: (memoryBookScenario || process.argv.includes('--card-memory')) ? join(output, 'memory-requests.jsonl') : '',
-          TAVERN_E2E_CONTEXT_AUDIT: turnRepairDraftScenario || foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || recoveryScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
+          TAVERN_E2E_CONTEXT_AUDIT: turnRepairDeliveryScenario || turnRepairDraftScenario || foregroundCandidatesScenario || workbenchForkScenario || inlineOpeningScenario || recoveryScenario || process.argv.includes('--native-repair') || process.argv.includes('--failure-resilience') ? join(output, 'context-requests.jsonl') : '',
           TAVERN_E2E_LLM_MODULE: join(modules, '@deepseek-ai/dsh-llm/lib/index.js'),
           // Server card scripts are the default; ordinary scenarios keep exercising the page path.
           DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') ? '1' : '0',
@@ -644,6 +646,13 @@ try {
     await page.frameLocator('.dsh-tavern-status-runtime iframe.dsh-tavern-message-frame:not([aria-hidden="true"])')
       .locator('#e2e-gold').filter({ hasText: /^金币：0$/ }).waitFor()
   })
+  if (turnRepairDeliveryScenario) {
+    await turnRepairDeliveryChecks({ page, step, savedChat, data, root, modules, output, report, restartServer })
+    assert.deepEqual(errors, [])
+    report.status = 'passed'
+    delete report.currentStep
+    break scenario
+  }
   if (turnRepairDraftScenario) {
     const marker = 'E2E_TURN_REPAIR_MANUAL'
     const chat = await savedChat()
@@ -681,14 +690,14 @@ try {
         return box && !box.textContent.includes('E2E_TURN_REPAIR_MANUAL')
       })
       for (let attempt = 0; attempt < 100; attempt++) {
-        if ((await savedChat()).messages.some(row => row.role === 'assistant' && row.turn === 13)) break
+        if ((await savedChat()).messages.some(row => row.role === 'assistant' && row.turn === 13 && row.placeholder !== true)) break
         await page.waitForTimeout(150)
       }
       const after = await savedChat()
       const inputs = after.messages.filter(row => row.role === 'user' && (row.sourceText ?? row.text) === marker)
       assert.equal(after.sessionId, chat.sessionId)
       assert.equal(inputs.length, 1)
-      assert.equal(after.messages.filter(row => row.role === 'assistant' && row.turn === 13).length, 1)
+      assert.equal(after.messages.filter(row => row.role === 'assistant' && row.turn === 13 && row.placeholder !== true).length, 1)
       const runs = (await readFile(join(output, 'context-requests.jsonl'), 'utf8')).trim().split('\n')
         .map(JSON.parse).filter(request => request.messages.some(message => message.role === 'user' && message.text.includes(marker)))
       assert.equal(runs.length, 1)

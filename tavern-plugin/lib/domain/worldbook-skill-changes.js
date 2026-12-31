@@ -6,6 +6,11 @@ export function worldbookSkillSnapshot(event) {
   return event?.type === 'user/message' ? event.data?.source?.worldbookSkills : undefined
 }
 
+export function isWorldbookSkillNotice(message) {
+  return Boolean(typeof message?.id === 'string' && message.id.startsWith('tavern-worldbook-skills:') &&
+    message.source?.kind === 'plugin:dsh-tavern' && message.source.worldbookSkills)
+}
+
 export function latestWorldbookSkillSnapshot(session) {
   return sessionScanState(session).latestWorldbookSkills ?? null
 }

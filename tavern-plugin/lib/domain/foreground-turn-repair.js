@@ -616,10 +616,14 @@ export function createForegroundTurnRepair({
     // The current native turn is already open, so only persisted chat turns can
     // be normalized here; the owning runtime reserves boundary turns once the
     // agent is idle, after this rejected turn has ended.
-    await captureBlockedInputs?.(str(current.id), str(sessionId), nativeTurn, Array.isArray(messages) ? messages : [])
+    const capturedIds = await captureBlockedInputs?.(str(current.id), str(sessionId), nativeTurn, Array.isArray(messages) ? messages : [])
     try { requestSessionRepair?.(str(sessionId), str(current.id)) }
     catch (error) { logger.warn?.('dsh-tavern: 安排轮次修复失败', str(current.id), str(error?.message || error)) }
-    const error = new Error('会话轮次错位，本轮已暂停。修复后请检查输入框，再手动发送。')
+    const hasAttachments = messages?.some(message => message.content?.some(part => part.type !== 'text'))
+    const error = new Error(hasAttachments
+      ? '会话轮次错位，本轮已暂停。重新发送时，请重新添加原附件。'
+      : '会话轮次错位，本轮已暂停。修复后请检查输入框，再手动发送。')
+    error.capturedIds = capturedIds
     error.code = 'TAVERN_TURN_OUT_OF_ORDER'
     error.details = { sessionId: str(sessionId), chatId: str(current.id), turn: nativeTurn, maxTurn }
     logger.warn?.('dsh-tavern: 阻止会话轮次回退', JSON.stringify(error.details))

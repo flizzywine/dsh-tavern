@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Buffer } from 'node:buffer'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { turnRepairFileForPreview } from '../tavern-plugin/lib/domain/turn-repair-inputs.js'
 import { READ_ATTACHMENT_TOOL } from '../tavern-plugin/lib/domain/foreground-tools.js'
 import {
   collectSessionFileAttachments,
@@ -257,6 +258,21 @@ test('readSessionAttachmentContent 供前端预览分页读取且同样隔离跨
     readSessionAttachmentContent({ chat, attachments: service, attachmentId: 'sha256:other' }),
     /仅允许读取本会话已上传的附件/
   )
+})
+
+test('暂停输入的文件只通过当前会话精确附件 ID 预览', async () => {
+  const file = { attachmentId: 'sha256:blocked', name: 'blocked.txt', bytes: 6 }
+  const chat = { sessionId: 's-1', messages: [], turnRepairInputs: [{
+    sessionId: 's-1', state: 'pending', content: [{ type: 'file', attachment: file }]
+  }] }
+  const attachments = { readFileStream: () => streamOf([Buffer.from('paused')])() }
+  const request = { chat, attachments, attachmentId: file.attachmentId }
+  const recoverableFile = turnRepairFileForPreview(chat, 's-1', file.attachmentId)
+  assert.equal((await readSessionAttachmentContent({ ...request, recoverableFile })).text, 'paused')
+  assert.deepEqual(collectSessionFileAttachments({ chat, attachments }), [])
+  assert.equal(turnRepairFileForPreview(chat, 'other-session', file.attachmentId), undefined)
+  assert.equal(turnRepairFileForPreview(chat, 's-1', 'other-id'), undefined)
+  await assert.rejects(readSessionAttachmentContent({ ...request, attachmentId: 'other-id', recoverableFile }), /没有已上传/)
 })
 
 test('attachment reads preserve older size metadata and close the stream on cancellation', async () => {

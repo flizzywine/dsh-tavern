@@ -7,6 +7,7 @@ import { sessionEvents } from '../domain/session-events.js'
 import { rollbackAvailability } from '../domain/rollback-surface.js'
 import { applyPolishEdits, composePolishEdits } from '../domain/polish-review.js'
 import { readSessionAttachmentContent } from '../tools/attachments.js'
+import { turnRepairFileForPreview } from '../domain/turn-repair-inputs.js'
 import { randomUUID } from 'node:crypto'
 
 export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
@@ -140,6 +141,7 @@ export function createPlayHandlers(deps) {
         session,
         attachments: () => (typeof ctx?.get === 'function' ? ctx.get('attachments') : null),
         attachmentId: args?.attachmentId,
+        recoverableFile: turnRepairFileForPreview(chat, sessionId, args?.attachmentId),
         name: args?.name,
         path: args?.path,
         offset: args?.offset,
