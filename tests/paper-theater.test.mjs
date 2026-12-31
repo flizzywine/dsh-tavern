@@ -10,7 +10,8 @@ import { paperReadingTokens, paperWorkerDefine } from '../bin/lib/paper-worker.m
 import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.js'
 import { createPrintsPackManager } from '../tavern-plugin/lib/paper-theater/prints-pack.js'
 import { packPaperTheaterArchive, unpackPaperTheaterArchive, PAPER_PACK_FORMAT } from '../tavern-plugin/lib/paper-theater/pack.js'
-import { compileReading, splitReading, marker, SCENES } from '../tavern-plugin/lib/paper-theater/contract.js'
+import { compileReading, splitReading, marker, SCENES, FIXED_IMAGE_TEMPLATES } from '../tavern-plugin/lib/paper-theater/contract.js'
+import { matchPrintEntry } from '../tavern-plugin/src/client/paper/props/original/prints.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import { decodeMedia } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/media.js'
@@ -1536,6 +1537,17 @@ test('Web 四页管理界面支持主页、包页、新建组件、改词保别�
   const afterDemo = await service.request({ sessionId: 's1', op: 'read' })
   assert.deepEqual(afterDemo.selected, beforeDemo.selected)
   assert.deepEqual(afterDemo.off, beforeDemo.off)
+  // 切回普通演示场景，实时点击插入未勾选的通用/现代道具，应立即渲染为组件且不改动本卡已选配置
+  await page.getByRole('button', { name: '退潮之前', exact: true }).click()
+  await page.getByRole('button', { name: '＋ 档案', exact: true }).click()
+  await page.getByRole('button', { name: '＋ 体征', exact: true }).click()
+  await page.waitForFunction(() =>
+    Boolean(document.querySelector('.pt-mgr-preview-box .pt-unit.pt-archive')) &&
+    Boolean(document.querySelector('.pt-mgr-preview-box .pt-unit.pt-vitals'))
+  )
+  const afterInsert = await service.request({ sessionId: 's1', op: 'read' })
+  assert.deepEqual(afterInsert.selected, beforeDemo.selected)
+  assert.deepEqual(afterInsert.off, beforeDemo.off)
   await page.getByText('纯文本').click()
   await page.getByText('查看组件').waitFor()
   const finalView = await service.request({ sessionId: 's1', op: 'read' })
@@ -1945,5 +1957,95 @@ test('TavernScriptLayerPart 接管后保留 Canvas 像素与点击交互，且�
   assert.equal(out.afterPressed, 'true', '接管后明信片点击仍应正常翻面')
   for (const m of out.metrics) {
     assert.ok(m.w > 200 && m.h > 20, `${m.tpl} 在收缩 flex 容器下不应塌缩: ${m.w}x${m.h}`)
+  }
+})
+
+test('通用 8 件支持 FIXED_IMAGE_TEMPLATES 底图配置且体征监测仪五套皮肤均命中对应预制底图', async t => {
+  const universal8 = ['archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals']
+  for (const tpl of universal8) {
+    assert.ok(FIXED_IMAGE_TEMPLATES.includes(tpl), `${tpl} 应包含在 FIXED_IMAGE_TEMPLATES 中`)
+  }
+
+  // 验证服务端支持编辑通用 8 件绑定图库 imageId 与上传自定义 cover，并支持 .dshpt 打包解包往返
+  const service = await makeHarness(t)
+  const init = await service.request({ sessionId: 's1', op: 'read' })
+  const webpBytes = await readFile(new URL('../tavern-plugin/lib/paper-theater/headland.webp', import.meta.url))
+  const saved = await service.request({
+    sessionId: 's1',
+    op: 'save',
+    card: init.card,
+    revision: init.revision,
+    enabled: true,
+    selected: [...init.selected, 'paper/archive', 'paper/vitals'],
+    off: [],
+    overrides: {},
+    custom: [{
+      id: 'custom-vitals',
+      base: 'vitals',
+      template: 'vitals',
+      name: '医疗监测仪',
+      trigger: '监护',
+      aliases: [],
+      note: '测试贴图',
+      sample: ['观察室', '心率=80', '平稳', '备注'],
+      skin: '未来冷蓝',
+      cover: { upload: webpBytes.toString('base64') }
+    }],
+    edits: {
+      'paper/archive': {
+        name: '档案袋',
+        trigger: '档案',
+        aliases: ['档案袋'],
+        note: '翻阅档案',
+        sample: ['旧塔维修记录', 'A-17', '灯室钥匙已交还。', '请核对。'],
+        skin: '牛皮档案',
+        imageId: 'headland'
+      }
+    }
+  })
+  const paperGroup = saved.view.groups.find(g => g.id === 'paper')
+  const editedArchive = paperGroup.items.find(i => i.key === 'paper/archive')
+  assert.equal(editedArchive.imageId, 'headland')
+  assert.ok(editedArchive.image?.src, '通用道具绑定 imageId 后应解析出 image.src')
+  const customVitals = saved.view.groups.find(g => g.id === 'custom').items.find(i => i.id === 'custom-vitals')
+  assert.ok(customVitals.image?.src && customVitals.coverDigest, '通用道具上传 cover 后应保存并解析 image.src')
+
+  const exported = await service.exportPack({ sessionId: 's1', scope: 'group', groupId: 'paper' })
+  const unpacked = await unpackPaperTheaterArchive({ bytes: exported.bytes })
+  const packedArchive = unpacked.reading.items.find(i => i.id === 'archive')
+  assert.ok(packedArchive?.image, '导出 .dshpt 应保留通用道具绑定的固定底图')
+
+  // 验证 prints.js 对体征监测仪五套材质（含“未来冷蓝”）精确匹配对应预制瓦片
+  const manifest = JSON.parse(await readFile(new URL('../tavern-plugin/lib/paper-theater/prints/manifest.json', import.meta.url), 'utf8'))
+  const prevPrints = globalThis.__DSH_PAPER_PRINTS__
+  const prevPrefix = globalThis.__DSH_PRINT_PREFIX__
+  const prevBitmap = globalThis.createImageBitmap
+  const prevLocation = globalThis.location
+  try {
+    globalThis.__DSH_PAPER_PRINTS__ = manifest
+    globalThis.__DSH_PRINT_PREFIX__ = '/api/dsh-tavern/paper-media?print='
+    globalThis.createImageBitmap = async () => ({})
+    Object.defineProperty(globalThis, 'location', { value: { protocol: 'http:' }, configurable: true })
+    const expected = [
+      ['现代医疗白塑料', 'white'],
+      ['军用哑黑', 'black'],
+      ['工业拉丝灰', 'grey'],
+      ['复古绿 CRT', 'crt'],
+      ['未来冷蓝', 'blue'],
+      ['冰蓝医疗壳', 'blue']
+    ]
+    for (const [preset, code] of expected) {
+      const entry = matchPrintEntry({
+        block: { item: { template: 'vitals' } },
+        props: { skin: { preset } }
+      })
+      assert.equal(entry?.skinPreset, code, `体征监测仪材质「${preset}」应匹配 vitals:tile:${code}`)
+    }
+  } finally {
+    globalThis.__DSH_PAPER_PRINTS__ = prevPrints
+    globalThis.__DSH_PRINT_PREFIX__ = prevPrefix
+    globalThis.createImageBitmap = prevBitmap
+    if (prevLocation === undefined) delete globalThis.location
+    else Object.defineProperty(globalThis, 'location', { value: prevLocation, configurable: true })
   }
 })

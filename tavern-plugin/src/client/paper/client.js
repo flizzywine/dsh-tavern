@@ -125,6 +125,41 @@ function allItemsOf(catalog) {
   return (catalog?.groups || []).flatMap(g => g.items || [])
 }
 
+// 预览/试写临时目录：自动包含目录内全部无冲突组件，支持实时插入和预览任意组件，不改动本卡真实配置。
+function buildPreviewCatalog(catalog, priorityKeys = []) {
+  if (!catalog) return catalog
+  const items = allItemsOf(catalog)
+  const byKey = new Map(items.map(i => [i.key, i]))
+  const selectedSet = new Set(catalog.selected || [])
+  const offSet = new Set(catalog.off || [])
+  const ordered = []
+  const seen = new Set()
+  const addItem = item => {
+    if (!item || seen.has(item.key)) return
+    seen.add(item.key)
+    ordered.push(item)
+  }
+  for (const key of priorityKeys) addItem(byKey.get(key))
+  for (const item of items) {
+    if (selectedSet.has(item.key) && !offSet.has(item.group)) addItem(item)
+  }
+  for (const item of items) addItem(item)
+
+  const previewSelected = []
+  const usedWords = new Set()
+  for (const item of ordered) {
+    if (item.template === 'dropcap') {
+      if (selectedSet.has(item.key) && !offSet.has(item.group)) previewSelected.push(item.key)
+      continue
+    }
+    const words = [item.trigger, ...(item.aliases || [])].filter(Boolean)
+    if (words.some(w => usedWords.has(w))) continue
+    for (const w of words) usedWords.add(w)
+    previewSelected.push(item.key)
+  }
+  return { ...catalog, enabled: true, selected: previewSelected, off: [] }
+}
+
 // 按当前目录生成试读标记，保留角色卡改过的触发词、材质和样例。
 function previewScenes(catalog) {
   const items = allItemsOf(catalog)
@@ -352,6 +387,8 @@ export function createPaperWeb(deps) {
     const [category, setCategory] = React.useState('')
     const [sceneIdx, setSceneIdx] = React.useState(0)
     const [stories, setStories] = React.useState(() => SCENES.map(s => s.text))
+    const [insertGroup, setInsertGroup] = React.useState('')
+    const [pinnedPreviewKeys, setPinnedPreviewKeys] = React.useState([])
     const [readingMode, setReadingMode] = React.useState('book')
     const [plain, setPlain] = React.useState(false)
     const [streamLen, setStreamLen] = React.useState(0)
@@ -376,6 +413,7 @@ export function createPaperWeb(deps) {
     const savingRef = React.useRef(false)
     const mountedRef = React.useRef(true)
     const storyInputRef = React.useRef(null)
+    const storyCursorRef = React.useRef(null)
     const streamTimerRef = React.useRef(null)
     const coverInputRef = React.useRef(null)
     const riveInputRef = React.useRef(null)
@@ -1439,7 +1477,7 @@ export function createPaperWeb(deps) {
     function renderPreview() {
       const scene = scenes[sceneIdx]
       const demoKeys = scene?.id?.startsWith('demo-') && Array.isArray(scene.keys) ? scene.keys : null
-      const previewCatalog = demoKeys ? { ...catalog, selected: demoKeys, off: [] } : catalog
+      const previewCatalog = buildPreviewCatalog(catalog, [...pinnedPreviewKeys, ...(demoKeys || [])])
       const text = stories[sceneIdx] ?? scene?.text ?? ''
       function writeStory(value) {
         setStories(prev => {
@@ -1449,9 +1487,12 @@ export function createPaperWeb(deps) {
         })
       }
       const shownText = streamLen > 0 ? text.slice(0, streamLen) : text
-      const activeList = allItemsOf(previewCatalog).filter(i =>
-        i.template !== 'dropcap' && i.sample && previewCatalog.selected.includes(i.key) && !previewCatalog.off.includes(i.group)
-      )
+      const insertGroups = (catalog.groups || []).filter(g => (g.items || []).some(i => i.template !== 'dropcap' && i.sample))
+      const activeGroupId = insertGroups.some(g => g.id === insertGroup) ? insertGroup : ''
+      const insertableList = (activeGroupId
+        ? (insertGroups.find(g => g.id === activeGroupId)?.items || [])
+        : insertGroups.flatMap(g => g.items || [])
+      ).filter(i => i.template !== 'dropcap' && i.sample)
       function startStream() {
         if (streamLen > 0) { stopStream(); return }
         let len = 0
@@ -1464,12 +1505,23 @@ export function createPaperWeb(deps) {
         step()
       }
       function insertMarker(item) {
-        const snippet = '\n\n' + marker(item) + '\n\n'
+        const snippet = (text.trimEnd() ? '\n\n' : '') + marker(item) + '\n\n'
         const el = storyInputRef.current
-        const pos = el && typeof el.selectionEnd === 'number' ? el.selectionEnd : text.length
+        const rawPos = storyCursorRef.current !== null
+          ? storyCursorRef.current
+          : (el && document.activeElement === el && typeof el.selectionEnd === 'number' ? el.selectionEnd : text.length)
+        const pos = Math.max(0, Math.min(text.length, rawPos))
         const nextText = text.slice(0, pos) + snippet + text.slice(pos)
+        const nextCursor = pos + snippet.length
+        storyCursorRef.current = nextCursor
         stopStream()
+        setPinnedPreviewKeys(prev => [item.key, ...prev.filter(k => k !== item.key)])
         writeStory(nextText)
+        if (el) {
+          requestAnimationFrame(() => {
+            try { el.setSelectionRange(nextCursor, nextCursor) } catch {}
+          })
+        }
       }
       return h('div', { className: 'pt-mgr' },
         renderBar('预览效果', '完成', () => popPage(true)),
@@ -1479,7 +1531,7 @@ export function createPaperWeb(deps) {
               key: scene.id,
               type: 'button',
               className: 'pt-mgr-btn' + (sceneIdx === i ? ' pt-mgr-btn-pill' : ''),
-              onClick: () => { stopStream(); setSceneIdx(i) }
+              onClick: () => { stopStream(); storyCursorRef.current = null; setSceneIdx(i) }
             }, scene.shortTitle))
           ),
           h('div', { className: 'pt-mgr-sec' }, '试写正文'),
@@ -1487,19 +1539,33 @@ export function createPaperWeb(deps) {
             ref: storyInputRef,
             className: 'pt-mgr-textarea',
             rows: 6,
-            placeholder: '在这里输入故事和组件',
+            placeholder: '在这里输入故事和组件，或点下方按钮实时插入任意组件',
             value: text,
+            onSelect: e => { storyCursorRef.current = e.target.selectionEnd },
+            onKeyUp: e => { storyCursorRef.current = e.target.selectionEnd },
+            onClick: e => { storyCursorRef.current = e.target.selectionEnd },
             onChange: e => {
               stopStream()
+              storyCursorRef.current = e.target.selectionEnd
               const value = e.target.value
               writeStory(value)
             }
           }),
-          activeList.length > 0 && h('div', { className: 'pt-mgr-strip' },
-            activeList.map(item => h('button', {
+          insertGroups.length > 1 && h('div', { className: 'pt-mgr-strip', 'aria-label': '筛选可插入组件组' },
+            [{ id: '', name: '全部组件' }, ...insertGroups].map(g => h('button', {
+              key: g.id || 'all',
+              type: 'button',
+              className: 'pt-mgr-btn' + (activeGroupId === g.id ? ' pt-mgr-btn-pill' : ''),
+              'aria-pressed': activeGroupId === g.id,
+              onClick: () => setInsertGroup(g.id)
+            }, g.name))
+          ),
+          insertableList.length > 0 && h('div', { className: 'pt-mgr-strip', 'aria-label': '插入组件' },
+            insertableList.map(item => h('button', {
               key: item.key,
               type: 'button',
               className: 'pt-mgr-btn',
+              title: item.name + ' · ' + syntaxOf(item),
               onClick: () => insertMarker(item)
             }, '＋ ' + item.trigger))
           ),
@@ -1511,15 +1577,16 @@ export function createPaperWeb(deps) {
               onClick: () => setReadingMode(key)
             }, label))
           ),
-          demoKeys
-            ? h('p', { className: 'pt-mgr-note' }, '本页可试用整组道具，不会改变本卡已选组件。')
-            : !catalog.enabled && h('p', { className: 'pt-mgr-note' }, '仅试读已选组件，本卡仍未开启。'),
+          h('p', { className: 'pt-mgr-note' },
+            '可实时插入和试用目录内任意组件，不会改变本卡已选组件。' + (!catalog.enabled ? '本卡总开关仍未开启。' : '')
+          ),
           h('div', { className: 'pt-mgr-strip' },
             h('button', {
               type: 'button',
               className: 'pt-mgr-btn',
               onClick: () => {
                 stopStream()
+                storyCursorRef.current = null
                 writeStory(scenes[sceneIdx].text)
               }
             }, '恢复默认'),

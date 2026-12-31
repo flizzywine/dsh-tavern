@@ -26,7 +26,10 @@ export const templates = {
 }
 
 export const ART_LIST_TEMPLATES = ['scene', 'polaroid', 'postcard']
-export const FIXED_IMAGE_TEMPLATES = ['letter', 'chapter', 'aside', 'ticket', 'telegram', 'map', 'diary']
+export const FIXED_IMAGE_TEMPLATES = [
+  'letter', 'chapter', 'aside', 'ticket', 'telegram', 'map', 'diary',
+  'archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals'
+]
 export const EFFECT_TEMPLATES = ['scene', 'polaroid', 'chapter']
 export const INTERACTIVE_TEMPLATES = ['letter', 'postcard', 'ticket', 'telegram', 'map', 'diary', 'polaroid', 'archive', 'newspaper', 'scroll', 'watch', 'tarot', 'receipt', 'phone', 'vitals', 'widget']
 

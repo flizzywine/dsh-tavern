@@ -117,7 +117,7 @@
             }
           },
           {
-            "if": { "properties": { "template": { "enum": ["chapter", "letter", "aside", "ticket", "telegram", "map", "diary"] } } },
+            "if": { "properties": { "template": { "enum": ["chapter", "letter", "aside", "ticket", "telegram", "map", "diary", "archive", "newspaper", "scroll", "watch", "tarot", "receipt", "phone", "vitals"] } } },
             "then": { "properties": { "image": { "$ref": "#/$defs/id" } } }
           },
           {

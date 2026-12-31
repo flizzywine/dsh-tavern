@@ -74,6 +74,7 @@ final class PaperManager extends Dialog {
     private String filter = "", search = "";
     private boolean promptExpanded, plain;
     private int scene, previewMode;
+    private final List<String> pinnedPreviewKeys = new ArrayList<>();
     private Runnable applyDraft, stopStream;
     private Consumer<JSONObject> imageResult, riveResult;
     private float startX, startY;
@@ -1461,9 +1462,13 @@ final class PaperManager extends Dialog {
         edit.setMaxLines(6);
         edit.setVerticalScrollBarEnabled(true);
         LinearLayout insert = strip();
-        for (JSONObject p : model.allItems()) if (model.active(p)) {
+        for (JSONObject p : model.allItems()) if (!"dropcap".equals(p.optString("template")) && p.optJSONArray("sample") != null) {
             button(insert, "＋ " + p.optString("trigger"), () -> {
-                int at = Math.max(0, edit.getSelectionEnd());
+                String key = p.optString("key");
+                pinnedPreviewKeys.remove(key);
+                pinnedPreviewKeys.add(0, key);
+                int at = edit.getSelectionEnd();
+                if (at < 0) at = edit.getText().length();
                 edit.getText().insert(at, "\n\n" + PaperCatalog.sample(p) + "\n\n");
             });
         }
@@ -1478,7 +1483,7 @@ final class PaperManager extends Dialog {
             });
             if (previewMode == i) tab.setBackground(round(tint, false));
         }
-        if (!model.enabled) label(body, "仅试读已选组件，本卡仍未开启。", 13, secondary, false);
+        label(body, "可实时插入和试用目录内任意组件，不会改变本卡已选组件。" + (model.enabled ? "" : "本卡总开关仍未开启。"), 13, secondary, false);
         LinearLayout actions = strip();
         button(actions, "恢复默认", () -> {
             if (scene < model.scenes.size()) edit.setText(model.scenes.get(scene).optString("text"));
@@ -1528,7 +1533,7 @@ final class PaperManager extends Dialog {
         put(payload, "readingMode", previewMode == 1 ? "quiet" : previewMode == 2 ? "stream" : "book");
         put(payload, "dark", previewMode == 1 || (previewMode == 0 && dark));
         put(payload, "reduced", model.reduced);
-        put(payload, "catalog", model.toPreviewCatalog());
+        put(payload, "catalog", model.toPreviewCatalog(pinnedPreviewKeys));
         put(payload, "text", story);
         put(payload, "plain", plain);
         put(payload, "streaming", streaming);

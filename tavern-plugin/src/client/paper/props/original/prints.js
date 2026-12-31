@@ -3,12 +3,21 @@
 
 const ARCHIVE_PRESETS = { kraft: 'kraft', 牛皮档案: 'kraft', cotton: 'cotton', 旧棉纸夹: 'cotton', leather: 'leather', '深色植鞣皮+纸': 'leather', white: 'white', 现代白卡: 'white', night: 'night', 暗夜烫金: 'night' }
 const TAROT_PRESETS = { cotton: '古典烫金棉纸', 古典烫金棉纸: '古典烫金棉纸', night: '黑夜暗金', 黑夜暗金: '黑夜暗金', silver: '冷银星图', 冷银星图: '冷银星图', ink: '东方宣纸水墨', 东方宣纸水墨: '东方宣纸水墨', holo: '现代全息覆膜', 现代全息覆膜: '现代全息覆膜' }
-const NEWSPAPER_PRESETS = { news: 'news', 旧新闻纸: 'news', white: 'white', 现代白纸: 'white', kraft: 'kraft', 牛皮粗纤维: 'kraft', xuan: 'xuan', 宣纸水墨: 'xuan', night: 'night', 暗夜烫金: 'night' }
-const SCROLL_PRESETS = { parchment: 'parchment', 羊皮古卷: 'parchment', xuan: 'xuan', 宣纸水墨: 'xuan', cotton: 'cotton', 旧棉纸: 'cotton', night: 'night', 暗夜烫金: 'night', draft: 'draft', 现代绘图纸: 'draft' }
+const NEWSPAPER_PRESETS = { news: 'news', 旧新闻纸: 'news', white: 'white', 现代白纸: 'white', kraft: 'kraft', 牛皮粗纤维: 'kraft', xuan: 'xuan', 宣纸水墨: 'xuan', night: 'night', gold: 'night', 暗夜烫金: 'night' }
+const SCROLL_PRESETS = { parchment: 'parchment', 羊皮古卷: 'parchment', xuan: 'xuan', 宣纸水墨: 'xuan', cotton: 'cotton', 旧棉纸: 'cotton', night: 'night', midnight: 'night', 暗夜烫金: 'night', draft: 'draft', drafting: 'draft', 现代绘图纸: 'draft' }
 const PHONE_PRESETS = { titanium: 'titanium', 拉丝钛: 'titanium', graphite: 'graphite', 深色磨砂: 'graphite', ceramic: 'ceramic', 陶瓷: 'ceramic', frost: 'frost', 透明半哑光: 'frost', retro: 'retro', 复古塑料: 'retro' }
-const VITALS_PRESETS = { white: 'white', 现代医疗白塑料: 'white', black: 'black', 军用哑黑: 'black', grey: 'grey', 工业拉丝灰: 'grey', crt: 'crt', '复古绿 CRT': 'crt', blue: 'blue', 冰蓝医疗壳: 'blue' }
 const RECEIPT_NAMES = ['雾瓷白', '曜石黑', '拉丝银', '冰川薄荷', '深海蓝']
 const WATCH_NAMES = ['古旧黄铜', '拉丝冷银', '哑光黑铁', '鎏金珐琅', '温润青玉镶嵌']
+
+function resolveVitalsPreset(raw) {
+  const k = String(raw || '').trim().toLowerCase()
+  if (k === 'white' || k === 'black' || k === 'grey' || k === 'crt' || k === 'blue') return k
+  if (/复古|绿屏|绿crt|crt|retro/.test(k)) return 'crt'
+  if (/军用|哑黑|黑色|military|tactical/.test(k)) return 'black'
+  if (/工业|拉丝|灰色|industrial|gray|grey/.test(k)) return 'grey'
+  if (/未来|冷蓝|冰蓝|蓝色|future|blue/.test(k)) return 'blue'
+  return 'white'
+}
 
 function resolveReceiptPreset(skin) {
   const raw = String(skin?.body || skin?.preset || '').trim()
@@ -78,7 +87,7 @@ export function matchPrintEntry({ block, props, part }) {
     return entries['phone:tile:' + (PHONE_PRESETS[presetRaw] || 'titanium')] || null
   }
   if (template === 'vitals') {
-    return entries['vitals:tile:' + (VITALS_PRESETS[presetRaw] || 'white')] || null
+    return entries['vitals:tile:' + resolveVitalsPreset(presetRaw)] || null
   }
 
   // 以下 4 个通用道具若配置了自定义表面纹理，由组件原版引擎亲自融合贴图，不使用默认无字底图覆盖。
