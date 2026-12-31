@@ -157,6 +157,17 @@ test('blank or whitespace-only item names never false-match or enter S4 prompt',
   assert.equal(bindShow(op('show','key'),poisoned,scope).item.name,'key')
   const prompt = itemInventoryPrompt(poisoned,scope,{enabled:true,s4:true})
   assert.deepEqual(JSON.parse(prompt),{inventory:['key']})
+  const blankOnlyChange = {ok:true,beforeRevision:1,afterRevision:2,mappingKey:base.mappingKey,scopeKey:scope.scopeKey,ownerMapped:false,
+    changes:[{action:'gain',name:'   ',stableId:'blank-id',itemKey:'blank',counted:true,delta:1,remaining:1}]}
+  const refused = bindChange(op('gain','unrelated'),blankOnlyChange,scope)
+  assert.equal(refused.error.code,'NO_CHANGE_MATCH')
+  assert.equal(refused.error.candidates,undefined)
+  const mixedChange = {...blankOnlyChange,changes:[...blankOnlyChange.changes,
+    {action:'gain',name:'旧楼正门黄铜钥匙',stableId:'k1',itemKey:'k1',counted:true,delta:1,remaining:1}]}
+  const bound = bindChange(op('gain','木牌'),mixedChange,scope)
+  assert.equal(bound.ok,true)
+  assert.equal(bound.strategy,'S3-single')
+  assert.equal(bound.item.name,'旧楼正门黄铜钥匙')
 })
 
 test('validateItemPlay handles reordered keys, non-integer/BigInt at, and non-array anchors safely', () => {

@@ -65,20 +65,20 @@ function scoped(items, inventory, scope) {
   return {ok:true, items:items.filter(item => !inventory.ownerMapped || item.ownerKey === scope.ownerKey)}
 }
 function choose(name, items, single, missing) {
+  const valid = items.filter(item => text(item?.name))
   const normalized = normalizeItemName(name)
-  if (!normalized) return refusal(missing,true,items)
-  const exact = items.filter(item => text(item?.name) && normalizeItemName(item.name) === normalized)
+  if (!normalized) return refusal(missing,true,valid)
+  const exact = valid.filter(item => normalizeItemName(item.name) === normalized)
   if (exact.length > 1) return refusal('AMBIGUOUS_ITEM',true,exact)
   if (exact.length === 1) return {ok:true,item:exact[0],strategy:'S2-exact'}
-  const partial = items.filter(item => {
-    if (!text(item?.name)) return false
+  const partial = valid.filter(item => {
     const other = normalizeItemName(item.name)
     return normalized.includes(other) || other.includes(normalized)
   })
   if (partial.length > 1) return refusal('AMBIGUOUS_ITEM',true,partial)
   if (partial.length === 1) return {ok:true,item:partial[0],strategy:'S2-substring'}
-  if (single && items.length === 1) return {ok:true,item:items[0],strategy:'S3-single'}
-  return refusal(single && items.length > 1 ? 'AMBIGUOUS_ITEM' : missing,true,items)
+  if (single && valid.length === 1) return {ok:true,item:valid[0],strategy:'S3-single'}
+  return refusal(single && valid.length > 1 ? 'AMBIGUOUS_ITEM' : missing,true,valid)
 }
 export function bindChange(intent, diff, scope) {
   if (!['gain','lose'].includes(intent?.action) || !text(intent.name)) return refusal('INVALID_OP',true)
