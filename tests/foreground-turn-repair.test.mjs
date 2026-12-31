@@ -109,7 +109,7 @@ test('重复旧轮次下的映射只归唯一来源，不把旧楼层的重生�
   assert.deepEqual(chat.regeneratedDshTurns, { 2: 5 })
 })
 
-test('目标轮次已有 nativeCommit 时删除旧键，避免旧轮次误认领错位楼层的提交', () => {
+test('目标轮次已有 nativeCommit 时保留旧键与目标记录，不覆盖也不丢记录', () => {
   const chat = { messages: [
     message(0, 'assistant', 1), message(1, 'assistant', 2), message(2, 'assistant', 3),
     message(3, 'user', 2), message(4, 'assistant', 2)
@@ -119,7 +119,7 @@ test('目标轮次已有 nativeCommit 时删除旧键，避免旧轮次误认领
   } }
   const report = repairChatTurnOrder(chat)
   assert.equal(report.moves[0].toTurn, 4)
-  assert.equal(chat.nativeCommits['2'], undefined)
+  assert.equal(chat.nativeCommits['2'].requestId, 'tail')
   assert.equal(chat.nativeCommits['4'].requestId, 'existing')
 })
 
@@ -849,4 +849,57 @@ test('可见最大轮等于开放空轮时仍收尾半条 turn/start', async () 
   assert.equal(result.session.reserved, true)
   assert.equal(events.at(-1).type, 'turn/end')
   assert.equal(events.at(-1).data.turn, 14)
+})
+
+test('目标轮已有重生成映射时保留旧键与目标映射', () => {
+  const chat = {
+    messages: [
+      message(0, 'assistant', 1), message(1, 'assistant', 3), message(2, 'assistant', 2)
+    ],
+    regeneratedDshTurns: { 2: 11, 4: 12 }
+  }
+  const report = repairChatTurnOrder(chat)
+  assert.equal(report.moves[0].toTurn, 4)
+  assert.deepEqual(chat.regeneratedDshTurns, { 2: 11, 4: 12 })
+})
+
+test('改轮号不会把原本无效的分卷摘要变有效', () => {
+  const chat = {
+    mode: 'story',
+    messages: [
+      message(0, 'assistant', 1, { greeting: true }),
+      message(1, 'user', 2, { text: '旧输入2' }),
+      message(2, 'assistant', 2),
+      message(3, 'user', 2, { text: '错位输入2' }),
+      message(4, 'assistant', 2, { messageUid: 'bad-2' })
+    ],
+    compaction: {
+      version: 1, throughMessageUid: 'bad-2', throughTurn: 2,
+      volumes: [{ id: 'v1', fromTurn: 2, throughTurn: 2, throughMessageUid: 'bad-2',
+        text: '【剧情摘要】前情',
+        sourceRange: { kind: 'volume', fromTurn: 2, digest: 'a'.repeat(64) } }]
+    }
+  }
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 0)
+  repairChatTurnOrder(chat)
+  assert.equal(chat.compaction.volumes[0].throughTurn, 3)
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 0)
+})
+
+test('忙碌跳过报告不会恢复旧输入', async () => {
+  const calls = []
+  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
+  const agent = {
+    phase: { kind: 'idle' },
+    inbox: { nextTurn: [], nextStep: [], remove(id) { calls.push(['remove', id]) } },
+    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
+    whenIdle: async () => {}
+  }
+  const scheduler = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => ({ skippedBusy: true, chat: {} }),
+    logger: { warn() {} }
+  })
+  await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(calls, [])
 })

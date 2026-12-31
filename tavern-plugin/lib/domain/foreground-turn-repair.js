@@ -50,6 +50,15 @@ export function chatTurnOrderNeedsRepair(chat) {
   return false
 }
 
+function canPlaceKeyedMove(map, entry, byOld, seenTargets = new Set()) {
+  if (!Object.hasOwn(map, entry.newKey) || entry.newKey === entry.oldKey) return true
+  if (seenTargets.has(entry.newKey)) return false
+  const blocker = byOld.get(entry.newKey)
+  if (!blocker) return false
+  seenTargets.add(entry.newKey)
+  return canPlaceKeyedMove(map, blocker, byOld, seenTargets)
+}
+
 function moveKeyedMap(map, moves) {
   if (!map || typeof map !== 'object' || Array.isArray(map)) return false
   const staged = []
@@ -60,11 +69,11 @@ function moveKeyedMap(map, moves) {
     staged.push({ oldKey, newKey, value: map[oldKey] })
   }
   if (staged.length === 0) return false
-  for (const move of staged) delete map[move.oldKey]
-  for (const move of staged) {
-    if (Object.hasOwn(map, move.newKey)) continue
-    map[move.newKey] = move.value
-  }
+  const byOld = new Map(staged.map(entry => [entry.oldKey, entry]))
+  const movable = staged.filter(entry => canPlaceKeyedMove(map, entry, byOld))
+  if (movable.length === 0) return false
+  for (const move of movable) delete map[move.oldKey]
+  for (const move of movable) map[move.newKey] = move.value
   return true
 }
 
@@ -83,11 +92,11 @@ function moveNativeCommits(chat, moves, ambiguousTurns) {
     staged.push({ oldKey, newKey: String(move.toTurn), turn: move.toTurn, entry })
   }
   if (staged.length === 0) return false
-  for (const move of staged) delete commits[move.oldKey]
-  for (const move of staged) {
-    if (Object.hasOwn(commits, move.newKey)) continue
-    commits[move.newKey] = { ...move.entry, turn: move.turn }
-  }
+  const byOld = new Map(staged.map(entry => [entry.oldKey, entry]))
+  const movable = staged.filter(entry => canPlaceKeyedMove(commits, entry, byOld))
+  if (movable.length === 0) return false
+  for (const move of movable) delete commits[move.oldKey]
+  for (const move of movable) commits[move.newKey] = { ...move.entry, turn: move.turn }
   return true
 }
 
@@ -174,15 +183,7 @@ function moveKeyedTurnMap(map, context, textOf) {
   // slot. Otherwise keep both the old record and the occupied target; an
   // unclear ownership must not overwrite another floor's input state.
   const byOld = new Map(staged.map(entry => [entry.oldKey, entry]))
-  const canPlace = (entry, seenTargets = new Set()) => {
-    if (!Object.hasOwn(map, entry.newKey) || entry.newKey === entry.oldKey) return true
-    if (seenTargets.has(entry.newKey)) return false
-    const blocker = byOld.get(entry.newKey)
-    if (!blocker) return false
-    seenTargets.add(entry.newKey)
-    return canPlace(blocker, seenTargets)
-  }
-  const movable = staged.filter(entry => canPlace(entry))
+  const movable = staged.filter(entry => canPlaceKeyedMove(map, entry, byOld))
   if (movable.length === 0) return false
   for (const entry of movable) delete map[entry.oldKey]
   for (const entry of movable) map[entry.newKey] = entry.record
