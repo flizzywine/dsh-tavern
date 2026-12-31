@@ -3911,12 +3911,12 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   contain: layout style paint;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
-  transform: translate3d(-101%, 0, 0) !important;
+  transform: translate3d(-101%, 0, 0);
   visibility: hidden; pointer-events: none !important;
   transition: transform .22s var(--dsh-motion-ease-out), visibility 0s linear .22s;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
-  transform: translate3d(0, 0, 0) !important; visibility: visible !important; pointer-events: auto !important;
+  transform: translate3d(0, 0, 0); visibility: visible !important; pointer-events: auto !important;
   transition: transform .22s var(--dsh-motion-ease-out), visibility 0s;
 }
 body.dsh-tavern-shell-active [data-sidebar-drawer] .dsh-tavern-sidebar :is(.dt-directory, .dt-directory-scroll, .dt-directory-line, .dt-directory-create) {

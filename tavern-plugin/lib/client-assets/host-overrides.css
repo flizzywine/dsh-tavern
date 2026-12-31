@@ -274,6 +274,15 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-d
   -webkit-backface-visibility: hidden;
   contain: layout style paint;
 }
+/* Unlayered drawer transform (NO !important — !important on transform breaks
+   Chromium compositor acceleration with compositeFailed=262144 and forces the
+   entire slide onto the main thread). */
+body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer][data-sidebar-collapsed] > [class*="_sidebarCol"] {
+  transform: translate3d(-101%, 0, 0);
+}
+body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
+  transform: translate3d(0, 0, 0);
+}
 @media (pointer: coarse) {
   /* Keep off-screen drawer tiles warm on high-DPI mobile WebViews instead of
      evicting GPU textures via visibility:hidden on every close. */
