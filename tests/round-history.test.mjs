@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
+import { repairChatTurnOrder } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createPlayHandlers, PLUGIN_REGENERATION_TARGET } from '../tavern-plugin/lib/rpc/play.js'
 import { projectPluginReply, projectReplyHistory } from '../tavern-plugin/lib/domain/reply-presentation.js'
@@ -131,6 +132,67 @@ for (const stored of [true, false]) test('rollback after foreground Agent releas
   assert.equal(h.chat.messages.length,3)
   assert.equal(resumed,stored?0:2)
   assert.equal(disposed,resumed)
+})
+
+for (const scenario of ['indexed conflict', 'legacy conflict', 'same text without index']) {
+  test('rollback keeps unrelated native commits after turn repair: ' + scenario, async () => {
+    const h = harness()
+    h.options.chatBackedPlay = true
+    const sameText = scenario === 'same text without index'
+    h.chat.messages.splice(1, 0, { role: 'user', text: sameText ? '推门' : '先前输入' },
+      { role: 'assistant', turn: 2, text: '先前正文' })
+    const unrelated = { turn: sameText ? 2 : 3, before: { posture: '另一轮快照' } }
+    if (scenario === 'indexed conflict') unrelated.messageIndex = 2
+    if (sameText) unrelated.userText = '推门'
+    h.chat.nativeCommits = sameText
+      ? { 2: unrelated }
+      : { 2: { turn: 2, messageIndex: 4, userText: '推门', before: { posture: '这轮之前' } }, 3: unrelated }
+    repairChatTurnOrder(h.chat)
+    const otherKey = String(unrelated.turn)
+    const retained = structuredClone(h.chat.nativeCommits[otherKey])
+    const result = await h.create().rollback('session', 'chat', 3)
+    assert.deepEqual(result.messages.map(message => message.turn), [1, undefined, 2])
+    assert.deepEqual(h.chat.nativeCommits, { [otherKey]: retained })
+    assert.notEqual(h.chat.posture, '另一轮快照')
+    if (!sameText) assert.equal(h.chat.posture, '这轮之前')
+  })
+}
+
+test('round repair keeps a multi-input round together during rollback', async () => {
+  const h = harness()
+  h.options.chatBackedPlay = true
+  h.chat.messages.splice(1, 0, { role: 'user', text: '先前输入' }, { role: 'assistant', turn: 2, text: '先前正文' })
+  h.chat.messages[3].inputTurn = 2
+  h.chat.messages.splice(4, 0, { role: 'user', inputTurn: 2, text: '然后开灯' })
+  repairChatTurnOrder(h.chat)
+  assert.deepEqual(h.chat.messages.slice(3, 5).map(row => row.inputTurn), [3, 3])
+  const restored = await h.create().rollback('session', 'chat', 3)
+  assert.deepEqual(restored.messages.map(row => row.text), ['开场', '先前输入', '先前正文'])
+})
+
+test('rollback preserves both commits when two keys claim the same floor index', async () => {
+  const h = harness()
+  h.options.chatBackedPlay = true
+  h.chat.messages.splice(1, 0, { role: 'user', text: '推门' }, { role: 'assistant', turn: 2, text: '先前正文' })
+  h.chat.nativeCommits = {
+    2: { turn: 2, messageIndex: 4, userText: '推门', before: { posture: '甲' } },
+    3: { turn: 3, messageIndex: 4, userText: '推门', before: { posture: '乙' } }
+  }
+  repairChatTurnOrder(h.chat)
+  const retained = structuredClone(h.chat.nativeCommits)
+  await h.create().rollback('session', 'chat', 3)
+  assert.deepEqual(h.chat.nativeCommits, retained)
+  assert.ok(!['甲', '乙'].includes(h.chat.posture))
+})
+
+test('rollback of a repaired floor refuses a checkpoint owned by an earlier floor', async () => {
+  const h = harness({ checkpoint: true, journal: true })
+  h.options.chatBackedPlay = true
+  h.chat.messages.push({ role: 'user', turn: 2, text: '新的输入' }, { role: 'assistant', turn: 2, text: '新的正文' })
+  repairChatTurnOrder(h.chat)
+  const before = structuredClone(h.chat)
+  await assert.rejects(h.create().rollback('session', 'chat', 3), /最近的回退快照属于前一楼/)
+  assert.deepEqual(h.chat, before)
 })
 
 test('failed foreground resume leaves rollback data intact and permits retry', async () => {

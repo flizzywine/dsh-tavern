@@ -41,7 +41,7 @@ function rowUid(row, index) {
 
 // An older summary's boundary UID identifies the last floor, but does not change
 // when an earlier floor is edited. Bind public coverage to the complete input prefix.
-function compactionSourceDigests(chat, turns) {
+export function compactionSourceDigests(chat, turns) {
   const throughTurn = Math.max(0, ...turns)
   const hash = createHash('sha256'), digests = new Map()
   for (const [index, row] of chat.messages.entries()) {
@@ -78,6 +78,46 @@ export function readVerifiedStorySummaries(chat, throughTurn) {
       source: 'story-compaction', visibility: 'may-include-private-context'
     }] : []
   })
+}
+
+/** Volumes whose stored source digest verifies against the current chat. */
+export function verifiedCompactionVolumes(chat) {
+  if (!Array.isArray(chat?.compaction?.volumes) || !Array.isArray(chat?.messages)) return []
+  const normalized = normalizeChatCompaction(chat.compaction)
+  if (!normalized) return []
+  // normalizeChatCompaction drops empty volumes and coerces turn numbers; keep
+  // the raw references aligned with the normalized list so the caller can
+  // refresh the persisted objects without relying on ids.
+  const rawVolumes = chat.compaction.volumes.filter(volume => {
+    if (!volume || typeof volume !== 'object') return false
+    return Boolean(str(volume.text).trim())
+  })
+  const volumes = normalized.volumes.filter(volume => volume.sourceRange && Number.isSafeInteger(volume.throughTurn))
+  if (!volumes.length) return []
+  const digests = compactionSourceDigests(chat, new Set(volumes.map(volume => volume.throughTurn)))
+  return normalized.volumes.flatMap((volume, index) => {
+    if (!volume?.sourceRange || !Number.isSafeInteger(volume.throughTurn) || !verifiedSource(volume, digests)) return []
+    const raw = rawVolumes[index]
+    return raw ? [raw] : []
+  })
+}
+
+/** Rebind previously verified source digests after a turn-number repair. */
+export function refreshCompactionSourceDigests(chat, volumes) {
+  if (!Array.isArray(chat?.compaction?.volumes) || !Array.isArray(chat?.messages)) return false
+  const targets = (Array.isArray(volumes) ? volumes : [])
+    .filter(volume => volume?.sourceRange && chat.compaction.volumes.includes(volume))
+  if (!targets.length) return false
+  const digests = compactionSourceDigests(chat, new Set(targets.map(volume => Number(volume.throughTurn))))
+  let changed = false
+  for (const volume of targets) {
+    const digest = digests.get(Number(volume.throughTurn))?.digest
+    if (digest && volume.sourceRange.digest !== digest) {
+      volume.sourceRange.digest = digest
+      changed = true
+    }
+  }
+  return changed
 }
 
 /** 保守 CJK Token 估算（与 model-stream.js 准入估算同口径）。 */

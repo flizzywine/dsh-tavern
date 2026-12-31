@@ -379,6 +379,7 @@ export async function readSessionAttachmentContent({
   session,
   attachments,
   attachmentId,
+  recoverableFile,
   name,
   path: rawPath,
   offset: rawOffset,
@@ -388,6 +389,11 @@ export async function readSessionAttachmentContent({
 } = {}) {
   const service = typeof attachments === 'function' ? attachments() : attachments
   const entries = collectSessionFileAttachments({ chat, session, attachments: service })
+  if (recoverableFile?.attachmentId === attachmentId && attachmentId && !entries.some(entry => entry.attachmentId === attachmentId)) {
+    const recovery = new Map()
+    pushFileRef(recovery, [], recoverableFile, service)
+    entries.push(...recovery.values())
+  }
   if (entries.length === 0) {
     throw new Error('本会话没有已上传的文件附件')
   }

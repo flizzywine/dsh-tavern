@@ -1470,6 +1470,7 @@ function formatTavernReasoningText(text, options = {}) {
 // @include features/send-motion.js
 // @include features/native-composer.js
 // @include features/player-action-draft.js
+// @include features/turn-repair-draft.js
 
 // @include features/reply-observer.js
 
@@ -2107,16 +2108,19 @@ function clipReplayCore() {
 				const scope = ctx.sessions.scope(props.sessionId);
 				const conversation = ctx.get("conversation");
 				if (!scope || !conversation || (typeof props.useAccess === "function" && props.useAccess("session/prompt") === false)) return null;
-				return React.createElement(TavernPlayerActionComposer, {
+				const input = conversation.input.for(scope);
+				return React.createElement(React.Fragment, null, React.createElement(TavernTurnRepairDraft, {
+					key: props.sessionId, sessionId: props.sessionId, input: input, inputActions: props.inputActions
+				}), React.createElement(TavernPlayerActionComposer, {
 					sessionId: props.sessionId,
-					input: conversation.input.for(scope),
+					input: input,
 					openCard: function (cardPath) {
 						if (!cardPath) return;
 						void openTavernSidebarTab(ctx, { type: "dsh-tavern:cards", meta: { cardPath: cardPath } }, { sessionId: props.sessionId }).then(function (opened) {
 							if (opened) expandTavernRightColumn(ctx);
 						});
 					}
-				});
+				}));
 			})), "dsh-tavern: player action draft");
 			ctx.effect(function () {
 				return slots.inject("conversation.input.right", function () { return slots.register({

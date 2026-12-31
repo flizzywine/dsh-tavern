@@ -42,7 +42,7 @@ import { registerModelStreamHooks } from './hooks/model-stream.js'
 import { bindPlayerInbox, registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
 import { createForegroundWorldbookLimit } from './domain/foreground-worldbook-limit.js'
 import { registerAndroidNativeEventBridge } from './android-native-events.js'
-import { isSurfaceEditTurn } from './domain/session-events.js'
+import { canFinishReservationTurn, isSurfaceEditTurn, reserveStoryTurns, sessionScanState } from './domain/session-events.js'
 import { createNarrativeDamper, normalizeDamperGameOverride } from './domain/narrative-damper.js'
 import { createDamperSettings, DAMPER_GAME_DATA_OWNER } from './domain/damper-settings.js'
 import { createPlayerActions } from './domain/player-actions.js'
@@ -273,6 +273,8 @@ import { createGameFootprint } from './domain/game-footprint.js'
 import { createConversationDeletionWorkflow } from './domain/conversation-deletion.js'
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
+import { createForegroundTurnRepair, createTurnRepairScheduler } from './domain/foreground-turn-repair.js'
+import { createTurnRepairInputs, turnRepairAttachment } from './domain/turn-repair-inputs.js'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -1167,6 +1169,7 @@ export async function apply(ctx, config) {
   const chatReads = createChatReads({ links: readSessionMap, persistence: chatPersistence, whole: chatForSession, allow: wholeReads.allow })
   const { header: chatHeaderForSession, recentSummaries: recentStateForSession, latestFloors: chatHeaderWithLatestFloors, floors: chatSliceForSession } = chatReads
   const boundedHistory = createBoundedHistory({ links: readSessionMap, readWindow: chatPersistence.readWindow })
+  const readTurnSummaries = (id, revision) => chatPersistence.readRecentSummaries(id, Infinity, { revision })
   // The stage's turn views, read on storage's pinned snapshots (stage-read-projection.js).
   const stageReads = createStageReads({ open: chatJournalStore.openSnapshot, whole: chatJournalStore.read })
   const readStageChat = createStageChatCache({
@@ -2791,12 +2794,16 @@ export async function apply(ctx, config) {
     logger: console
   })
 
+  let foregroundTurnRepair = null
+  let scheduleTurnRepair = null
   let settleRuntimeReadiness
   const runtimeReadiness = new Promise(function (resolve) { settleRuntimeReadiness = resolve })
   async function initializeRuntimeState() {
     await fileResources.migrateLegacy(await readIndex(), readJson, writeIndex, readChat, writeChat)
     await presetLibrary.migrate()
     await resourceGraph.recover()
+    const index = await readIndex()
+    if (foregroundTurnRepair) await foregroundTurnRepair.recoverAll(index.chats || [])
     return await readIndex()
   }
   // ---------- 重新生成正文（生成即替换，无确认） ----------
@@ -2808,7 +2815,7 @@ export async function apply(ctx, config) {
     diagnostics: mvuDiagnostics,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     chats: { read: readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, forSession: chatForSession, readCard: readChatCard,
-      readRevision: readChatRevision, write: writeChat, update: updateChat, patch: patchChat,
+      readRevision: readChatRevision, write: writeChat, update: updateChat, patch: patchChat, readTurnSummaries,
       readRecent: async chatId => {
         const selected = await boundedHistory.read(chatId, undefined, { storyRows: 2, lastAssistant: true })
         return selected && normalizeChat(selected.chat)
@@ -3014,6 +3021,42 @@ export async function apply(ctx, config) {
     sessionSignals,
     notifyPluginTimeline,
     mvuForegroundPolicyFor
+  })
+  const turnRepairInputs = createTurnRepairInputs({
+    updateHeader: updateChatHeader, readHeader: chatHeaderForSession, withAgent: withForegroundTaskAgent,
+    flush: session => sessionStore.flush(session),
+    publish: sessionId => sessionSignals.publish(sessionId, { kind: 'turn-repair-draft', version: uid('change') })
+  })
+  scheduleTurnRepair = createTurnRepairScheduler({
+    getAgent: id => agentRegistry.get(id),
+    repair: chatId => foregroundTurnRepair.repairChatById(chatId, { reason: 'guard-retry', deferIfBusy: false }),
+    settle: turnRepairInputs.settle,
+    logger: console
+  })
+  foregroundTurnRepair = createForegroundTurnRepair({
+    readChat: id => wholeReads.allow('校验前台轮次', () => readChat(id)),
+    readTurnSummaries,
+    updateChat, readNativeEvents: id => readNativeEvents(id),
+    reserveSessionTurns: (sessionId, maxTurn, { reason } = {}) => withForegroundTaskAgent(sessionId, async agent => {
+      const session = agent?.session
+      if (!session) throw new Error('找不到要修复轮次的前台会话')
+      if ((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running') return false
+      const scan = sessionScanState(session)
+      if (scan.compactionOpen || !canFinishReservationTurn(sessionEvents(session))) return false
+      reserveStoryTurns(session, maxTurn, agent)
+      await sessionStore.flush(session)
+      return true
+    }),
+    rotateSession: (sessionId, options) => foregroundSessionRotation.rotate(sessionId, options),
+    isSessionBusy: sessionId => {
+      const agent = agentRegistry.get(str(sessionId))
+      return Boolean((agent?.phase?.kind && agent.phase.kind !== 'idle') || agent?.status === 'running')
+    },
+    confirmMissingSession: (sessionId, error) => error?.name === 'SessionPersistenceNotFoundError' && error.sessionId === sessionId
+      && !sessionStore.get(sessionId) && !agentRegistry.get(sessionId),
+    captureBlockedInputs: turnRepairInputs.capture,
+    requestSessionRepair: (sessionId, chatId) => scheduleTurnRepair(sessionId, chatId),
+    logger: console
   })
 
   // 小组件变量、CG 图鉴、舞台计时器（stage-module.js）。
@@ -3367,6 +3410,10 @@ export async function apply(ctx, config) {
     await (args.enabled ? stageSwitch.enable() : stageSwitch.disable())
     return stageSwitch.read()
   }
+  rpcHandlers.turnRepairDraft = async (args, _method, serverTemplate, authority) => {
+    if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+    return await turnRepairInputs.draft(args.sessionId, args)
+  }
   rpcHandlers.getCardScripts = rpcHandlers.setCardScriptMuted
   const extensionRequests = createExtensionRequests({reserved:Object.keys(rpcHandlers)})
   const stageRequests = {
@@ -3544,6 +3591,17 @@ export async function apply(ctx, config) {
     requestPerformance,
     runtimeGeneration,
     runtimeReadiness,
+    async readTurnRepairAttachment(sessionId, inputId, attachmentId, name, signal) {
+      const chat = await chatHeaderForSession(sessionId, ['sessionId', 'turnRepairInputs'])
+      const ref = turnRepairAttachment(chat, sessionId, attachmentId, { inputId, name })
+      const attachments = ctx.get('attachments')
+      if (!ref || !attachments) return
+      if (ref.mediaType) {
+        const image = await attachments.readImage(ref, signal)
+        return { name: ref.name, length: image.data.byteLength, data: image.data }
+      }
+      return { name: ref.name, length: ref.bytes, stream: () => attachments.readFileStream(ref, signal) }
+    },
     readPluginMediaFile: (...args) => readPluginMediaFile(...args),
     readPluginGalleryImage: (...args) => readPluginGalleryImage(...args),
     sessionResources,
@@ -3608,6 +3666,7 @@ export async function apply(ctx, config) {
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
       historyLayout: resolveActiveHistoryLayout,
+      assertTurnAlignment: input => foregroundTurnRepair.assertTurnAlignment(input),
       resolveHistoryPolicy: ({ gameId, ...context }) => pluginApi.historyPolicies.forGame(gameId, context),
       systemAppend: sessionId => resolveSystemAppend(sessionId),
       stagedRequests: runtimePresetSnapshots,
