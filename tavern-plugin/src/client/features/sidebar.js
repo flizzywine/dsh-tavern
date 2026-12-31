@@ -2463,6 +2463,11 @@
 						onDropOfflineFile: function (file) { void handleOfflineUpdateFile(file); },
 						aboutLabel: aboutButtonLabel,
 						onOpenAbout: function () { setAboutOpen(true); },
+						settingsLabel: globalThis.__dshTavernI18n?.isZh?.() === false ? "Settings" : "设置",
+						onOpenSettings: function () {
+							const trigger = document.querySelector('[data-slot="sidebar"] [class*="_footArea"] button[aria-label="设置"], [data-slot="sidebar"] [class*="_footArea"] button[aria-label="Settings"], button[aria-label="设置"], button[aria-label="Settings"]');
+							if (trigger && typeof trigger.click === "function") trigger.click();
+						},
 						moreLabel: (globalThis.__dshTavernT?.("common.more") ?? "更多"),
 						statusMessage: showUpdateStatusText ? updateMessage : undefined,
 						statusIsError: updateStatusIsError,

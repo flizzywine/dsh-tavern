@@ -29,6 +29,8 @@ export interface SidebarUpdateFooterProps {
   onDropOfflineFile?: (file: File) => void
   aboutLabel: string
   onOpenAbout: () => void
+  settingsLabel?: string
+  onOpenSettings?: () => void
   moreLabel: string
   statusMessage?: string
   statusIsError?: boolean
@@ -64,6 +66,8 @@ export function SidebarUpdateFooter(props: SidebarUpdateFooterProps) {
     onDropOfflineFile,
     aboutLabel,
     onOpenAbout,
+    settingsLabel,
+    onOpenSettings,
     moreLabel,
     statusMessage,
     statusIsError = false,
@@ -143,6 +147,17 @@ export function SidebarUpdateFooter(props: SidebarUpdateFooterProps) {
         </div>
       ) : null}
       <div className="dt-update-bar">
+        {onOpenSettings ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onOpenSettings}
+            title={identityTitle}
+          >
+            <Icon name="settings" size={14} />
+            {settingsLabel || '设置'}
+          </Button>
+        ) : null}
         <Text
           variant="caption"
           tone="secondary"

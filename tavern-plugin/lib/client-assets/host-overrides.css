@@ -19,31 +19,17 @@ body.dsh-tavern-shell-active *::-webkit-scrollbar {
   height: 0;
   display: none;
 }
-/* Replace host cartoon avatar in sidebar footer "Settings" trigger with a
-   DSH 0.3.0 monochrome gear icon across desktop and mobile. */
-body.dsh-tavern-shell-active button:is([aria-label="设置"], [aria-label="Settings"]) > [class*="_avatar"] {
-  background: transparent;
+/* Hide redundant host footer bar once SidebarUpdateFooter merges the
+   Settings trigger into the unified bottom row. */
+body.dsh-tavern-shell-active [data-slot="sidebar"]:has(.dt-update-footer) [class*="_footArea"]:has(button[aria-label="设置"], button[aria-label="Settings"]) {
+  height: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
   border: 0;
-  box-shadow: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 0;
-  color: var(--dsh-ui-text-secondary, var(--dsw-alias-label-secondary));
-}
-body.dsh-tavern-shell-active button:is([aria-label="设置"], [aria-label="Settings"]) > [class*="_avatar"] > * {
-  display: none;
-}
-body.dsh-tavern-shell-active button:is([aria-label="设置"], [aria-label="Settings"]) > [class*="_avatar"]::before {
-  content: "";
-  width: 16px;
-  height: 16px;
-  display: block;
-  background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 10.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5ZM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 10.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5ZM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4'/%3E%3C/svg%3E") center / contain no-repeat;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 body.dsh-tavern-shell-active button[aria-label="新建会话"], body.dsh-tavern-shell-active button[aria-label="New session"] { display: none; }
@@ -121,14 +107,21 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
   /* Align mobile conversation header: symmetric 36px left/right sidebar toggles,
      centered on the 40px title row, and vertically center the view-tabs overflow button. */
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) {
+    position: relative;
+    z-index: 12;
     padding: 4px 12px 0;
     min-height: 0;
+    overflow: visible;
+    background: var(--dsw-alias-bg-base);
   }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_titleRow"] {
+    position: relative;
+    z-index: 2;
     min-height: 40px;
     padding-inline: 0;
     padding-inline-start: 42px;
     gap: 6px;
+    background: var(--dsw-alias-bg-base);
   }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_headerCorner"] {
     margin-left: 4px;
@@ -162,25 +155,39 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     align-items: center;
     justify-content: center;
   }
+  /* 1:1 scroll-linked overlay view tabs: glides behind _titleRow on GPU transform
+     while [data-conversation-scroll] keeps constant top padding (zero layout jump). */
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    box-sizing: border-box;
     align-items: center;
-    margin-top: 4px;
-    max-height: 44px;
-    opacity: 1;
-    overflow: hidden;
-    transition: max-height 240ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 180ms ease, margin-top 240ms cubic-bezier(0.2, 0.9, 0.25, 1);
-  }
-  body.dsh-tavern-shell-active.dsh-tavern-tabs-collapsed :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
-    max-height: 0;
-    opacity: 0;
+    height: 36px;
     margin-top: 0;
+    padding: 0 12px;
+    background: var(--dsw-alias-bg-base);
+    border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+    will-change: transform, opacity;
+    transform: translate3d(0, calc(-1 * var(--dsh-tabs-hide, 0px)), 0);
+    opacity: calc(1 - var(--dsh-tabs-hide-ratio, 0));
+  }
+  body.dsh-tavern-shell-active.dsh-tavern-tabs-snapping :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
+    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 160ms ease;
+  }
+  body.dsh-tavern-shell-active[data-tabs-hidden="1"] :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
     pointer-events: none;
   }
-  /* Declutter mobile play mode: hide developer-oriented subagent badges in header
-     and the always-full-access permission shield in the composer. */
-  body.dsh-tavern-shell-active [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] .dsh-tavern-subagent-menu-wrap,
-  body.dsh-tavern-shell-active [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] [class*="_root"]:has(> button[aria-label*="子智能体"], > button[aria-label*="subagent" i]),
-  body.dsh-tavern-shell-active [data-dsh-fork-session="play"] [data-composer-card] button:is([aria-label^="访问模式"], [aria-label^="Access mode"]) {
+  body.dsh-tavern-shell-active [data-phase]:has(> header [class*="_tabs"], > [data-slot="conversation.header"] > header [class*="_tabs"]) [data-conversation-scroll] {
+    padding-top: 38px;
+  }
+  /* Declutter mobile header & composer: hide developer-oriented subagent badges
+     and the always-full-access permission shield on narrow phone screens. */
+  body.dsh-tavern-shell-active [data-slot="conversation.session.header.actions"] .dsh-tavern-subagent-menu-wrap,
+  body.dsh-tavern-shell-active [data-slot="conversation.session.header.actions"] [class*="_root"]:has(> button[aria-label*="子智能体"], > button[aria-label*="subagent" i]),
+  body.dsh-tavern-shell-active [data-composer-card] button:is([aria-label^="访问模式"], [aria-label^="Access mode"]) {
     display: none;
   }
   body.dsh-tavern-shell-active .dsh-tavern_viewsMore {

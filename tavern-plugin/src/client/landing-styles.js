@@ -85,42 +85,54 @@ function installTavernLandingStyles(doc) {
   observer.observe(doc.body, { childList: true, subtree: true });
   discover();
 
-  // Mobile reading polish: auto-collapse header view tabs when scrolling down,
-  // restore immediately on upward scroll or near top.
+  // Mobile reading polish: 1:1 finger-tracked scroll-linked view tabs (zero layout jump),
+  // with gentle snap to open/closed on scroll settle.
   const win = doc.defaultView;
+  const TAB_H = 36;
   let lastScrollEl = null;
   let lastScrollTop = 0;
-  let scrollAccum = 0;
+  let hidePx = 0;
   let scrollRaf = 0;
+  let snapTimer = 0;
+  function applyTabsHide(px, snap) {
+    hidePx = Math.max(0, Math.min(TAB_H, px));
+    doc.body.classList.toggle('dsh-tavern-tabs-snapping', Boolean(snap));
+    doc.documentElement.style.setProperty('--dsh-tabs-hide', hidePx.toFixed(1) + 'px');
+    doc.documentElement.style.setProperty('--dsh-tabs-hide-ratio', (hidePx / TAB_H).toFixed(3));
+    if (hidePx >= TAB_H - 0.5) doc.body.setAttribute('data-tabs-hidden', '1');
+    else doc.body.removeAttribute('data-tabs-hidden');
+  }
+  function scheduleSnap() {
+    if (!win) return;
+    if (snapTimer) win.clearTimeout(snapTimer);
+    snapTimer = win.setTimeout(() => {
+      snapTimer = 0;
+      if (hidePx > 0.5 && hidePx < TAB_H - 0.5) {
+        applyTabsHide(hidePx >= TAB_H * 0.45 ? TAB_H : 0, true);
+      }
+    }, 130);
+  }
   function handleScrollTarget(el) {
     if (!win || win.innerWidth > 767) {
-      doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+      if (hidePx !== 0) applyTabsHide(0, false);
       return;
     }
-    const top = el.scrollTop || 0;
+    const top = Math.max(0, el.scrollTop || 0);
     if (el !== lastScrollEl) {
       lastScrollEl = el;
       lastScrollTop = top;
-      scrollAccum = 0;
-      if (top <= 24) doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+      applyTabsHide(0, false);
       return;
     }
     const delta = top - lastScrollTop;
     lastScrollTop = top;
-    if (top <= 24) {
-      scrollAccum = 0;
-      doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+    if (top <= 2) {
+      applyTabsHide(0, false);
       return;
     }
-    if ((delta > 0 && scrollAccum < 0) || (delta < 0 && scrollAccum > 0)) scrollAccum = 0;
-    scrollAccum += delta;
-    if (scrollAccum > 28 && top > 48) {
-      doc.body.classList.add('dsh-tavern-tabs-collapsed');
-      scrollAccum = 0;
-    } else if (scrollAccum < -14) {
-      doc.body.classList.remove('dsh-tavern-tabs-collapsed');
-      scrollAccum = 0;
-    }
+    if (Math.abs(delta) < 0.2) return;
+    applyTabsHide(hidePx + delta, false);
+    scheduleSnap();
   }
   function onScrollCapture(event) {
     const target = event && event.target;
@@ -157,7 +169,11 @@ function installTavernLandingStyles(doc) {
     doc.removeEventListener('scroll', onScrollCapture, true);
     doc.removeEventListener('pointerdown', onTouchPointerDown, true);
     if (scrollRaf && win) { win.cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
-    doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+    if (snapTimer && win) { win.clearTimeout(snapTimer); snapTimer = 0; }
+    doc.body.classList.remove('dsh-tavern-tabs-snapping');
+    doc.body.removeAttribute('data-tabs-hidden');
+    doc.documentElement.style.removeProperty('--dsh-tabs-hide');
+    doc.documentElement.style.removeProperty('--dsh-tabs-hide-ratio');
     observer.disconnect();
     for (const release of roots.values()) release();
     roots.clear();
