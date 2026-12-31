@@ -363,6 +363,37 @@ final class FloatingComposer extends TavernPageChannel {
         fade.start();
     }
 
+    private TextView symbolKey(String label, String description, int ink, boolean dark, Runnable action) {
+        int idleFill = dark ? 0x14ffffff : 0x0a0f172a;
+        int pressedFill = dark ? 0x28ffffff : 0x1a0f172a;
+        TextView key = new TextView(activity);
+        key.setText(label);
+        key.setTextSize(13f);
+        key.setTextColor(withAlpha(ink, 0xd8));
+        key.setGravity(Gravity.CENTER);
+        key.setSingleLine(true);
+        key.setIncludeFontPadding(false);
+        key.setPadding(dp(2), 0, dp(2), 0);
+        key.setMinWidth(0);
+        key.setMinimumWidth(0);
+        key.setMinHeight(0);
+        key.setMinimumHeight(0);
+        key.setClickable(true);
+        key.setFocusable(false);
+        attachPressFeedback(key, pressedFill, idleFill, 9, 0.95f);
+        if (description != null) key.setContentDescription(description);
+        key.setOnClickListener(v -> action.run());
+        return key;
+    }
+
+    private void addSymbolKeys(LinearLayout symbols, TextView[] keys) {
+        for (int i = 0; i < keys.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(30), 1f);
+            if (i > 0) lp.setMarginStart(dp(5));
+            symbols.addView(keys[i], lp);
+        }
+    }
+
     private TextView button(String label, String description, int color, float size, Runnable action) {
         TextView button = new TextView(activity);
         button.setText(label);
@@ -1039,21 +1070,19 @@ final class FloatingComposer extends TavernPageChannel {
             refreshPartTabs.run();
         }
 
-        TextView quote = button("「」", "对话引号", ink, 17, () -> insertPair(field, "「", "」"));
-        TextView action = button("* *", "动作描写", ink, 17, () -> insertPair(field, "*", "*"));
-        TextView bracket = button("（ ）", "括号", ink, 17, () -> insertPair(field, "（", "）"));
-        TextView ellipsis = button("…", "省略号", ink, 17, () -> insertQuickText(field, "……", false));
-        TextView list = button("-", "列表项", ink, 17, () -> insertListMarker(field));
-        TextView person = button("@", "插入人物", ink, 17, () -> quickPanel.toggle("人物", "插入人物", characters));
-        TextView expand = button("⤢", "展开编辑", ink, 17, () -> {});
+        TextView quote = symbolKey("「」", "对话引号", ink, dark, () -> insertPair(field, "「", "」"));
+        TextView action = symbolKey("* *", "动作描写", ink, dark, () -> insertPair(field, "*", "*"));
+        TextView bracket = symbolKey("（）", "括号", ink, dark, () -> insertPair(field, "（", "）"));
+        TextView ellipsis = symbolKey("……", "省略号", ink, dark, () -> insertQuickText(field, "……", false));
+        TextView list = symbolKey("•", "列表项", ink, dark, () -> insertListMarker(field));
+        TextView person = symbolKey("@", "插入人物", ink, dark, () -> quickPanel.toggle("人物", "插入人物", characters));
+        TextView expand = symbolKey("⤢", "展开编辑", ink, dark, () -> {});
         expand.setOnClickListener(v -> {
             layout.expanded = !layout.expanded;
             layout.apply();
-            expand.setTextColor(layout.expanded ? accent : ink);
+            expand.setTextColor(layout.expanded ? accent : withAlpha(ink, 0xd8));
         });
-        for (TextView btn : new TextView[]{quote, action, bracket, ellipsis, list, person, expand}) {
-            symbols.addView(btn, new LinearLayout.LayoutParams(0, dp(48), 1f));
-        }
+        addSymbolKeys(symbols, new TextView[]{quote, action, bracket, ellipsis, list, person, expand});
 
         TextView swap = button("{}", "快捷符号", dim, 14, () -> {});
         swap.setOnClickListener(v -> {
@@ -1343,8 +1372,7 @@ final class FloatingComposer extends TavernPageChannel {
         LinearLayout symbols = new LinearLayout(activity);
         symbols.setOrientation(LinearLayout.HORIZONTAL);
         symbols.setGravity(Gravity.CENTER_VERTICAL);
-        symbols.setPadding(0, 0, 0, dp(4));
-        symbols.setVisibility(View.GONE);
+        symbols.setPadding(0, dp(4), 0, dp(6));
 
         LinearLayout tools = new LinearLayout(activity);
         tools.setOrientation(LinearLayout.HORIZONTAL);
@@ -1356,8 +1384,8 @@ final class FloatingComposer extends TavernPageChannel {
         panelClose.setOnClickListener(v -> quickPanel.hide());
 
         card.addView(panelWrap, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
-        card.addView(symbols, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         card.addView(field, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
+        card.addView(symbols, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         card.addView(tools, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
 
         UndoHistory history = new UndoHistory(field);
@@ -1403,23 +1431,21 @@ final class FloatingComposer extends TavernPageChannel {
         send.setClickable(true);
         send.setFocusable(false);
 
-        TextView quote = button("「」", "对话引号", ink, 17, () -> insertPair(field, "「", "」"));
-        TextView action = button("* *", "动作描写", ink, 17, () -> insertPair(field, "*", "*"));
-        TextView bracket = button("（ ）", "括号", ink, 17, () -> insertPair(field, "（", "）"));
-        TextView ellipsis = button("…", "省略号", ink, 17, () -> insertQuickText(field, "……", false));
-        TextView list = button("-", "列表项", ink, 17, () -> insertListMarker(field));
-        TextView person = button("@", "插入人物", ink, 17, () -> quickPanel.toggle("人物", "插入人物", characters));
-        TextView expand = button("⤢", "展开编辑", ink, 17, () -> {});
+        TextView quote = symbolKey("「」", "对话引号", ink, dark, () -> insertPair(field, "「", "」"));
+        TextView action = symbolKey("* *", "动作描写", ink, dark, () -> insertPair(field, "*", "*"));
+        TextView bracket = symbolKey("（）", "括号", ink, dark, () -> insertPair(field, "（", "）"));
+        TextView ellipsis = symbolKey("……", "省略号", ink, dark, () -> insertQuickText(field, "……", false));
+        TextView list = symbolKey("•", "列表项", ink, dark, () -> insertListMarker(field));
+        TextView person = symbolKey("@", "插入人物", ink, dark, () -> quickPanel.toggle("人物", "插入人物", characters));
+        TextView expand = symbolKey("⤢", "展开编辑", ink, dark, () -> {});
         expand.setOnClickListener(v -> {
             layout.expanded = !layout.expanded;
             layout.apply();
-            expand.setTextColor(layout.expanded ? accent : ink);
+            expand.setTextColor(layout.expanded ? accent : withAlpha(ink, 0xd8));
         });
-        for (TextView button : new TextView[]{quote, action, bracket, ellipsis, list, person, expand}) {
-            symbols.addView(button, new LinearLayout.LayoutParams(0, dp(38), 1f));
-        }
+        addSymbolKeys(symbols, new TextView[]{quote, action, bracket, ellipsis, list, person, expand});
 
-        TextView swap = button("{}", "快捷符号", dim, 13.5f, () -> {});
+        TextView swap = button("{}", "快捷符号", ink, 13.5f, () -> {});
         swap.setOnClickListener(v -> {
             boolean nextVisible = symbols.getVisibility() != View.VISIBLE;
             symbols.setVisibility(nextVisible ? View.VISIBLE : View.GONE);
