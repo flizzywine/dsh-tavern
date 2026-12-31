@@ -1,5 +1,6 @@
 import { canFinishReservationTurn, sessionEvents, sessionScanState } from './session-events.js'
-import { refreshCompactionSourceDigests, verifiedCompactionVolumeIds } from './chat-compaction.js'
+import { refreshCompactionSourceDigests, verifiedCompactionVolumes } from './chat-compaction.js'
+import { ensureMessageUid } from './message-uid.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -375,7 +376,7 @@ function moveCompaction(chat, moves) {
  */
 export function repairChatTurnOrder(chat) {
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
-  const verifiedCompactionIds = verifiedCompactionVolumeIds(chat)
+  const verifiedCompaction = verifiedCompactionVolumes(chat)
   const moves = []
   let changed = false
   let highest = 0
@@ -397,11 +398,13 @@ export function repairChatTurnOrder(chat) {
     }
     const next = highest + 1
     highest = next
+    const identity = ensureMessageUid(row, index)
+    if (identity.created) changed = true
     moves.push({
       messageIndex: index,
       fromTurn: before,
       toTurn: next,
-      ...(str(row.messageUid) ? { messageUid: str(row.messageUid) } : {})
+      messageUid: str(identity.messageUid)
     })
     if (row.turn !== next) { row.turn = next; changed = true }
     for (let userIndex = previousAssistant + 1; userIndex < index; userIndex++) {
@@ -422,7 +425,7 @@ export function repairChatTurnOrder(chat) {
     if (moveKeyedTurnMap(chat.runtimeInputs, context, record => str(record?.source) || str(record?.text))) changed = true
     if (moveScriptState(chat, context)) changed = true
     if (moveCompaction(chat, moves)) changed = true
-    if (refreshCompactionSourceDigests(chat, verifiedCompactionIds)) changed = true
+    if (refreshCompactionSourceDigests(chat, verifiedCompaction)) changed = true
   }
   return { changed, moves, maxTurn: highest }
 }
@@ -466,8 +469,9 @@ export function createForegroundTurnRepair({
     }
     const scan = sessionScanState(events)
     const floor = sessionTurnFloor(events)
-    if (floor >= maxTurn) return { rotated: false, reserved: false, floor }
-    if (scan.compactionOpen || !canFinishReservationTurn(events)) {
+    const canFinish = canFinishReservationTurn(events)
+    if (floor >= maxTurn && !(scan.openTurn !== null && canFinish)) return { rotated: false, reserved: false, floor }
+    if (scan.compactionOpen || !canFinish) {
       return { rotated: false, reserved: false, floor, busy: true }
     }
     if (typeof reserveSessionTurns !== 'function') return { rotated: false, reserved: false, floor, unavailable: true }
@@ -563,57 +567,111 @@ function pendingAgentInputs(agent) {
 
 function resumeAgentInput(agent, captured = []) {
   if (!agent || typeof agent.send !== 'function' || !agent.inbox) return false
+  const capturedMessages = captured.filter(message => message && typeof message === 'object')
+  if (capturedMessages.length === 0) return false
+  const wanted = new Set(capturedMessages.map(message => String(message.id)))
   const pending = pendingAgentInputs(agent)
-  const inputs = pending.length
-    ? pending
-    : captured.filter(message => message && typeof message === 'object')
-      .map(message => ({ message, target: 'next-turn' }))
-  if (inputs.length === 0) return false
+  const byId = new Map()
   for (const item of pending) {
+    const id = String(item.message?.id)
+    if (!wanted.has(id)) continue
+    byId.set(id, item)
     if (typeof agent.inbox.remove === 'function') agent.inbox.remove(item.message.id)
   }
-  // Re-queueing the same message wakes an idle driver without adding a second
-  // prompt. The first delivery wakes; the rest stay queued in their original
-  // boundary so one rejected turn produces one execution.
-  inputs.forEach((item, index) => agent.send(item.message, item.target, index === 0))
+  const ordered = []
+  const seen = new Set()
+  for (const message of capturedMessages) {
+    const id = String(message.id)
+    if (seen.has(id)) continue
+    seen.add(id)
+    ordered.push(byId.get(id) || { message, target: 'next-turn' })
+  }
+  if (ordered.length === 0) return false
+  // Only messages from the rejected turn are touched. Unrelated queued input
+  // keeps its position and boundary. The first captured message wakes the
+  // driver; the rest stay queued so one rejected turn produces one execution.
+  ordered.forEach((item, index) => agent.send(item.message, item.target, index === 0))
   return true
+}
+
+function agentIsIdle(agent) {
+  if (!agent) return false
+  if (agent.phase?.kind) return agent.phase.kind === 'idle'
+  return agent.status !== 'running'
+}
+
+function repairCompleted(report) {
+  const session = report?.session
+  if (!report || report.skippedBusy || !session || session.busy || session.unavailable) return false
+  if (session.reserved || session.rotated) return true
+  return Number(session.floor) >= Number(report.maxTurn || 0)
 }
 
 /** Wait for the running agent to go idle, then reserve the session's missing turns. */
 export function createTurnRepairScheduler({ getAgent, repair, logger = console } = {}) {
   const pending = new Map()
   const inputs = new Map()
+  const MAX_ATTEMPTS = 3
   return function scheduleTurnRepair(sessionId, chatId, inputMessages) {
     const sid = str(sessionId), cid = str(chatId)
     if (!sid || !cid || typeof repair !== 'function') return Promise.resolve()
     const key = sid + '\n' + cid
     if (Array.isArray(inputMessages) && inputMessages.length) inputs.set(key, inputMessages)
     if (pending.has(key)) return pending.get(key)
-    let agent
-    try { agent = typeof getAgent === 'function' ? getAgent(sid) : undefined } catch {}
-    const idle = typeof agent?.whenIdle === 'function'
-      ? Promise.resolve().then(() => agent.whenIdle()).catch(() => {})
-      : Promise.resolve()
-    const task = idle
-      .then(() => repair(cid, sid))
-      .then(report => {
-        const captured = inputs.get(key) || []
-        if (!captured.length || !report || report.session?.busy || report.session?.unavailable) return report
-        const targetId = str(report.session?.sessionId) || sid
-        let targetAgent = targetId === sid ? agent : undefined
-        if (!targetAgent) {
-          try { targetAgent = typeof getAgent === 'function' ? getAgent(targetId) : undefined } catch {}
+    let captured = []
+    let attempts = 0
+    const task = (async () => {
+      let report
+      while (true) {
+        let agent
+        try { agent = typeof getAgent === 'function' ? getAgent(sid) : undefined } catch {}
+        if (typeof agent?.whenIdle === 'function') {
+          try { await agent.whenIdle() } catch {}
         }
+        const currentInput = inputs.get(key)
+        if (Array.isArray(currentInput) && currentInput.length) captured = currentInput
+        // The capture belongs to this attempt only; a later unrelated repair
+        // must never pick up a stale input from a previous attempt.
+        inputs.delete(key)
         try {
-          if (resumeAgentInput(targetAgent, captured)) inputs.delete(key)
+          report = await repair(cid, sid)
         } catch (error) {
-          logger.warn?.('dsh-tavern: 恢复待处理输入失败', cid, str(error?.message || error))
+          logger.warn?.('dsh-tavern: 延后修复会话轮次失败', cid, str(error?.message || error))
+          report = null
         }
-        return report
-      })
-      .catch(error => { logger.warn?.('dsh-tavern: 延后修复会话轮次失败', cid, str(error?.message || error)) })
-      .finally(() => { if (pending.get(key) === task) pending.delete(key) })
-    pending.set(key, task)
-    return task
+        if (captured.length === 0) return report
+        if (repairCompleted(report)) {
+          const targetId = str(report.session?.sessionId) || sid
+          let targetAgent = targetId === sid ? agent : undefined
+          if (!targetAgent) {
+            try { targetAgent = typeof getAgent === 'function' ? getAgent(targetId) : undefined } catch {}
+          }
+          if (targetAgent && agentIsIdle(targetAgent)) {
+            try {
+              if (resumeAgentInput(targetAgent, captured)) {
+                captured = []
+                return report
+              }
+            } catch (error) {
+              logger.warn?.('dsh-tavern: 恢复待处理输入失败', cid, str(error?.message || error))
+            }
+          }
+        }
+        if (attempts >= MAX_ATTEMPTS - 1) {
+          logger.warn?.('dsh-tavern: 延后修复仍未完成，放弃恢复待处理输入', cid)
+          return report
+        }
+        attempts += 1
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, 50)
+          timer.unref?.()
+        })
+        const nextInput = inputs.get(key)
+        if (Array.isArray(nextInput) && nextInput.length) captured = nextInput
+      }
+    })()
+    const tracked = task.finally(() => { if (pending.get(key) === tracked) pending.delete(key) })
+    pending.set(key, tracked)
+    return tracked
   }
 }

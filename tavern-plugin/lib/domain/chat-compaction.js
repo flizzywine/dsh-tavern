@@ -80,21 +80,20 @@ export function readVerifiedStorySummaries(chat, throughTurn) {
   })
 }
 
-/** Ids of volumes whose stored source digest verifies against the current chat. */
-export function verifiedCompactionVolumeIds(chat) {
-  const compaction = normalizeChatCompaction(chat?.compaction)
-  if (!compaction || !Array.isArray(chat?.messages)) return []
-  const volumes = compaction.volumes.filter(volume => volume?.sourceRange && Number.isSafeInteger(Number(volume.throughTurn)))
+/** Volumes whose stored source digest verifies against the current chat. */
+export function verifiedCompactionVolumes(chat) {
+  if (!Array.isArray(chat?.compaction?.volumes) || !Array.isArray(chat?.messages)) return []
+  const volumes = chat.compaction.volumes.filter(volume => volume?.sourceRange && Number.isSafeInteger(Number(volume.throughTurn)))
   if (!volumes.length) return []
   const digests = compactionSourceDigests(chat, new Set(volumes.map(volume => Number(volume.throughTurn))))
-  return volumes.filter(volume => verifiedSource(volume, digests)).map(volume => volume.id).filter(id => id !== undefined)
+  return volumes.filter(volume => verifiedSource(volume, digests))
 }
 
 /** Rebind previously verified source digests after a turn-number repair. */
-export function refreshCompactionSourceDigests(chat, ids) {
-  const wanted = new Set(Array.isArray(ids) ? ids : [])
-  if (!wanted.size || !Array.isArray(chat?.compaction?.volumes) || !Array.isArray(chat?.messages)) return false
-  const targets = chat.compaction.volumes.filter(volume => volume?.sourceRange && wanted.has(volume.id))
+export function refreshCompactionSourceDigests(chat, volumes) {
+  if (!Array.isArray(chat?.compaction?.volumes) || !Array.isArray(chat?.messages)) return false
+  const targets = (Array.isArray(volumes) ? volumes : [])
+    .filter(volume => volume?.sourceRange && chat.compaction.volumes.includes(volume))
   if (!targets.length) return false
   const digests = compactionSourceDigests(chat, new Set(targets.map(volume => Number(volume.throughTurn))))
   let changed = false

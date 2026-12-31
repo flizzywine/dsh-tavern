@@ -12,6 +12,7 @@ import {
 } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
 import { compactionSourceDigests, readVerifiedStorySummaries } from '../tavern-plugin/lib/domain/chat-compaction.js'
 import { reserveStoryTurns } from '../tavern-plugin/lib/domain/session-events.js'
+import { legacyMessageUid } from '../tavern-plugin/lib/domain/message-uid.js'
 
 function message(index, role, turn, extra = {}) {
   return {
@@ -745,4 +746,107 @@ test('延后修复在宿主丢弃输入时补发保留的输入一次', async ()
   })
   await scheduler('session-1', 'chat-1', [input])
   assert.deepEqual(calls, [['send', 'm1', 'next-turn', true]])
+})
+
+test('守卫输入只重排本轮消息，不动无关的待处理输入', async () => {
+  const calls = []
+  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '本轮输入' }], source: { kind: 'human' } }
+  const unrelated = { id: 'ctx', role: 'user', content: [{ type: 'text', text: '其他输入' }], source: { kind: 'human' } }
+  const agent = {
+    phase: { kind: 'idle' },
+    inbox: {
+      nextTurn: [unrelated], nextStep: [],
+      remove(id) { calls.push(['remove', id]) }
+    },
+    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
+    whenIdle: async () => {}
+  }
+  const scheduler = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => ({ session: { reserved: true } }),
+    logger: { warn() {} }
+  })
+  await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(calls, [['send', 'm1', 'next-turn', true]])
+})
+
+test('修复未完成时不恢复旧输入，后续无输入调用也不会补发', async () => {
+  const calls = []
+  const input = { id: 'm1', role: 'user', content: [{ type: 'text', text: '继续' }], source: { kind: 'human' } }
+  let ready = false
+  const agent = {
+    phase: { kind: 'idle' },
+    inbox: { nextTurn: [], nextStep: [], remove(id) { calls.push(['remove', id]) } },
+    send(message, target, wakeup) { calls.push(['send', message.id, target, wakeup]) },
+    whenIdle: async () => {}
+  }
+  const scheduler = createTurnRepairScheduler({
+    getAgent: () => agent,
+    repair: async () => ready ? { session: { reserved: true } } : { session: { unavailable: true, retry: true } },
+    logger: { warn() {} }
+  })
+  await scheduler('session-1', 'chat-1', [input])
+  assert.deepEqual(calls, [])
+  ready = true
+  await scheduler('session-1', 'chat-1')
+  assert.deepEqual(calls, [])
+})
+
+test('改轮号后无 messageUid 的旧楼层分卷摘要仍可读取', () => {
+  const chat = {
+    mode: 'story',
+    messages: [
+      message(0, 'assistant', 1, { greeting: true }),
+      message(1, 'user', 2, { text: '旧输入2' }),
+      message(2, 'assistant', 2),
+      message(3, 'user', 2, { text: '错位输入2' }),
+      message(4, 'assistant', 2, { messageUid: undefined })
+    ],
+    compaction: {
+      version: 1, throughTurn: 2,
+      volumes: [{ id: 'v1', fromTurn: 2, throughTurn: 2,
+        text: '【剧情摘要】前情',
+        sourceRange: { kind: 'volume', fromTurn: 2, digest: '' } }]
+    }
+  }
+  const uid = legacyMessageUid(chat.messages[4], 4)
+  chat.compaction.throughMessageUid = uid
+  chat.compaction.volumes[0].throughMessageUid = uid
+  const digest = compactionSourceDigests(chat, new Set([2])).get(2).digest
+  chat.compaction.volumes[0].sourceRange.digest = digest
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 1)
+  repairChatTurnOrder(chat)
+  assert.equal(chat.messages[4].messageUid, uid)
+  assert.equal(chat.compaction.volumes[0].throughTurn, 3)
+  assert.equal(readVerifiedStorySummaries(chat, 99).length, 1)
+})
+
+test('可见最大轮等于开放空轮时仍收尾半条 turn/start', async () => {
+  const events = [{ seq: 0, type: 'turn/start', data: { turn: 14 } }]
+  const session = {
+    events,
+    append(type, data) {
+      const event = { seq: events.length, type, data }
+      events.push(event)
+      return event
+    }
+  }
+  const chat = {
+    id: 'chat-1', mode: 'story', requestMode: 'dsh', sessionId: 'session-1',
+    messages: [message(0, 'assistant', 14)]
+  }
+  const repair = createForegroundTurnRepair({
+    readChat: async () => structuredClone(chat),
+    updateChat: async (_id, mutate) => mutate(structuredClone(chat)),
+    readNativeEvents: async () => events,
+    reserveSessionTurns: async (_sessionId, maxTurn) => {
+      reserveStoryTurns(session, maxTurn, { phase: { kind: 'idle', lastTurn: 14 } })
+      return true
+    },
+    logger: { warn() {} }
+  })
+  const result = await repair.repairChatById('chat-1', { reason: 'startup' })
+  assert.equal(result.session.reserved, true)
+  assert.equal(events.at(-1).type, 'turn/end')
+  assert.equal(events.at(-1).data.turn, 14)
 })
