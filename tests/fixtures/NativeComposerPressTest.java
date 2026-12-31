@@ -167,7 +167,9 @@ public final class NativeComposerPressTest extends Instrumentation {
             check(send.getWidth() / density >= 47.5f && send.getHeight() / density >= 47.5f,
                     "发送触控区域应 ≥48dp，实测 " + (send.getWidth() / density) + "x" + (send.getHeight() / density));
 
-            ViewGroup symbolsRow = (ViewGroup) expand.getParent();
+            View quote = findByDesc(decor, "对话引号");
+            check(quote != null, "快捷符号键存在");
+            ViewGroup symbolsRow = (ViewGroup) quote.getParent();
             int initialVisibility = symbolsRow.getVisibility();
 
             Bitmap idle = (Bitmap) onMain(() -> snapshot(swap));

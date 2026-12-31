@@ -1030,14 +1030,14 @@ test('Android launcher syncs dsh-agy-link profile bundle on start and supports d
 
   const mainJava = readFileSync(new URL('../android/native/app/src/io/github/flizzywine/dshtavern/bionic/MainActivity.java', import.meta.url), 'utf8')
   assert.match(mainJava, /PREF_THEME = "launcherTheme"/)
-  assert.match(mainJava, /0xff181715/)
+  assert.match(mainJava, /0xff121316/)
   assert.match(mainJava, /public void onConfigurationChanged\(Configuration newConfig\)/)
   assert.equal(mainJava.includes('new AlertDialog.Builder(this)'), false, 'all AlertDialogs should use theme-aware dialogBuilder()')
 
   const iconsPy = readFileSync(new URL('../android/native/make-icons.py', import.meta.url), 'utf8')
   assert.match(iconsPy, /values-night\/colors\.xml/)
   assert.match(iconsPy, /values-night\/styles\.xml/)
-  assert.match(iconsPy, /#181715/)
+  assert.match(iconsPy, /#121316/)
 })
 
 test('折叠尾部预设 role:assistant 防止误锚 lastAssistantIdx 与每轮重建 lineage（纯净写作多轮链路）', () => {

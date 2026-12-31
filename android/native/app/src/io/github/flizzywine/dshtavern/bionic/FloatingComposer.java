@@ -11,6 +11,7 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Layout;
@@ -313,8 +314,15 @@ final class FloatingComposer extends TavernPageChannel {
     }
 
     private void attachPressFeedback(View view, int pressedFill, int idleFill, int radiusDp, float pressedScale) {
+        attachPressFeedback(view, pressedFill, idleFill, radiusDp, 0, 0, pressedScale);
+    }
+
+    private void attachPressFeedback(View view, int pressedFill, int idleFill, int radiusDp,
+                                     int insetHDp, int insetVDp, float pressedScale) {
         GradientDrawable background = rounded(idleFill, dp(radiusDp));
-        view.setBackground(background);
+        view.setBackground(insetHDp > 0 || insetVDp > 0
+                ? new InsetDrawable(background, dp(insetHDp), dp(insetVDp), dp(insetHDp), dp(insetVDp))
+                : background);
         final int pressedColor = pressedFill;
         final int idleColor = idleFill;
         final ArgbEvaluator colors = new ArgbEvaluator();
@@ -386,7 +394,8 @@ final class FloatingComposer extends TavernPageChannel {
         key.setMinimumHeight(0);
         key.setClickable(true);
         key.setFocusable(false);
-        attachPressFeedback(key, pressedFill, idleFill, 8, 0.96f);
+        attachPressFeedback(key, pressedFill, idleFill, 8, 0, 8, 0.96f);
+        key.setPadding(dp(2), dp(8), dp(2), dp(8));
         if (description != null) key.setContentDescription(description);
         key.setOnClickListener(v -> action.run());
         return key;
@@ -394,7 +403,8 @@ final class FloatingComposer extends TavernPageChannel {
 
     private void addSymbolKeys(LinearLayout symbols, TextView[] keys) {
         for (int i = 0; i < keys.length; i++) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+            // 48dp touch height with 32dp painted pill via vertical background inset.
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1f);
             if (i > 0) lp.setMarginStart(dp(6));
             symbols.addView(keys[i], lp);
         }
@@ -452,12 +462,13 @@ final class FloatingComposer extends TavernPageChannel {
         }
     }
 
-    private VectorIconView vectorIconButton(String kind, String description, int color, int pressedBg, int idleBg, Runnable action) {
+    private VectorIconView vectorIconButton(String kind, String description, int color,
+                                            int pressedBg, int idleBg, int insetDp, Runnable action) {
         VectorIconView v = new VectorIconView(kind, color);
         v.setContentDescription(description);
         v.setClickable(true);
         v.setFocusable(false);
-        attachPressFeedback(v, pressedBg, idleBg, 10, 0.94f);
+        attachPressFeedback(v, pressedBg, idleBg, 10, insetDp, insetDp, 0.94f);
         v.setOnClickListener(view -> action.run());
         return v;
     }
@@ -472,10 +483,10 @@ final class FloatingComposer extends TavernPageChannel {
         btn.setGravity(Gravity.CENTER);
         btn.setSingleLine(true);
         btn.setIncludeFontPadding(false);
-        btn.setPadding(dp(12), 0, dp(12), 0);
         btn.setClickable(true);
         btn.setFocusable(false);
-        attachPressFeedback(btn, pressedFill, idleFill, 16, 0.96f);
+        attachPressFeedback(btn, pressedFill, idleFill, 16, 0, 7, 0.96f);
+        btn.setPadding(dp(12), dp(7), dp(12), dp(7));
         if (description != null) btn.setContentDescription(description);
         btn.setOnClickListener(v -> action.run());
         return btn;
@@ -502,12 +513,12 @@ final class FloatingComposer extends TavernPageChannel {
         return button;
     }
 
-    /** Tool-row buttons get a 40dp touch target with compact horizontal spacing. */
+    /** Tool-row buttons get a 48dp touch target while keeping horizontal spacing compact. */
     private void addToolButton(LinearLayout tools, TextView view) {
-        view.setMinWidth(dp(40));
-        view.setMinimumWidth(dp(40));
+        view.setMinWidth(dp(48));
+        view.setMinimumWidth(dp(48));
         view.setPadding(dp(8), 0, dp(8), 0);
-        tools.addView(view, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(40)));
+        tools.addView(view, new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48)));
     }
 
     private TextView panelItem(String label, int ink, int accent, Runnable action) {
@@ -1110,7 +1121,7 @@ final class FloatingComposer extends TavernPageChannel {
                 ArgbEvaluator colors = new ArgbEvaluator();
                 ValueAnimator transition = ValueAnimator.ofFloat(0f, 1f);
                 transition.setDuration(160L);
-                transition.setInterpolator(new android.view.animation.PathInterpolator(.25f, .46f, .28f, 1f));
+                transition.setInterpolator(NativeSessionDrawer.EASING);
                 transition.addUpdateListener(anim -> {
                     float f = (float) anim.getAnimatedValue();
                     tab.setTextColor((int) colors.evaluate(f, fromText, color));
@@ -1352,7 +1363,6 @@ final class FloatingComposer extends TavernPageChannel {
         int surface = dark ? 0xff1c1e24 : 0xffffffff;
         int ink = dark ? 0xfff4f5f7 : 0xff111318;
         int dim = withAlpha(ink, 0x8a);
-        int border = dark ? 0x24ffffff : 0x1e0f172a;
         int scrimColor = dark ? 0x5c000000 : 0x38090b10;
         int accent = event.optInt("accent", dark ? 0xfff4f5f7 : 0xff141414) | 0xff000000;
         boolean hasAttachments = event.optBoolean("attachments");
@@ -1391,7 +1401,7 @@ final class FloatingComposer extends TavernPageChannel {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setClipChildren(false);
-        card.setPadding(dp(16), dp(12), dp(16), dp(10));
+        card.setPadding(dp(12), dp(8), dp(12), dp(4));
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(surface);
         float topR = dp(20);
@@ -1413,7 +1423,7 @@ final class FloatingComposer extends TavernPageChannel {
         field.setBackground(null);
         field.setMinHeight(dp(44));
         field.setMaxHeight(dp(140));
-        field.setPadding(0, dp(4), dp(8), dp(8));
+        field.setPadding(dp(4), dp(8), dp(4), dp(6));
         field.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
         field.setVerticalScrollBarEnabled(true);
         field.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
@@ -1465,12 +1475,12 @@ final class FloatingComposer extends TavernPageChannel {
         LinearLayout symbols = new LinearLayout(activity);
         symbols.setOrientation(LinearLayout.HORIZONTAL);
         symbols.setGravity(Gravity.CENTER_VERTICAL);
-        symbols.setPadding(0, dp(4), 0, dp(8));
+        symbols.setPadding(dp(4), 0, dp(4), 0);
 
         LinearLayout tools = new LinearLayout(activity);
         tools.setOrientation(LinearLayout.HORIZONTAL);
         tools.setGravity(Gravity.CENTER_VERTICAL);
-        tools.setPadding(0, dp(2), 0, 0);
+        tools.setPadding(0, 0, 0, 0);
 
         ComposerLayout layout = new ComposerLayout(field, panelWrap, symbols);
         QuickPanel quickPanel = new QuickPanel(field, layout, panelWrap, panelTitle, panelScroll, panelList, ink, accent);
@@ -1478,16 +1488,15 @@ final class FloatingComposer extends TavernPageChannel {
 
         int iconIdleBg = Color.TRANSPARENT;
         int iconPressedBg = dark ? 0x1effffff : 0x120f172a;
-        VectorIconView expand = vectorIconButton("expand", "展开编辑", dim, iconPressedBg, iconIdleBg, () -> {});
+        // 48×48 touch target with 32×32 visual highlight inset.
+        VectorIconView expand = vectorIconButton("expand", "展开编辑", dim, iconPressedBg, iconIdleBg, 8, () -> {});
         expand.setOnClickListener(v -> {
             layout.expanded = !layout.expanded;
             layout.apply();
             expand.setIconColor(layout.expanded ? ink : dim);
         });
         fieldRow.addView(field, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams expandLp = new LinearLayout.LayoutParams(dp(32), dp(32));
-        expandLp.topMargin = dp(2);
-        fieldRow.addView(expand, expandLp);
+        fieldRow.addView(expand, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         card.addView(panelWrap, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
         card.addView(fieldRow, new LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT));
@@ -1547,7 +1556,8 @@ final class FloatingComposer extends TavernPageChannel {
 
         int toolIconIdle = dark ? 0xff262932 : 0xfff3f4f6;
         int toolIconPressed = dark ? 0xff343844 : 0xffe5e7eb;
-        VectorIconView swap = vectorIconButton("symbols", "快捷符号", ink, toolIconPressed, toolIconIdle, () -> {});
+        // 48×48 touch targets with 34×34 painted icon surfaces via 7dp inset.
+        VectorIconView swap = vectorIconButton("symbols", "快捷符号", ink, toolIconPressed, toolIconIdle, 7, () -> {});
         swap.setOnClickListener(v -> {
             boolean nextVisible = symbols.getVisibility() != View.VISIBLE;
             symbols.setVisibility(nextVisible ? View.VISIBLE : View.GONE);
@@ -1558,29 +1568,26 @@ final class FloatingComposer extends TavernPageChannel {
                 () -> quickPanel.toggle("灵感", "接着写", suggestions));
         TextView phraseButton = toolPill("常用语", "常用语", ink, dark,
                 () -> quickPanel.toggle("常用语", "常用语", phrases));
-        View undo = vectorIconButton("undo", "撤销（长按重做）", dim, iconPressedBg, iconIdleBg, history::undo);
+        View undo = vectorIconButton("undo", "撤销（长按重做）", dim, iconPressedBg, iconIdleBg, 7, history::undo);
         undo.setLongClickable(true);
         undo.setOnLongClickListener(v -> {
             history.redo();
             return true;
         });
 
-        LinearLayout.LayoutParams swapLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        tools.addView(swap, swapLp);
-        LinearLayout.LayoutParams pillLp1 = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(34));
-        pillLp1.setMarginStart(dp(8));
+        tools.addView(swap, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        LinearLayout.LayoutParams pillLp1 = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48));
+        pillLp1.setMarginStart(dp(1));
         tools.addView(inspiration, pillLp1);
-        LinearLayout.LayoutParams pillLp2 = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(34));
+        LinearLayout.LayoutParams pillLp2 = new LinearLayout.LayoutParams(WRAP_CONTENT, dp(48));
         pillLp2.setMarginStart(dp(8));
         tools.addView(phraseButton, pillLp2);
-        LinearLayout.LayoutParams undoLp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        undoLp.setMarginStart(dp(4));
-        tools.addView(undo, undoLp);
+        tools.addView(undo, new LinearLayout.LayoutParams(dp(48), dp(48)));
         View spacer = new View(activity);
         tools.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
-        // 38×38 container with crisp 36dp circle aligned cleanly to the right edge.
-        attachPressFeedback(send, Color.TRANSPARENT, Color.TRANSPARENT, 19, 0.94f);
-        tools.addView(send, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        // 48×48 touch target; the painted arrow circle stays crisp at 36dp.
+        attachPressFeedback(send, Color.TRANSPARENT, Color.TRANSPARENT, 24, 0.94f);
+        tools.addView(send, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         field.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -1656,14 +1663,18 @@ final class FloatingComposer extends TavernPageChannel {
             launch.start();
             // Fade the actual EditText in place over its aligned preview
             // instead of following the IME and pulling the two apart.
+            backdrop.animate().cancel();
+            row.animate().cancel();
+            backdrop.setAlpha(1f);
             row.animate().translationY(blendText ? 0 : dp(22)).alpha(0f)
                     .setDuration(blendText ? 110 : 135).start();
-            ValueAnimator shade = ValueAnimator.ofInt(0x44, 0);
+            final int scrimRgb = scrimColor & 0x00ffffff;
+            ValueAnimator shade = ValueAnimator.ofInt(Color.alpha(scrimColor), 0);
             // Clear the scrim before the WebView surface becomes visible
             // through the dialog, otherwise an identical color looks darker.
             shade.setDuration(blendText ? 65 : 160);
             shade.addUpdateListener(anim -> {
-                if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | 0x050909);
+                if (dialog == panel) backdrop.setBackgroundColor(((Integer) anim.getAnimatedValue() << 24) | scrimRgb);
             });
             shade.start();
             WindowInsetsController controller = window.getInsetsController();
