@@ -35,7 +35,11 @@ function liveSlotsWith(entries) {
     entries(name) { assert.equal(name, key); return entries },
     subscribe(name, fn) { assert.equal(name, key); listeners.add(fn); return () => { listeners.delete(fn) } },
     register(options, component) {
+      if (entries.some(entry => (entry.options?.priority ?? 0) === (options.priority ?? 0))) {
+        throw new Error(`single slot "${key}" already has a registration at priority ${options.priority ?? 0}`)
+      }
       const entry = { component, options: { priority: options.priority }, registrant: options.registrant }
+      if (options.children !== undefined) entry.children = options.children
       if (options.inject !== undefined) entry.inject = options.inject
       if (options.store !== undefined) entry.store = options.store
       if (options.locale !== undefined) entry.locale = options.locale
@@ -65,7 +69,7 @@ test('声明在 entry.options 的兼容形状下复制 inject，且不改写宿�
   assert.equal(slots.registered.length, 1)
   const entry = slots.registered[0]
   assert.equal(entry.options.name, key)
-  assert.equal(entry.options.priority, -1)
+  assert.equal(entry.options.priority, -1e-6)
   assert.equal(entry.options.inject, inject, '覆盖注册必须带上原插槽的 inject，否则插槽不会实例化')
   assert.notEqual(entry.component, Native)
   assert.equal(slots.entries(key)[0].component, Native, '不改写宿主登记对象')
@@ -97,7 +101,7 @@ test('活条目宿主下把原生 children 共享给覆盖注册，确保 render
   assert.equal(wrapper.children, children)
   assert.equal(wrapper.inject, inject)
   assert.equal(native.children, children)
-  assert.equal(slots.registered[0].options.priority, -1)
+  assert.equal(slots.registered[0].options.priority, -1e-6)
   stop()
   assert.equal(wrapper.children, undefined)
   assert.equal(native.children, children)
@@ -192,7 +196,7 @@ test('已有其他插件同优先级覆盖时不抢占且不抛错', () => {
   const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
   const otherChildren = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
   const native = { component: Native, children, inject, registrant: 'host' }
-  const other = { component: Other, options: { priority: -1 }, children: otherChildren, inject, registrant: 'other' }
+  const other = { component: Other, options: { priority: -1e-6 }, children: otherChildren, inject, registrant: 'other' }
   const slots = liveSlotsWith([native, other])
   const stop = install(slots, () => null)
   assert.equal(slots.registered.length, 0)
@@ -206,6 +210,69 @@ test('已有其他插件同优先级覆盖时不抢占且不抛错', () => {
   stop()
   assert.equal(slots.registered[0].disposed, true)
   assert.deepEqual(slots.releasedChildren, [])
+})
+
+test('第三方 -1 覆盖卸载后酒馆接管且第三方可重新注册 -1', () => {
+  const Native = function Native() {}
+  const Third = function Third() {}
+  const inject = function inject() { return {} }
+  const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+  const thirdChildren = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+  const native = { component: Native, children, inject, registrant: 'host' }
+  const third = { component: Third, options: { priority: -1 }, children: thirdChildren, inject, registrant: 'third' }
+  const entries = [third, native]
+  const slots = liveSlotsWith(entries)
+  const stop = install(slots, () => null)
+  assert.equal(slots.registered.length, 1)
+  const tavern = slots.registered[0].entry
+  assert.equal(tavern.options.priority, -1e-6)
+  assert.equal(tavern.children, children)
+  const active = () => [...entries].sort((a, b) => (a.options?.priority ?? 0) - (b.options?.priority ?? 0))[0]
+  assert.equal(active(), third)
+  entries.splice(entries.indexOf(third), 1)
+  assert.equal(active(), tavern)
+  const thirdDispose = slots.register({
+    name: key, priority: -1, children: thirdChildren, inject, registrant: 'third'
+  }, Third)
+  const thirdAgain = entries.find(entry => entry.registrant === 'third')
+  assert.ok(thirdAgain)
+  assert.equal(active(), thirdAgain)
+  stop()
+  assert.equal(tavern.children, undefined)
+  assert.equal(native.children, children)
+  assert.equal(thirdAgain.children, thirdChildren)
+  thirdDispose()
+})
+
+test('第三方 -0.5 覆盖在酒馆先挂载时仍优先且可重挂', () => {
+  const Native = function Native() {}
+  const Third = function Third() {}
+  const inject = function inject() { return {} }
+  const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+  const thirdChildren = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+  const native = { component: Native, children, inject, registrant: 'host' }
+  const entries = [native]
+  const slots = liveSlotsWith(entries)
+  const stop = install(slots, () => null)
+  const tavern = slots.registered[0].entry
+  assert.equal(tavern.options.priority, -1e-6)
+  const active = () => [...entries].sort((a, b) => (a.options?.priority ?? 0) - (b.options?.priority ?? 0))[0]
+  const thirdDispose = slots.register({
+    name: key, priority: -0.5, children: thirdChildren, inject, registrant: 'third'
+  }, Third)
+  const third = entries.find(entry => entry.registrant === 'third')
+  assert.equal(active(), third)
+  thirdDispose()
+  assert.equal(active(), tavern)
+  const thirdDisposeAgain = slots.register({
+    name: key, priority: -0.5, children: thirdChildren, inject, registrant: 'third'
+  }, Third)
+  const thirdAgain = entries.find(entry => entry.registrant === 'third')
+  assert.equal(active(), thirdAgain)
+  stop()
+  assert.equal(native.children, children)
+  assert.equal(thirdAgain.children, thirdChildren)
+  thirdDisposeAgain()
 })
 
 test('注册竞态抛优先级冲突时不向外抛错', () => {

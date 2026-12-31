@@ -20,19 +20,24 @@ function installTavernHostChatFlow(slots, renderFlow) {
 				const allEntries = slots.entries(key)
 				const entries = allEntries.filter(entry => entry.component)
 				const expanded = entry => entry.children ?? entry.options?.children
-				const native = entries.find(entry => expanded(entry)?.['conversation.chat.node']) || entries[0]
+				const native = entries.find(entry => (entry.options?.priority ?? 0) >= 0
+					&& expanded(entry)?.['conversation.chat.node'])
+					|| entries.find(entry => expanded(entry)?.['conversation.chat.node'])
+					|| entries[0]
 				if (!native) return
 				const nativeChildren = expanded(native)
-				// Another override already owns a negative priority; keep it
-				// active instead of throwing on the single-slot priority conflict.
-				if (allEntries.some(entry => (entry.options?.priority ?? 0) < 0)) return
+				// Stay just below the native priority 0 so explicit third-party
+				// negative overrides win and can re-register at their own priority
+				// regardless of mount order. Only a same-priority occupant blocks us.
+				const priority = -1e-6
+				if (allEntries.some(entry => (entry.options?.priority ?? 0) === priority)) return
 				// Register an earlier single-slot occupant so the host's own render
 				// path and version notify carry Tavern's flow without mutating the
 				// native registration. On hosts that expose live entries, share the
 				// native child declarations with the wrapper so the renderer still
 				// binds renderSlot (conversation.chat.node); registering the same
 				// children again would be rejected as a duplicate declaration.
-				const registration = { name: key, priority: -1, registrant: 'dsh-tavern' }
+				const registration = { name: key, priority, registrant: 'dsh-tavern' }
 				for (const field of ['inject', 'store', 'locale']) {
 					const value = native[field] !== undefined ? native[field] : native.options?.[field]
 					if (value !== undefined) registration[field] = value

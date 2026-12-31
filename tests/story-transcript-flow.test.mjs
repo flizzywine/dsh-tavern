@@ -360,7 +360,7 @@ test('没有子槽的原生条目继续使用独立的故事注册', async t => 
 	nativeEntries = [{ component: NativeFlow, inject, store, locale: 'chat' }]
 	notify()
 	const flow = registrations.find(entry => entry.options.name === 'conversation.chat.flow')
-	assert.equal(flow.options.priority, -1)
+	assert.equal(flow.options.priority, -1e-6)
 	assert.equal(flow.options.inject, inject)
 	assert.equal(flow.options.store, store)
 	assert.equal(flow.options.locale, 'chat')
@@ -371,8 +371,12 @@ test('没有子槽的原生条目继续使用独立的故事注册', async t => 
 test('游玩 → 卡片 → 游玩保留原生条目的子槽能力', async t => {
 	const p = page(t), { context } = p
 	context.useTavernSessionMode = sessionId => sessionId === 'card-session' ? 'card' : 'story'
+	context.TavernReasoningBox = () => null
+	const story = transcript(messages)
+	story.messages = story.messages.map(entry => entry.message?.role === 'assistant' && entry.message?.turn === 9
+		? { ...entry, nativeTurn: 9 } : entry)
 	const data = context.createTavernStoryTranscriptDataModule({ rpc: async () => ({
-		storyTranscript: transcript(messages), view: { mode: 'story' }, revision: 1
+		storyTranscript: story, view: { mode: 'story' }, revision: 1
 	}) })
 	const feature = context.createTavernStoryTranscriptFeature({ dataModule: data })
 	const NativeFlow = props => {
@@ -397,30 +401,40 @@ test('游玩 → 卡片 → 游玩保留原生条目的子槽能力', async t =>
 			}
 		}
 	} })
-	const activeEntry = () => entries.find(entry => entry.options?.priority === -1) || entries[0]
+	const activeEntry = () => entries.find(entry => entry.options?.priority === -1e-6) || entries[0]
 	assert.equal(native.component, NativeFlow)
 	assert.notEqual(activeEntry().component, NativeFlow)
 	assert.equal(activeEntry().children, children)
+	const turnTail = { closing: { finalNode: { messageId: 'm9' } } }
+	const turnTailSource = { subscribe: () => () => {}, getSnapshot: () => turnTail }
 	const flow = sessionId => React.createElement(activeEntry().component, {
 		sessionId,
 		// The host only supplies renderSlot to the entry declaring these children.
-		renderSlot: activeEntry().children && ((name, owner) => {
+		renderSlot: activeEntry().children && ((name, owner, opts) => {
 			assert.ok(activeEntry().children[name])
-			return React.createElement('div', { 'data-native-node': '' }, owner.text || owner.node?.key || '')
+			return React.createElement('div', {
+				'data-native-node': '',
+				'data-native-kind': owner.node?.kind || (opts?.entryKey === 'turn-tail' ? 'turn-tail' : 'text')
+			}, owner.text || owner.node?.key || (opts?.entryKey === 'turn-tail' ? 'turn-tail' : ''))
 		}),
 		useChat: selector => selector({
-			legacy: {}, order: ['n1'], nodes: new Map([['n1', { key: 'n1', kind: 'compaction' }]])
+			legacy: {}, order: ['n1'], nodes: new Map([['n1', { key: 'n1', kind: 'compaction' }]]),
+			timeline: { turns: new Map([[9, {
+				turn: 9, data: { source: name => name === 'turn-tail' ? turnTailSource : null }
+			}]]) }
 		}),
 		useSession: selector => selector({ running: false })
 	})
 	const root = await mount(p, flow('play-session'))
 	assert.match(p.dom.window.document.querySelector('main').textContent, /正文/)
-	assert.equal(p.dom.window.document.querySelector('[data-native-node]').textContent, 'n1')
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="compaction"]').textContent, 'n1')
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="turn-tail"]').textContent, 'turn-tail')
 	await act(async () => root.render(flow('card-session')))
 	assert.equal(p.dom.window.document.querySelector('[data-native-node]').textContent, '卡片工作台对话')
 	await act(async () => root.render(flow('play-session')))
 	assert.match(p.dom.window.document.querySelector('main').textContent, /正文/)
-	assert.equal(p.dom.window.document.querySelector('[data-native-node]').textContent, 'n1')
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="compaction"]').textContent, 'n1')
+	assert.equal(p.dom.window.document.querySelector('[data-native-kind="turn-tail"]').textContent, 'turn-tail')
 	const replacement = { component: NativeFlow, children }
 	entries = [replacement]
 	notify()
