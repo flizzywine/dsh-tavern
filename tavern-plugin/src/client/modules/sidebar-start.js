@@ -219,8 +219,7 @@ function createTavernHeaderCatalog() {
 const tavernHeaderCatalog = createTavernHeaderCatalog();
 
 function useTavernHeaderCatalog() {
-    const entries = React.useSyncExternalStore(tavernHeaderCatalog.subscribe, tavernHeaderCatalog.snapshot, tavernHeaderCatalog.snapshot);
-    return React.useMemo(() => [...entries, { id: "dsh-tavern:paper-theater", label: "纸上剧场" }], [entries]);
+    return React.useSyncExternalStore(tavernHeaderCatalog.subscribe, tavernHeaderCatalog.snapshot, tavernHeaderCatalog.snapshot);
 }
 
 function useTavernHeaderItems() {
@@ -291,15 +290,10 @@ function registerTavernStartPage(ctx, slots) {
   injected.effect(() => tavernHeaderCatalog.attach(registry), "dsh-tavern: header item catalog");
   injected.effect(() => slots.inject("sidebar.right.tab.guide", () => slots.register({name:"sidebar.right.tab.guide",id:"dsh-tavern:start",priority:-1,select:()=>true}, function TavernStartPage(props) {
    const entries = useTavernHeaderCatalog();
-   const mounted = ctx.get("sidebarRight")?.mounted;
-   const sessionId = React.useSyncExternalStore(cb => mounted?.subscribe(cb) || (() => {}), () => mounted?.getSnapshot() || "");
-   const path = useSessionCardField(sessionId, "path");
    const {tab} = props.useTabInfo();
    useTavernUiExtensions();
-   return React.createElement(TavernStartCards,{pluginGroups:tavernUiExtensions.startGroups(),newTabOptions:path ? entries : entries.filter(e => e.id !== "dsh-tavern:paper-theater"),
-    onNewTab:id => id === "dsh-tavern:paper-theater"
-     ? (tavernNativeReader.theater() ? tavernNativeReader.manage(sessionId) : paperWeb.manage(sessionId))
-     : tab.actions.openTab(id,{replaceTab:true})});
+   return React.createElement(TavernStartCards,{pluginGroups:tavernUiExtensions.startGroups(),newTabOptions:entries,
+    onNewTab:id => tab.actions.openTab(id,{replaceTab:true})});
   })), "dsh-tavern: native start page");
  });
 }

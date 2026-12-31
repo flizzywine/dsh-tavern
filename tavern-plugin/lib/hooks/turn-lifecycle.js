@@ -151,7 +151,6 @@ export function bindPlayerInbox(chat, agents, isBackgroundSession) {
 }
 
 export function registerTurnLifecycleHooks({
-  appendReading,
   autoChoices,
   pluginBodyGeneration,
   reconcileWhenIdle,
@@ -421,7 +420,6 @@ export function registerTurnLifecycleHooks({
         sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter,
         fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat, foregroundPolicy)
       }))
-      await appendReading?.(pureAssembled, chat.cardPath)
       const appendText = typeof systemAppend === 'function' ? systemAppend(agent.session.id) : (typeof runtimePrompt === 'function' ? runtimePrompt('system-append') : '')
       return appendWithdrawnCommittedSections(
         markTavernSectionsLiteral(prependSystemInstruction(pureAssembled, chat ? appendText : '')),
@@ -473,7 +471,6 @@ export function registerTurnLifecycleHooks({
       fixedSystemSections
     })))
     if (nativeWorldbook) foregroundWorldbookLimit?.track(context, assembled.tools)
-    if (['story', 'script'].includes(mode)) await appendReading?.(assembled, chat.cardPath)
     // Third-party plugin sections join the play prompt only, after Tavern's own.
     if (extraPluginSections && extraPluginSections.length) {
       assembled.sections = [...(assembled.sections || []), ...extraPluginSections]

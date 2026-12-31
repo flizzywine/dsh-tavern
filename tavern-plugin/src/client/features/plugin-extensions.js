@@ -2079,7 +2079,10 @@
 								return scripted ? React.createElement(TavernScriptLayerMedia, { key: id, id: id }, media) : media;
 							}));
 						}
-						return React.createElement(TavernPluginMarker, { key: index, marker: markers[segment.marker], match: segment.match, sessionId: input.sessionId, turn: input.turn, streaming: input.streaming });
+						const markerNode = React.createElement(TavernPluginMarker, { key: index, marker: markers[segment.marker], match: segment.match, sessionId: input.sessionId, turn: input.turn, streaming: input.streaming });
+						return scripted && typeof TavernScriptLayerMedia === "function"
+							? React.createElement(TavernScriptLayerMedia, { key: index, id: "marker:" + key + ":" + index }, markerNode)
+							: markerNode;
 					}));
 				},
 				renderHtmlMarkers: function (html) {

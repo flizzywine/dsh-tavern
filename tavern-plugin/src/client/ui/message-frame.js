@@ -709,15 +709,7 @@
 					const partKey = "markdown:" + String(markdownOrdinal++);
 					const baseMarkdown = options.renderMarkdown || function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
 					const scripted = Boolean(options.scriptLayer && !options.streaming);
-					const wrapCard = scripted && typeof TavernScriptLayerMedia === "function"
-						? (node, id) => h(TavernScriptLayerMedia, { key: id, id: "paper:" + id }, node)
-						: undefined;
-					const renderMarkdown = options.paper ? (text, key, offset) => paperWeb.project({
-                        text, key, offset, render: baseMarkdown, reading: options.paper, slot: options.paperSlot,
-                        streaming: options.streaming, scope: [options.sessionId, options.paper.catalog.card, ...options.paperFloor, index],
-                        wrapCard
-                    }) : baseMarkdown;
-					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, renderMarkdown, scripted) : renderMarkdown(String(part.text || ""), options.scriptLayer ? index : partKey);
+					const markdown = options.plugin ? options.plugin.render(String(part.text || ""), index, baseMarkdown, scripted) : baseMarkdown(String(part.text || ""), options.scriptLayer ? index : partKey);
 					if (options.scriptLayer) {
 						// 流式期间先保留同结构外壳、不挂载脚本层，结束时就地激活，避免整棵正文树卸载重挂载闪烁。
 						return h(TavernScriptLayerPart, { key: partKey, layer: options.scriptLayer, active: scripted, partIndex: index, text: String(part.text || "") }, markdown);
