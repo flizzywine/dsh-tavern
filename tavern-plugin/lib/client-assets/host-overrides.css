@@ -105,6 +105,7 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     align-items: center;
     justify-content: center;
   }
+  html:is([data-dsh-native-webview="1"], [data-dsh-native-edge-to-edge="1"]) body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_leadingSeat"],
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_leadingSeat"] {
     top: calc(6px + var(--dsh-safe-top, 0px));
     left: calc(12px + var(--dsh-safe-left, 0px));
@@ -127,11 +128,13 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     width: 28px;
     height: 28px;
     margin-top: 0;
+    padding: 0;
+    transform: translateY(-5px);
     display: inline-flex;
     align-items: center;
     justify-content: center;
   }
-  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] { flex-wrap: wrap; row-gap: 2px; min-width: 0; }
+  body.dsh-tavern-shell-active [data-composer-seat] [data-composer-dock] { display: none; }
   body.dsh-tavern-shell-active [data-composer-card] > [class*="_row"] { flex-wrap: wrap; row-gap: 4px; }
   body.dsh-tavern-shell-active [data-composer-card] [class*="_row"] > [class*="_trailing"] { margin-inline-start: auto; max-width: 100%; }
 }
