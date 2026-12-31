@@ -1,4 +1,5 @@
 import { numberParagraphs } from './domain/stage-paragraphs.js'
+import { createForegroundPluginResults } from './domain/foreground-plugin-results.js'
 import { createHostBehaviorPolicies } from './domain/plugin-host-behavior.js'
 import { createPluginCompactionPolicies } from './domain/plugin-compaction-policy.js'
 import { createPluginHistoryPolicies } from './domain/plugin-history-policy.js'
@@ -193,6 +194,13 @@ export function createTavernPluginApi(deps) {
   const reservedToolNames = new Set(deps.reservedToolNames || []), notified = new Set(), pendingToolInlineCards = new Map()
   const publishedStates = new Map(), turnStateRuns = new Map(), poolReports = new Map()
   const log = deps.logger || console
+  const foregroundPluginResults = deps.readForegroundToolScope && createForegroundPluginResults({
+    async readScope(gameId, owner) {
+      if (!await allowedInGame(owner, gameId)) return null
+      return deps.readForegroundToolScope(gameId)
+    },
+    report: (owner, error) => log.warn?.('dsh-tavern: 插件工具结算结果无效', owner, error.message),
+  })
   let imageGateProvider = null, readDeclarations, readEpoch = 0
 
   function ownerOf(service) {
@@ -212,6 +220,7 @@ export function createTavernPluginApi(deps) {
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyGenerationEnabledForGame: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
+    ...(foregroundPluginResults ? { toolSettlementResults: 1 } : {}),
     ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
     ...(deps.readPublishedHistory && deps.readStoryRevision ? { taskPublishedHistoryRecall: 1 } : {}),
     ...(deps.currentTarget && deps.currentTargets && deps.readStoryRevision ? { turnDataPage: 1 } : {}),
@@ -1922,9 +1931,10 @@ export function createTavernPluginApi(deps) {
       return register.call(this, toolSkillGates, name, { owner: ownerOf(this), skills: [...new Set(skills)] }, 'tavern.toolSkills()', '工具 ' + name + ' 的解锁 Skill 已被设置')
     },
 
-    registerTool({ name, description, parameters, output, execute, timeoutMs, modes, instruction, skills, network, when } = {}) {
+    registerTool({ name, description, parameters, output, execute, timeoutMs, modes, instruction, skills, network, when, settlementResult } = {}) {
       if (typeof name !== 'string' || !DSH_TOOL_NAME.test(name) || reservedToolNames.has(name) || name === 'web_fetch' || deps.isControlledTool?.(name)) throw new TypeError('registerTool 只能注册插件自己的工具')
       if (typeof execute !== 'function') throw new TypeError('execute 必须是函数')
+      if (settlementResult !== undefined && typeof settlementResult !== 'function') throw new TypeError('settlementResult 必须是函数')
       if (when !== undefined && typeof when !== 'function') throw new TypeError('when 必须是函数')
       if (instruction !== undefined && modes === undefined) throw new TypeError('声明 instruction 时必须同时提供 modes')
       if (modes !== undefined) assertToolModesList(modes)
@@ -1933,9 +1943,13 @@ export function createTavernPluginApi(deps) {
       if (network !== undefined && !['search', 'fetch'].includes(network)) throw new TypeError('network 只能是 search 或 fetch')
       const owner = ownerOf(this)
       const wrappedExecute = async (args, execCtx) => {
-        const result = await execute(args, execCtx)
+        const capture = settlementResult && await foregroundPluginResults?.begin(execCtx, owner, settlementResult)
+        if (settlementResult) execCtx?.signal?.throwIfAborted?.()
+        const result = await execute(args, capture ? { ...execCtx, foreground: capture.context } : execCtx)
         const gameId = execCtx?.gameId || execCtx?.agent?.session?.id
-        return await extractToolInlineCards(owner, gameId, result)
+        const output = await extractToolInlineCards(owner, gameId, result)
+        capture?.complete()
+        return output
       }
       const definition = {
         name, ...(description !== undefined ? { description } : {}), ...(parameters !== undefined ? { parameters } : {}),
@@ -3460,7 +3474,7 @@ export function createTavernPluginApi(deps) {
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
     mvuProvider, mvuProviderActive, mvuProviderRegistered, preparePlayerAction, variableReceiptAction, mvuControllersFor, getMvuDependencyGraph, worldbookGatesFor, recordWorldbookGateError, capabilities, toolModesFor, playPluginToolNames,
-    toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
+    toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability, foregroundPluginResults,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
     // A plugin is in use in a game while it runs (a guarded user plugin, or one the host loaded that has called in)

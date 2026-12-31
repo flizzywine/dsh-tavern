@@ -1516,3 +1516,24 @@ test('重生成沿用已确认行动与付款前变量，回退删除该行动',
   await h.create().undoRollback("session", "chat")
   assert.deepEqual(h.chat.messages.at(-1).playerAction, action)
 })
+
+test('采用新的重生成时绑定新的工具结果，切回旧 swipe 恢复旧结果', async () => {
+  const h = harness({ checkpoint: true, journal: true })
+  const original = { id: 'original', owner: 'card', tool: 'battle', data: { hp: 35 }, branchId: h.chat.timeline.branchId }
+  h.chat.messages.at(-1).toolSettlementResults = [original]
+  h.options.collectPluginResults = (_session, turn, identity) => {
+    assert.equal(turn, 3)
+    assert.match(identity.requestId, /^regeneration:/)
+    assert.ok(Number.isSafeInteger(identity.replySeq))
+    const { branchId, ...result } = original
+    return [{ ...result, id: 'regenerated', data: { hp: 42 }, scope: { branchId, chatId: 'chat' } }]
+  }
+  const saved = await h.create().regenerate('chat', '', 'session')
+  assert.deepEqual(saved.messages.at(-1).toolSettlementResults, [{ ...original, id: 'regenerated', data: { hp: 42 } }])
+  assert.deepEqual(saved.messages.at(-1).replyVersions[0].toolSettlementResults, [original])
+  await h.create().switchReplyVersion('session', { chatId: 'chat', turn: 2, swipeId: 0 })
+  assert.deepEqual(h.chat.messages.at(-1).toolSettlementResults, [original])
+  h.options.collectPluginResults = () => []
+  await h.create().regenerate('chat', '', 'session')
+  assert.equal(h.chat.messages.at(-1).toolSettlementResults, undefined)
+})

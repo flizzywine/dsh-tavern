@@ -1683,6 +1683,10 @@ export function createMvuSettlementModule(options = {}) {
           try {
             const out = await controller.tick({
               ...(input.playerAction && input.playerAction.owner === controller.owner ? { playerAction: clone(input.playerAction) } : {}),
+              ...(Array.isArray(input.toolSettlementResults) ? {
+                toolSettlementResults: input.toolSettlementResults.filter(item => item?.owner === controller.owner)
+                  .map(({ owner, ...item }) => clone(item))
+              } : {}),
               baseline: clone(object(input.currentVariables.stat_data)),
               state: clone(object(workingVariables.stat_data)),
               llmOperations: clone(durableLlmOps),

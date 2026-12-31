@@ -145,13 +145,16 @@ ctx.tavern.cardImporter({
 - `convert` 抛错、120 秒没返回或交回的东西不合格时，这次导入失败并把原因告诉玩家。`imported` 出错只记进 Tavern 日志，不影响已经导入的卡。
 - 卡内插件不能注册导入器。
 
-### `registerTool({ name, description?, parameters?, output?, execute, timeoutMs?, modes?, instruction?, skills?, network?, when? })`
+### `registerTool({ name, description?, parameters?, output?, execute, timeoutMs?, modes?, instruction?, skills?, network?, when?, settlementResult? })`
 
 一站式注册插件工具并同时绑定可见模式、工具说明、Skill 解锁、联网能力与条件门控（替代分别调用 DSH `tools.register` 与 `toolModes` / `toolSkills` / `toolNetwork`）。
 
 - `name` 仅允许插件自己的工具名（不能与 Tavern 保留工具或 `web_fetch` 冲突）；`execute` 必填。
 - `output` 可选，省略时默认按字符串渲染；`when` 可选函数，返回真值时工具才对当前会话开放。
 - `modes`、`instruction`（传 `instruction` 时必须同时提供 `modes`）、`skills`、`network`（`'search' | 'fetch'`）语义同下文 `toolModes`、`toolSkills`、`toolNetwork`。任一步骤失败时自动回滚已绑定的部分；返回注销函数，插件卸载时自动撤销。
+- 宿主提供 `capabilities.toolSettlementResults === 1` 时，可用同步纯函数 `settlementResult(value)`，从前台工具的最终成功返回值提取用于结算的 JSON 数据。返回 `undefined` 跳过本次调用。每个结果限 32 KiB，每版正文最多 64 项且数据合计限 256 KiB。无效或超限的结果写入诊断。
+- 在游玩前台确认为原生调用且开启结算结果时，`execute` 可读 `exec.foreground?.requestId`。重生成已存在的楼层时还可读 `exec.foreground?.replacingTurn`（剧情轮号），例如按上一轮的已结算变量重新执行规则。由工具输出的叙事说明仍按 `output.render` 生成。普通文本、模型入参和后台工具不能签发前台结果。
+- 结果随实际采用的正文版本提交，供同一插件的 [MVU 控制器](programmatic-mvu-worldbook.md) 读取。旧宿主可沿用普通返回值和渲染定义。
 
 ### `toolNetwork({ name, capability })`
 

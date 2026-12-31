@@ -98,6 +98,7 @@ export function replaceLastRound(input = {}) {
   if (!Object.hasOwn(regeneratedAssistant, 'narrativeDamper')) delete replacement.narrativeDamper
   if (!Object.hasOwn(regeneratedAssistant, 'damperState')) delete replacement.damperState
   if (!Object.hasOwn(regeneratedAssistant, 'foregroundToolResults')) delete replacement.foregroundToolResults
+  if (!Object.hasOwn(regeneratedAssistant, 'toolSettlementResults')) delete replacement.toolSettlementResults
   if (!Object.hasOwn(regeneratedAssistant, 'worldbookEntries')) delete replacement.worldbookEntries
   // The synthetic turn has its own transient storage row. The adopted reply keeps
   // the original story message identity, including when its variables settle later.
