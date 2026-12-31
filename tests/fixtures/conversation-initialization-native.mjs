@@ -232,6 +232,13 @@ export async function createInitializationNative(bootPath, { preset, contextWind
         : Session.fromRestore(sessionId, saved.events, saved.header, saved.inheritedEventCount ?? 0) }
       storage = createSessionStablePrefixStorage(join(root, 'prefix'))
     },
+    async restoreDetachedWithoutNativeEvents() {
+      // Simulate a cloud restore that kept the Tavern chat header marker but
+      // lost the DSH session event log.
+      await rm(eventsPath, { force: true })
+      storage = createSessionStablePrefixStorage(join(root, 'prefix'))
+      target = { session: Session.create(sessionId) }
+    },
     async checkpoint() { await flush(target.session) },
     async verifyImportContextCompaction() {
       const { BasicCompactionEngine } = await import(new URL('../../dsh-compaction-basic/lib/index.js', bootUrl))
