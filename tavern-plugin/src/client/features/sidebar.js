@@ -1007,7 +1007,11 @@
 				});
 			}
             if (playPrewarmRef.current === null) {
-                playPrewarmRef.current = createConversationPrewarmModule({ resolveWorkspace: playWorkspaceResolverRef.current });
+                playPrewarmRef.current = createConversationPrewarmModule({
+                    // Opening a card is only a preview: never register the default
+                    // resources workspace until the player confirms the start.
+                    resolveWorkspace: function (request) { return playWorkspaceResolverRef.current(request, { allowCreate: false }); }
+                });
             }
 			if (sessionListRecoveryRef.current === null) {
 				sessionListRecoveryRef.current = createSessionListRecoveryModule(Object.assign(sessionListAdapters(props.sessions), {

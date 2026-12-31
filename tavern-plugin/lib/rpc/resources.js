@@ -7,6 +7,15 @@ import { worldBookViewForWire } from '../domain/worldbook-resource.js'
 
 const SCRIPT_PREVIEW_CHUNKS_PER_PAGE = 10
 
+// Only paths that cannot identify an existing directory on this host may fall
+// back to Tavern's resources root. Permission, I/O and other failures must stay
+// visible so a still-valid workspace is never silently replaced.
+function isUnusableWorkspacePath(error) {
+  if (!error) return false
+  if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return true
+  return error instanceof TypeError && /not fully qualified/i.test(String(error.message || ''))
+}
+
 // Records handed to the client keep only what the panels render: the server-side `rawEntry`
 // and `raw` copies of the source text stay here (they triple a large book's payload).
 function worldBookForClient(record, options) {
@@ -95,8 +104,9 @@ export function createResourceHandlers(deps) {
           let matches
           try {
             matches = await registry.findByMainDirectory(workspacePath)
-          } catch {
-            return resourcesRoot
+          } catch (error) {
+            if (isUnusableWorkspacePath(error)) return resourcesRoot
+            throw error
           }
           if (Array.isArray(matches)) {
             if (matches.some(item => item?.id === workspace.id)) return { workspaceId: workspace.id }
@@ -113,8 +123,9 @@ export function createResourceHandlers(deps) {
         let resolved
         try {
           resolved = await registry.resolveByPath(workspacePath)
-        } catch {
-          return resourcesRoot
+        } catch (error) {
+          if (isUnusableWorkspacePath(error)) return resourcesRoot
+          throw error
         }
         return resolved ? { workspaceId: resolved.id } : { path: workspacePath }
       }

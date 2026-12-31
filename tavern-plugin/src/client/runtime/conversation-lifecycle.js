@@ -2,16 +2,11 @@ export function createPlayWorkspaceResolver(options) {
 	for (const method of ["currentWorkspaceId", "resourceRoot", "createWorkspace"]) {
 		if (!options || typeof options[method] !== "function") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.96df1cb9", { p0: method }) : ("Play Workspace Resolver 缺少 " + method + " adapter")));
 	}
-	return async function () {
+	return async function (_request, { allowCreate = true } = {}) {
 		const currentWorkspaceId = String(options.currentWorkspaceId() || "");
-		let root;
-		try {
-			root = await options.resourceRoot(currentWorkspaceId);
-		} catch (error) {
-			if (!currentWorkspaceId) throw error;
-			root = await options.resourceRoot("");
-		}
+		const root = await options.resourceRoot(currentWorkspaceId);
 		if (root && root.workspaceId) return root.workspaceId;
+		if (!allowCreate) return "";
 		const created = root && root.path ? await options.createWorkspace({ path: root.path }) : null;
 		if (!created || !created.workspaceId) throw new Error((globalThis.__dshTavernT?.("conversationLifecycle.33e3b022") ?? "无法创建 DSH Tavern Workspace"));
 		return created.workspaceId;
