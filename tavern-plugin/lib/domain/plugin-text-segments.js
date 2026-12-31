@@ -122,8 +122,35 @@ function pluginGlobalPattern(pattern) {
  * @returns {{ segments: Array, placed: string[] }} segments are
  *   { kind: 'text', text } | { kind: 'marker', marker, match } | { kind: 'media', ids }
  */
+function findFencedCodeSpans(source) {
+  if (!source.includes('```') && !source.includes('~~~')) return []
+  const spans = []
+  let pos = 0
+  let open = null
+  while (pos <= source.length) {
+    const nl = source.indexOf('\n', pos)
+    const lineEnd = nl < 0 ? source.length : nl
+    const line = source.slice(pos, lineEnd).replace(/\r$/, '')
+    if (!open) {
+      const m = /^[ ]{0,3}(`{3,}|~{3,})/.exec(line)
+      if (m) open = { char: m[1][0], len: m[1].length, start: pos }
+    } else {
+      const m = /^[ ]{0,3}(`{3,}|~{3,})[ \t]*$/.exec(line)
+      if (m && m[1][0] === open.char && m[1].length >= open.len) {
+        spans.push([open.start, nl < 0 ? source.length : nl + 1])
+        open = null
+      }
+    }
+    if (nl < 0) break
+    pos = nl + 1
+  }
+  if (open) spans.push([open.start, source.length])
+  return spans
+}
+
 function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) {
   const source = String(text || '')
+  const codeSpans = markers.length ? findFencedCodeSpans(source) : []
   const matches = []
   markers.forEach((pattern, marker) => {
     const regex = pluginGlobalPattern(pattern)
@@ -131,7 +158,10 @@ function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) 
     let match
     while ((match = regex.exec(source)) !== null) {
       if (match[0] === '') { regex.lastIndex++; continue }
-      matches.push({ start: match.index, end: match.index + match[0].length, marker, match: Array.from(match) })
+      const start = match.index
+      const end = start + match[0].length
+      if (codeSpans.some(([s, e]) => start < e && s < end)) continue
+      matches.push({ start, end, marker, match: Array.from(match) })
     }
   })
   matches.sort((a, b) => a.start - b.start || a.marker - b.marker)

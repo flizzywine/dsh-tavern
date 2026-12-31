@@ -922,8 +922,6 @@ function createTavernStoryTranscriptFeature(deps) {
 		const scriptLayer = trustedCardMode && Number.isSafeInteger(helperMessageId)
 			? { sessionId: String(props.sessionId || ''), messageId: helperMessageId } : null
 		const renderOptions = {
-			paper: props.paper,
-			paperFloor: [row.key, row.uid || row.message?.uid],
 			sessionId: String(props.sessionId || ''),
 			turn: projectionTurn,
 			streaming: row.streaming === true,
@@ -935,7 +933,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			deferHtml: deferHtml,
 			onFrameReady: handoffActive ? onHandoffFrameReady : undefined
 		}
-		const renderable = projection || (props.paper && row.text?.includes('【') ? { text: row.text } : null)
+		const renderable = projection || (pluginText && row.text ? { text: row.text } : null)
 		const rendered = renderable && renderProjection ? renderProjection(renderable, renderOptions) : null
 		const streamingHold = handoffActive && renderProjection
 			? renderProjection({ version: 1, turn: projectionTurn, text: handoff.text, mode: 'markdown', warnings: [] }, Object.assign({}, renderOptions, {
@@ -1453,7 +1451,6 @@ function createTavernStoryTranscriptFeature(deps) {
 				regenCommittedKey: settledRegenKey
 			})
 		}, [rows, transitionSnapshot, hasLivePartialContent, isRegenerating, storyRevision, settledRegenUid, settledRegenKey])
-		const paper = typeof paperWeb !== 'undefined' ? paperWeb.useReading(sessionId) : null
 		const latest = rows.findLast(row => row.role === 'assistant')
 		const generating = Boolean(props.partial || streamView?.regenInProgress || (transitionSnapshot && transitionSnapshot.regenPhase !== null) || (props.running && rows.at(-1)?.role === 'user'))
 		const rowWindow = useTavernStoryRowWindow(sessionId)
@@ -1476,7 +1473,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		// elements by row identity. Live rows and transitions always get fresh props.
 		const heldElements = React.useMemo(() => new WeakMap(), [transcript, rowWindow.window])
 		const historyElements = React.useMemo(() => new WeakMap(), [
-			transcript, rowWindow.window, paper, storyBusy, sessionId, projectionView, props.view, helperView,
+			transcript, rowWindow.window, storyBusy, sessionId, projectionView, props.view, helperView,
 			props.executeSlash, props.frameOwner, props.loadImage, props.renderFactorySlot, props.showPlayProcess,
 			showStreamReasoning, props.showDamperStatus, props.useChat, latest?.legacyTurn, props.turnFooter
 		])
@@ -1546,7 +1543,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				const stable = row !== latest && !row.streaming && !rowTransition
 				let element = stable && historyElements.get(row)
 				if (!element || element.props.windowRef !== windowRef) {
-					element = h(StoryTranscriptRow, { paper, windowRef, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
+					element = h(StoryTranscriptRow, { windowRef, key: renderKey, row: row, transition: rowTransition, transcript: transcript, markdown: renderText, running: storyBusy,
 						sessionId: sessionId, view: projectionView, storyView: props.view, helperView: helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 						loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 						showPlayProcess: props.showPlayProcess, showStreamReasoning: showStreamReasoning, showDamperStatus: props.showDamperStatus, useChat: props.useChat,
@@ -1581,7 +1578,7 @@ function createTavernStoryTranscriptFeature(deps) {
 		}
 		if (readerOpen) {
 			items.push(h(TavernStoryReader, {
-				key: 'reader:' + sessionId, paper, root: readerRoot, sessionId, rows, projectionView, storyView: props.view,
+				key: 'reader:' + sessionId, root: readerRoot, sessionId, rows, projectionView, storyView: props.view,
 				readingKey, setReadingKey, helperView, executeSlash: props.executeSlash, frameOwner: props.frameOwner,
 				loadImage: props.loadImage, renderFactorySlot: props.renderFactorySlot,
 				running: props.running, failure, from: transcript?.from, loadOlder: props.loadOlder,

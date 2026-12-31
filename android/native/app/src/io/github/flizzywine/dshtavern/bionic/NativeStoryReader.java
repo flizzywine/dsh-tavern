@@ -130,7 +130,7 @@ final class NativeStoryReader extends FrameLayout {
         @Override void receive(String type, JSONObject data) throws JSONException {
             if ("ready".equals(type)) {
                 attached = true;
-                post(new JSONObject().put("type", "attached").put("paperTheater", 1));
+                post(new JSONObject().put("type", "attached"));
             } else if (attached) {
                 switch (type) {
                     case "paperTheater": openTheater(data); break;

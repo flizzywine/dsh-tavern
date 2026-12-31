@@ -1493,12 +1493,6 @@ function formatTavernReasoningText(text, options = {}) {
 // @include host/chat-flow.js
 // @include modules/turn-rail.js
 // @include modules/story-transition-cover.js
-// @include-esm paper/client.js as paperWebModule
-const paperWeb = paperWebModule.createPaperWeb({
-    React, rpc, LargeModal, Switch, SearchBox, useSessionCardField, subscribePackChanges,
-    loadScript: forkLoadScript, loadPixi: loadPixiRuntime,
-    createRoot: element => require('react-dom/client').createRoot(element)
-});
 // @include features/story-transcript-list.js
 // @include features/story-reader.js
 
@@ -1834,7 +1828,7 @@ function clipReplayCore() {
 					id: "dsh-tavern:stage-config", title: (globalThis.__dshTavernT?.("common.62fff889") ?? "舞台引擎"), order: 9.75, single: true,
 					component: TavernStageConfigTab
 				}), "dsh-tavern: stage config tab");
-				tavernUiExtensions.service.registerStartGroup({ title: (globalThis.__dshTavernT?.("main.c488f281") ?? "舞台装置"), tabs: ["dsh-tavern:bubbles", "dsh-tavern:stage-config", "dsh-tavern:paper-theater"] });
+				tavernUiExtensions.service.registerStartGroup({ title: (globalThis.__dshTavernT?.("main.c488f281") ?? "舞台装置"), tabs: ["dsh-tavern:bubbles", "dsh-tavern:stage-config"] });
 			}
 			// Registered with the core, not with the optional stage client: its page holds and waits for the client itself
 			// (StageClientWait), so a tab left open while the client is unloaded keeps its view.

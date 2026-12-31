@@ -1,4 +1,3 @@
-import { paperReadingTokens, paperWorkerDefine } from './lib/paper-worker.mjs'
 import {prepareStageClientBuild} from '../tavern-plugin/packages/dsh-tavern-stage/build.mjs'
 import {buildInterfaceSkinClient} from './build-interface-skin-client.mjs'
 import { readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
@@ -83,7 +82,6 @@ async function expand(source, seen) {
     if (binding) {
       const { build } = requireFromBuilder('esbuild')
       const result = await build({ absWorkingDir: root, entryPoints: [target], bundle: true,
-        define: relative === 'paper/client.js' ? await paperWorkerDefine(build) : {},
         platform: 'browser', format: 'iife', globalName: binding, write: false })
       fragment = result.outputFiles[0].text
     } else {
@@ -113,7 +111,7 @@ export async function assembleClientSource() {
   const css = await minifiedCss((await readCss('tavern.css')).replace(
     '/api/dsh-tavern/client-assets/story-loading/lake.webp', 'data:image/webp;base64,' + lake.toString('base64')
   ), 'tavern.css')
-  const featureCss = await readCss('theme.css') + '\n' + await readCss('paper.css')
+  const featureCss = await readCss('theme.css')
     + await readFile(path.join(root, 'tavern-plugin/lib/client-assets/layered-sprite.css'), 'utf8').then(value => value.replace(/\r\n?/g, '\n')).then(value => '\n' + value)
     + '\n' + await readFile(path.join(root, 'tavern-plugin/lib/client-assets/mod-config.css'), 'utf8').then(value => value.replace(/\r\n?/g, '\n'))
     + '\n' + await readCss('panels.css')
@@ -153,40 +151,6 @@ export async function assembleTavernClient() {
   return banner + normalized(await minifiedJs(assembled, 'client.js'))
 }
 
-export async function buildPaperPreviewBundle({ check = false } = {}) {
-  const entry = path.join(root, 'tavern-plugin/src/client/paper/preview-entry.js')
-  const exists = await readFile(entry).then(() => true, () => false)
-  if (!exists) return Object.freeze({ changed: false })
-  const out = path.join(root, 'tavern-plugin/lib/paper-theater/preview-bundle.js')
-  const { build } = requireFromBuilder('esbuild')
-  const result = await build({
-    absWorkingDir: root,
-    entryPoints: [entry],
-    define: {
-      ...await paperWorkerDefine(build),
-      __DSH_PAPER_TOKENS__: JSON.stringify(await minifiedCss(await paperReadingTokens(), 'paper-tokens.css')),
-    },
-    bundle: true,
-    minify: true,
-    platform: 'browser',
-    format: 'iife',
-    write: false
-  })
-  const output = banner + normalized(result.outputFiles[0].text)
-  new vm.Script(output, { filename: out })
-  const current = await readFile(out, 'utf8').then(value => value.replace(/\r\n?/g, '\n')).catch(() => '')
-  if (check && current !== output) throw new Error('tavern-plugin/lib/paper-theater/preview-bundle.js 已过期，请运行 pnpm build:client')
-  if (current === output) return Object.freeze({ changed: false, path: out })
-  const temporary = out + `.tmp-${process.pid}`
-  try {
-    await writeFile(temporary, output)
-    await rename(temporary, out)
-  } finally {
-    await unlink(temporary).catch(() => {})
-  }
-  return Object.freeze({ changed: true, path: out })
-}
-
 export async function buildTavernClient({ check = false } = {}) {
   await buildInterfaceSkinClient({check})
   const stageBuild = await prepareStageClientBuild()
@@ -196,9 +160,8 @@ export async function buildTavernClient({ check = false } = {}) {
   const current = await readFile(outputPath, 'utf8').then(value => value.replace(/\r\n?/g, '\n')).catch(() => '')
   if (check && stageBuild.changed) throw new Error('Stage client is stale; run build-tavern-client.mjs')
   if (check && current !== output) throw new Error('tavern-plugin/lib/client.js 已过期，请运行 pnpm build:client')
-  const previewBuild = await buildPaperPreviewBundle({ check })
   await stageBuild.write()
-  if (current === output) return Object.freeze({ changed: stageBuild.changed || previewBuild.changed, path: outputPath })
+  if (current === output) return Object.freeze({ changed: stageBuild.changed, path: outputPath })
   const temporary = outputPath + `.tmp-${process.pid}`
   try {
     await writeFile(temporary, output)

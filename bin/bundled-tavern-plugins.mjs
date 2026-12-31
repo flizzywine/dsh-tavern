@@ -67,14 +67,16 @@ export const BUNDLED_TAVERN_PLUGINS = Object.freeze([
   },
 ])
 
-/** 已整合进酒馆核心或其他内置插件而废弃的旧内置插件目录；同步时仅清理带 builtin 标记的旧副本，保留用户自建或 Git 检出目录。 */
+/** 已整合进酒馆核心、其他内置插件或独立拆出而废弃的旧内置插件目录；同步时仅清理带 builtin 标记的旧副本，保留用户自建、独立安装或 Git 检出目录。 */
 export const RETIRED_BUNDLED_TAVERN_PLUGINS = Object.freeze([
   'dsh-tavern-character-design',
   'dsh-tavern-style-recall',
+  'dsh-tavern-paper-theater',
 ])
 const RETIRED_PLUGIN_REASONS = Object.freeze({
   'dsh-tavern-character-design': '已整合进侧边导演，移除旧内置插件副本',
   'dsh-tavern-style-recall': '已整合进剧本库，移除旧内置插件副本',
+  'dsh-tavern-paper-theater': '已拆出为独立插件，移除旧内置插件副本',
 })
 
 /** 与 image 插件一致：构建输入、测试、仓库元数据都不进插件目录。 */
