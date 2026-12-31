@@ -13,12 +13,18 @@ export function reconcileItems(settlement) {
   const after=inventory(settlement.after?.inventory,settlement.afterRevision,settlement.beforeRevision,binding)
   const diff=diffItems(before,after)
   if(!diff.ok)return pending.map(display)
-  if(before.ownerMapped && new Set([...before.items,...after.items].map(row=>row.ownerKey)).size!==1)return pending.map(display)
-  if([...before.items,...after.items].some(row=>row.counted && row.count===null))return pending.map(display)
+  const items=[...before.items,...after.items]
+  if(items.some(row=>row.counted && row.count===null))return pending.map(display)
+  const needsOwner=before.ownerMapped && new Set(items.map(row=>row.ownerKey)).size!==1
   const used=new Set(),revisions=[]
   for(const performance of pending) {
     const payload=performance.payload
     if(payload.action==='show'){revisions.push(display(performance));continue}
+    // Include unchanged holders and reject IDs that moved between owners.
+    const owners=needsOwner && payload.inventoryId?new Set(items.filter(row=>row.stableId===payload.inventoryId).map(row=>row.ownerKey)):null
+    if(needsOwner && (!payload.inventoryId || owners.size>1)) {
+      revisions.push(display(performance));continue
+    }
     const matches=diff.changes.filter(row=>payload.inventoryId?row.stableId===payload.inventoryId:normalizeItemName(row.name)===normalizeItemName(payload.name))
     if(!payload.inventoryId && !matches.length) {
       const lost=before.items.filter(row=>row.stableId===null && !after.items.some(next=>next.itemKey===row.itemKey))
