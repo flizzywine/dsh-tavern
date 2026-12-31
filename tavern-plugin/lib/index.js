@@ -99,6 +99,7 @@ import { fillScopedMessages, isScopedMessages, unloadedMessageIndices } from './
 import { registerVariableReadTool } from './domain/read-variables.js'
 import { installBackgroundSessionLifecycle } from './domain/background-session-lifecycle.js'
 import { startLegacySessionRepairs } from './domain/legacy-session-repairs.js'
+import { recoverStoredOpening } from './host/stored-opening.js'
 import { createGameTitles } from './domain/game-titles.js'
 import { createCardMemory, CARD_MEMORY_TOOLS } from '../packages/dsh-tavern-card-memory/index.js'
 import { projectCardSummary } from './domain/card-preparation.js'
@@ -1839,8 +1840,9 @@ export async function apply(ctx, config) {
     if (directory || prefix && prefix.event !== before?.event) await sessionStore.flush(session)
     return prefix
   }
-  async function ensureNativeCardWorkspace(session, chat) {
+  async function ensureNativeCardWorkspace(session, chat, canWrite) {
     const projection = await publishResourceWorkspace(session.id, chat)
+    if (canWrite && !canWrite()) return
     const text = resourceWorkspaceContext(session.header?.cwd, projection, runtimePrompt('card-workspace'))
     const message = ensureCardWorkspaceMessage(session, text)
     await sessionStore.flush(session)
@@ -1881,7 +1883,11 @@ export async function apply(ctx, config) {
         if (!sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
       },
       wait: function (sessionId) { return waitForWritableSession({ registry: agentRegistry, sessions: sessionStore, sessionId, sleep }) },
-      ensurePrefix: function (session, text, revision) { return ensureSessionStablePrefix(session, text, stablePrefixStorage, revision) },
+      hasLive: sessionId => Boolean(sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session),
+      recoverStoredOpening: (sessionId, chatId, text) => recoverStoredOpening({
+        persistence: ctx.get('sessionPersistence'), loadCatalog: sessionPatch.loadSessionCatalog, sessionId, chatId, text
+      }),
+      ensurePrefix: function (session, text, revision, canWrite) { return ensureSessionStablePrefix(session, text, stablePrefixStorage, revision, canWrite) },
       ensureCardWorkspace: ensureNativeCardWorkspace,
       flush: function (session) { return sessionStore.flush(session) },
       selection: modelSelection,
