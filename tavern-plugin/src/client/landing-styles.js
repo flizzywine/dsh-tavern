@@ -85,54 +85,65 @@ function installTavernLandingStyles(doc) {
   observer.observe(doc.body, { childList: true, subtree: true });
   discover();
 
-  // Mobile reading polish: 1:1 finger-tracked scroll-linked view tabs (zero layout jump),
-  // with gentle snap to open/closed on scroll settle.
+  // Mobile reading polish: compositor-only overlay view tabs toggle with hysteresis
+  // and bounce cooldown. Scopes attribute mutation to <header> alone (never <html>/<body>)
+  // so scrolling stays 120fps with zero full-document style recalculation or layout shift.
   const win = doc.defaultView;
-  const TAB_H = 36;
   let lastScrollEl = null;
   let lastScrollTop = 0;
-  let hidePx = 0;
+  let scrollAccum = 0;
+  let tabsFolded = false;
+  let lastFlipAt = 0;
   let scrollRaf = 0;
-  let snapTimer = 0;
-  function applyTabsHide(px, snap) {
-    hidePx = Math.max(0, Math.min(TAB_H, px));
-    doc.body.classList.toggle('dsh-tavern-tabs-snapping', Boolean(snap));
-    doc.documentElement.style.setProperty('--dsh-tabs-hide', hidePx.toFixed(1) + 'px');
-    doc.documentElement.style.setProperty('--dsh-tabs-hide-ratio', (hidePx / TAB_H).toFixed(3));
-    if (hidePx >= TAB_H - 0.5) doc.body.setAttribute('data-tabs-hidden', '1');
-    else doc.body.removeAttribute('data-tabs-hidden');
+  let cachedHeader = null;
+  function getHeader(scrollEl) {
+    if (cachedHeader && cachedHeader.isConnected) return cachedHeader;
+    const phase = scrollEl && scrollEl.closest ? scrollEl.closest('[data-phase]') : null;
+    cachedHeader = (phase && phase.querySelector('header')) || doc.querySelector('[data-phase] > header, [data-slot="conversation.header"] > header');
+    return cachedHeader;
   }
-  function scheduleSnap() {
-    if (!win) return;
-    if (snapTimer) win.clearTimeout(snapTimer);
-    snapTimer = win.setTimeout(() => {
-      snapTimer = 0;
-      if (hidePx > 0.5 && hidePx < TAB_H - 0.5) {
-        applyTabsHide(hidePx >= TAB_H * 0.45 ? TAB_H : 0, true);
-      }
-    }, 130);
+  function setTabsFolded(next, scrollEl) {
+    if (next === tabsFolded) return;
+    tabsFolded = next;
+    lastFlipAt = Date.now();
+    const header = getHeader(scrollEl);
+    if (!header) return;
+    if (next) header.setAttribute('data-tabs-folded', '1');
+    else header.removeAttribute('data-tabs-folded');
   }
   function handleScrollTarget(el) {
     if (!win || win.innerWidth > 767) {
-      if (hidePx !== 0) applyTabsHide(0, false);
+      if (tabsFolded) setTabsFolded(false, el);
       return;
     }
     const top = Math.max(0, el.scrollTop || 0);
     if (el !== lastScrollEl) {
       lastScrollEl = el;
       lastScrollTop = top;
-      applyTabsHide(0, false);
+      scrollAccum = 0;
+      cachedHeader = null;
+      setTabsFolded(false, el);
       return;
     }
     const delta = top - lastScrollTop;
     lastScrollTop = top;
-    if (top <= 2) {
-      applyTabsHide(0, false);
+    if (top <= 24) {
+      scrollAccum = 0;
+      setTabsFolded(false, el);
       return;
     }
-    if (Math.abs(delta) < 0.2) return;
-    applyTabsHide(hidePx + delta, false);
-    scheduleSnap();
+    // Ignore bottom overscroll bounce
+    if (el.scrollHeight - el.clientHeight - top <= 8 && delta < 0) return;
+    if ((delta > 0 && scrollAccum < 0) || (delta < 0 && scrollAccum > 0)) scrollAccum = 0;
+    scrollAccum += delta;
+    if (Date.now() - lastFlipAt < 260) return;
+    if (!tabsFolded && scrollAccum > 48 && top > 80) {
+      scrollAccum = 0;
+      setTabsFolded(true, el);
+    } else if (tabsFolded && scrollAccum < -28) {
+      scrollAccum = 0;
+      setTabsFolded(false, el);
+    }
   }
   function onScrollCapture(event) {
     const target = event && event.target;
@@ -169,11 +180,8 @@ function installTavernLandingStyles(doc) {
     doc.removeEventListener('scroll', onScrollCapture, true);
     doc.removeEventListener('pointerdown', onTouchPointerDown, true);
     if (scrollRaf && win) { win.cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
-    if (snapTimer && win) { win.clearTimeout(snapTimer); snapTimer = 0; }
-    doc.body.classList.remove('dsh-tavern-tabs-snapping');
-    doc.body.removeAttribute('data-tabs-hidden');
-    doc.documentElement.style.removeProperty('--dsh-tabs-hide');
-    doc.documentElement.style.removeProperty('--dsh-tabs-hide-ratio');
+    if (cachedHeader && cachedHeader.isConnected) cachedHeader.removeAttribute('data-tabs-folded');
+    cachedHeader = null;
     observer.disconnect();
     for (const release of roots.values()) release();
     roots.clear();

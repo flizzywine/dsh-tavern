@@ -155,8 +155,8 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     align-items: center;
     justify-content: center;
   }
-  /* 1:1 scroll-linked overlay view tabs: glides behind _titleRow on GPU transform
-     while [data-conversation-scroll] keeps constant top padding (zero layout jump). */
+  /* Overlay view tabs: pure GPU compositor transform+opacity on header[data-tabs-folded],
+     keeping [data-conversation-scroll] padding-top constant (zero layout shift, zero per-frame style recalc). */
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
     position: absolute;
     top: 100%;
@@ -171,14 +171,15 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
     background: var(--dsw-alias-bg-base);
     border-bottom: 0.5px solid var(--dsw-alias-border-l3);
     will-change: transform, opacity;
-    transform: translate3d(0, calc(-1 * var(--dsh-tabs-hide, 0px)), 0);
-    opacity: calc(1 - var(--dsh-tabs-hide-ratio, 0));
+    transform: translate3d(0, 0, 0);
+    opacity: 1;
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease-out;
   }
-  body.dsh-tavern-shell-active.dsh-tavern-tabs-snapping :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
-    transition: transform 180ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 160ms ease;
-  }
-  body.dsh-tavern-shell-active[data-tabs-hidden="1"] :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header)[data-tabs-folded="1"] [class*="_tabs"] {
+    transform: translate3d(0, -100%, 0);
+    opacity: 0;
     pointer-events: none;
+    transition: transform 240ms cubic-bezier(0.4, 0, 0.2, 1), opacity 160ms ease-in;
   }
   body.dsh-tavern-shell-active [data-phase]:has(> header [class*="_tabs"], > [data-slot="conversation.header"] > header [class*="_tabs"]) [data-conversation-scroll] {
     padding-top: 38px;
