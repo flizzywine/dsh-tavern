@@ -279,7 +279,7 @@ const phoneModCall = (function () {
             return;
         }
         v.frames.push(frame);
-        if (voiced) { v.silence = 0; v.asked = null; v.pauses++; if (c.turn?.held) retract(c); if (c.challenge && ++c.challenge.voiced >= SUSTAIN_FRAMES) interrupt(c, 'sustained'); } else v.silence++;
+        if (voiced) { v.silence = 0; v.asked = null; v.failed = false; v.pauses++; if (c.turn?.held) retract(c); if (c.challenge && ++c.challenge.voiced >= SUSTAIN_FRAMES) interrupt(c, 'sustained'); } else v.silence++;
         if (v.silence < PROBE_FRAMES[0] && v.frames.length - (c.partial?.sent ?? v.frames.length) >= PARTIAL_FRAMES) partialAppend(c);
         if (v.frames.length >= 1000) { finish(c, null, 3); return; }
         if (!v.failed && PROBE_FRAMES.includes(v.silence)) pause(c);
@@ -1098,7 +1098,7 @@ const phoneModCall = (function () {
     async function start({sessionId, contactId, name, at, video = false}) {
         if (call) await end();
         releaseScreen();
-        const c = {id:null, sessionId, contactId, alias:contactId, at, lines:[], turn:null, closed:false, playhead:0, vad:{noise:-60, speech:false, recent:[], preroll:[], frames:[], silence:0, asked:null, pauses:0}};
+        const c = {id:null, sessionId, contactId, alias:contactId, at, lines:[], turn:null, closed:false, playhead:0, vad:{noise:-60, speech:false, failed:false, recent:[], preroll:[], frames:[], silence:0, asked:null, pauses:0}};
         call = c;
         // From dialling to hang-up the call ducks the stage below her voice; a ringback shares the
         // call's voice output (output(c).input), the same bus.

@@ -80,6 +80,9 @@ test('未选卡时按模型名选择默认识别，同名用服务名区分，�
   await next.picker.click()
   const selected = next.page.getByRole('menuitemradio', { checked: true })
   assert.match(await selected.innerText(), /南区服务/)
+  // Re-selecting the already primary service (without legacy final) must not bump revision.
+  await selected.click()
+  assert.equal(next.calls.filter(call => call.method === 'saveSpeechRecognitionService').length, 0)
 })
 
 function byId(a, b) { return a.id.localeCompare(b.id) }
@@ -186,4 +189,20 @@ test('375px 和桌面下识别与全双工控件不遮挡标题，键盘可开�
       await page.getByRole('menuitemradio').first().waitFor({state:'hidden'})
     }
   }
+})
+
+test('全双工保存失败时保留错误提示，即使后续刷新列表也失败', async t => {
+  let reads = 0
+  const ttsCall = async method => {
+    if (method === 'services') {
+      if (++reads === 1) return { configured: [fish('a', false)], running: [] }
+      throw Error('backend offline')
+    }
+    if (method === 'saveService') throw Error('保存全双工失败：余额不足')
+    throw Error(method)
+  }
+  const { page, defaults, picker } = await duplexSettings(t, ttsCall)
+  await picker.click()
+  await page.getByRole('menuitemradio', { name: 'realtime-1-mini', exact: true }).click()
+  await defaults.getByRole('alert').filter({ hasText: '保存全双工失败：余额不足' }).waitFor()
 })

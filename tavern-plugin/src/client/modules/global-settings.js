@@ -193,6 +193,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             return {value:service.id, label};
         });
         async function select(id) {
+            if (id === choices[0]?.id && choices[0]?.final === undefined) return;
             const {key, final, ...service} = choices.find(item => item.id === id);
             setBusy(true);
             setError('');
@@ -200,7 +201,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 setData(await rpc('saveSpeechRecognitionService', {service, primary:true, expectedRevision:data.revision}));
             } catch (err) {
                 setError(recognitionFail(err));
-                if (err.code === 'ASR_SETTINGS_CONFLICT') retry(n => n + 1);
+                if (err?.code === 'ASR_SETTINGS_CONFLICT') retry(n => n + 1);
             } finally { setBusy(false); }
         }
         return h(TavernSettingRow, {...row, note:error, noteRole:'alert'},
@@ -222,7 +223,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             return () => { active = false; off(); };
         }, [tts, busy, revision]);
         const title = t('globalSettings.duplex');
-        const row = {title, help:t('globalSettings.duplexHelp'), className:'dsh-tavern-model-row'};
+        const row = {title, help:t('globalSettings.duplexHelp'), className:'dsh-tavern-model-row', note:error, noteRole:'alert'};
         if (tts && services === undefined) return h(TavernSettingRow, row, '…');
         if (tts && !services) return h(TavernSettingRow, row,
             h('button', {type:'button', className:'dsh-tavern-text-btn', onClick:() => retry(n => n + 1)}, t('globalSettings.duplexRetry')));
@@ -236,10 +237,10 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 for (const {id, kind, label, config, revision} of calls ? services.slice(0, 1) : enabled) {
                     await tts.call('saveService', {id, kind, label, config:{...config, calls}, expectedRevision:revision});
                 }
-            } catch (err) { setError(err.message); }
-            finally { setServices(undefined); setBusy(false); }
+            } catch (err) { setError(String(err?.message || err)); }
+            finally { retry(n => n + 1); setBusy(false); }
         }
-        return h(TavernSettingRow, {...row, note:error, noteRole:'alert'},
+        return h(TavernSettingRow, row,
             h(InlineField, {kind:'menu', label:title, hideLabel:true, className:'dsh-tavern-model-pick', disabled:busy || !tts || !services.length,
                 value:enabled.length ? 'realtime' : '', options:[{value:'', label:t('common.6c14bd7f')}, {value:'realtime', label:'realtime-1-mini'}], onCommit:select}));
     }
