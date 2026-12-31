@@ -11,10 +11,8 @@
 			{ value: "prefix", label: (globalThis.__dshTavernT?.("worldbookDetail.channelPrefix") ?? "注入头部") },
 			{ value: "tail", label: (globalThis.__dshTavernT?.("worldbookDetail.channelTail") ?? "注入尾部") }
 		];
-		const WORLD_BOOK_CHANNEL_LABELS = {
-			prefix: (globalThis.__dshTavernT?.("worldbookDetail.channelPrefix") ?? "注入头部"),
-			tail: (globalThis.__dshTavernT?.("worldbookDetail.channelTail") ?? "注入尾部")
-		};
+		const WORLD_BOOK_CHANNEL_CHOICES = WORLD_BOOK_CHANNEL_OPTIONS.map(({ value, label }) => [value, label]);
+		const WORLD_BOOK_CHANNEL_LABELS = Object.fromEntries(WORLD_BOOK_CHANNEL_CHOICES);
 		const WORLD_BOOK_CHANNEL_INHERIT = "";
 		const WORLD_BOOK_CHANNEL_LOCKED_HINT = (globalThis.__dshTavernT?.("worldbookDetail.channelLockedTailHint") ?? "内容含变量、模板或随机，每轮会变化，仅支持注入尾部。");
 		const WORLD_BOOK_CHANNEL_HINTS = {
@@ -921,19 +919,6 @@
 				props.error ? h(ui.HintLine, { text: props.error }) : null,
 				(record.view.diagnostics || []).map(function (item, index) { return h(ui.HintLine, { key: "d" + index, text: item.message }); }));
 			// ---- 设置 and 人物卡
-			const channelGroupKeys = function (event) {
-				if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
-				const buttons = event.currentTarget && event.currentTarget.querySelectorAll ? Array.from(event.currentTarget.querySelectorAll("button")) : [];
-				if (!buttons.length) return;
-				const active = typeof document !== "undefined" ? document.activeElement : null;
-				const at = Math.max(0, buttons.indexOf(active));
-				const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
-					: (at + (event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : buttons.length - 1)) % buttons.length;
-				event.preventDefault();
-				const chosen = WORLD_BOOK_CHANNEL_OPTIONS[next];
-				if (chosen && pending === 0) applyBookChannel(chosen.value);
-				if (buttons[next] && buttons[next].focus) buttons[next].focus();
-			};
 			function applyBatchOperations(operations) {
 				if (deletingRef.current || !mountedRef.current || !operations || !operations.length) return;
 				return persist({ operations: operations }, function (base) {
@@ -959,15 +944,10 @@
 						key: "channel", label: (globalThis.__dshTavernT?.("worldbookDetail.7649917f") ?? "注入位置"),
 						help: h(HelpTip, { label: (globalThis.__dshTavernT?.("worldbookDetail.6dd1e0cf") ?? "整本注入位置 说明") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("worldbookDetail.c9643c9c", { p0: WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] }) : ("设置本书常驻条目的全局默认注入位置（选「跟随当前世界书全局设置」的常驻条目会自动跟随；单独覆盖过的条目保留自身设置）。当前默认：" + WORLD_BOOK_CHANNEL_LABELS[currentBookChannel] + "。非常驻条目统一在命中触发词后注入尾部。")))
 					}, h("div", { className: "dsh-wbd-channel-row" },
-						h("div", { className: "ap-segmented dsh-wbd-channel-seg", role: "group", "aria-label": (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"), onKeyDown: channelGroupKeys },
-							WORLD_BOOK_CHANNEL_OPTIONS.map(function (option) {
-								return h("button", {
-									key: option.value, type: "button", className: "dsh-wbd-channel-opt",
-									"aria-pressed": currentBookChannel === option.value,
-									disabled: pending > 0 || undefined,
-									onClick: function () { applyBookChannel(option.value); }
-								}, option.label);
-							})),
+						h(Segmented, {
+							className: "dsh-wbd-channel-seg", label: (globalThis.__dshTavernT?.("worldbookDetail.9a662570") ?? "整本注入位置"),
+							options: WORLD_BOOK_CHANNEL_CHOICES, value: currentBookChannel, busy: pending > 0, onChange: applyBookChannel
+						}),
 						h("button", {
 							type: "button",
 							className: "dsh-wbd-batch-btn",

@@ -23,6 +23,34 @@ async function desktopPage(t) {
   return page
 }
 
+test('标签和分段选择在选项禁用时仍有一个 Tab 入口，方向键跳过禁用项', async t => {
+  const page = await desktopPage(t)
+  await page.evaluate(() => {
+    const options = [['a', '甲'], ['b', '乙', true], ['c', '丙']]
+    const items = options.map(([id, label, disabled]) => ({ id, label, disabled }))
+    function Choice({ control }) {
+      const [value, onChange] = React.useState('b')
+      return React.createElement(control, { items, options, value, onChange })
+    }
+    modules['react-dom/client'].createRoot(document.querySelector('main')).render(
+      [DshTabs, Segmented].map((control, key) => React.createElement(Choice, { key, control })))
+  })
+  for (const role of ['tab', 'radio']) {
+    const buttons = page.getByRole(role)
+    await buttons.first().waitFor()
+    assert.deepEqual(await buttons.evaluateAll(list => list.map(el => el.tabIndex)), [0, -1, -1])
+    await buttons.first().press('ArrowRight')
+    const chosen = role === 'tab' ? 'aria-selected' : 'aria-checked'
+    for (const [key, index] of [['ArrowRight', 2], ['End', 0], ['Home', 2]]) {
+      const current = buttons.nth(index)
+      assert.equal(await current.getAttribute(chosen), 'true')
+      assert.ok(await current.evaluate(el => document.activeElement === el && el.tabIndex === 0))
+      await page.keyboard.press(key)
+    }
+    assert.equal(await buttons.first().getAttribute(chosen), 'true')
+  }
+})
+
 test('桌面开始页按栏宽排列、合并同名插件组，窗口切换不丢搜索和键盘操作', async t => {
   const page = await desktopPage(t)
   await page.evaluate(() => {

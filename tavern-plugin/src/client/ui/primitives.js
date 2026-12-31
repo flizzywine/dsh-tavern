@@ -684,6 +684,29 @@ function attachDomSlidingIndicator(container, options) {
     return { update: update, dispose: dispose };
 }
 
+// Tabs and single-choice rows share one Tab stop. Use item positions for
+// keyboard focus so ids need not be CSS selectors and disabled items are skipped.
+function dshChoiceNavigation(count, selected, disabledAt, select, vertical = false) {
+    const enabled = [];
+    for (let i = 0; i < count; i++) if (!disabledAt(i)) enabled.push(i);
+    const stop = enabled.includes(selected) ? selected : enabled[0];
+    function onKeyDown(event) {
+        if (!enabled.length || event.defaultPrevented || event.nativeEvent?.isComposing) return;
+        const at = enabled.indexOf(stop);
+        let next;
+        if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = enabled.length - 1;
+        else if (event.key === "ArrowRight" || (vertical && event.key === "ArrowDown")) next = at + 1;
+        else if (event.key === "ArrowLeft" || (vertical && event.key === "ArrowUp")) next = at - 1;
+        else return;
+        event.preventDefault();
+        const index = enabled[(next + enabled.length) % enabled.length];
+        event.currentTarget.querySelectorAll(":scope > button")[index]?.focus();
+        if (index !== selected) select(index);
+    }
+    return { stop, onKeyDown };
+}
+
 function DshTabs(props) {
     const h = React.createElement;
     const p = props || {};
@@ -694,22 +717,8 @@ function DshTabs(props) {
         selector: 'button[aria-selected="true"]',
         deps: [items.length],
     });
-    function onKeyDown(event) {
-        if (!items.length) return;
-        const enabled = items.filter(item => !item.disabled);
-        if (!enabled.length) return;
-        const idx = enabled.findIndex(item => item.id === p.value);
-        let next = null;
-        if (event.key === "ArrowRight") next = enabled[(idx + 1 + enabled.length) % enabled.length];
-        else if (event.key === "ArrowLeft") next = enabled[(idx - 1 + enabled.length) % enabled.length];
-        else if (event.key === "Home") next = enabled[0];
-        else if (event.key === "End") next = enabled[enabled.length - 1];
-        if (!next) return;
-        event.preventDefault();
-        if (typeof p.onChange === "function") p.onChange(next.id);
-        const btn = listRef.current && listRef.current.querySelector('[data-dsh-tab="' + String(next.id).replace(/"/g, '\\"') + '"]');
-        if (btn && typeof btn.focus === "function") btn.focus();
-    }
+    const { stop, onKeyDown } = dshChoiceNavigation(items.length, items.findIndex(item => item.id === p.value),
+        i => items[i].disabled, i => p.onChange?.(items[i].id));
     const cls = ["dsh-ui-tabs", p.className || ""].filter(Boolean).join(" ");
     return h("div", {
         ref: listRef,
@@ -717,7 +726,7 @@ function DshTabs(props) {
         role: "tablist",
         "aria-label": p.label || p["aria-label"],
         onKeyDown,
-    }, sliding.element, items.map(item => {
+    }, sliding.element, items.map((item, index) => {
         const selected = item.id === p.value;
         return h("button", {
             key: item.id,
@@ -725,7 +734,7 @@ function DshTabs(props) {
             role: "tab",
             "data-dsh-tab": item.id,
             "aria-selected": selected,
-            tabIndex: selected ? 0 : -1,
+            tabIndex: index === stop ? 0 : -1,
             disabled: Boolean(item.disabled),
             className: "dsh-ui-tab" + (selected ? " is-active" : ""),
             onClick: () => { if (!item.disabled && typeof p.onChange === "function") p.onChange(item.id); },

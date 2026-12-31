@@ -723,23 +723,21 @@ function Segmented(props) {
         selector: 'button[aria-pressed="true"]',
         deps: [options.length],
     });
-    const live = options.filter(o => !(p.disabled || o[2])), stop = options.some(o => o[0] === value) ? value : live[0] && live[0][0];
-    const keys = e => {
-        if (p.onKeyDown) p.onKeyDown(e);
-        const at = live.findIndex(o => o[0] === value), n = live.length;
-        if (e.defaultPrevented || !n) return;
-        const next = { ArrowRight: at + 1, ArrowDown: at + 1, ArrowLeft: at - 1, ArrowUp: at - 1, Home: 0, End: n - 1 }[e.key];
-        if (next === undefined) return;
-        e.preventDefault();
-        const v = live[(next + n) % n][0];
-        if (v !== value) p.onChange(v);
-        const i = options.findIndex(o => o[0] === v), buttons = e.currentTarget && e.currentTarget.querySelectorAll ? e.currentTarget.querySelectorAll("button") : null;
-        if (buttons && buttons[i] && buttons[i].focus) buttons[i].focus();
-    };
-    return h("div", { ref: segRef, className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""), role: "radiogroup", "aria-label": p.label, onKeyDown: keys },
+    // During an optimistic write leave the focused radio mounted and focusable.
+    // A permanently disabled option still uses the native disabled attribute.
+    const nav = dshChoiceNavigation(options.length, options.findIndex(o => o[0] === value),
+        i => p.disabled || options[i][2], i => p.onChange(options[i][0]), true);
+    function keys(event) {
+        p.onKeyDown?.(event);
+        if (!p.busy) nav.onKeyDown(event);
+    }
+    return h("div", { ref: segRef, className: (p.base || "ap-segmented") + (p.className ? " " + p.className : ""),
+        role: "radiogroup", "aria-label": p.label, "aria-busy": p.busy || undefined, onKeyDown: keys },
         sliding.element,
-        options.map(([v, text, off, title, extra]) => h("button", { key: String(v), type: "button", role: "radio", "aria-checked": value === v, "aria-pressed": value === v,
-            tabIndex: v === stop ? 0 : -1, disabled: p.disabled || off || undefined, title, ...extra, onClick: () => { if (value !== v) p.onChange(v); } }, text)));
+        options.map(([v, text, off, title, extra], i) => h("button", { key: String(v), type: "button", role: "radio",
+            "aria-checked": value === v, "aria-pressed": value === v, "aria-disabled": p.busy || undefined,
+            tabIndex: i === nav.stop ? 0 : -1, disabled: p.disabled || off || undefined, title, ...extra,
+            onClick: () => { if (!p.busy && value !== v) return p.onChange(v); } }, text)));
 }
 // the one slider — a track (role=slider) with a fill and a thumb, the
 // reading beside it. <Slider value min max step label valueText output onChange onCommit reset skin className disabled>
