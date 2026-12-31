@@ -3,6 +3,10 @@
 const MAX_TURNS = 512
 const MAX_CHANGES = 4096
 
+export function readSystemHash(value) {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value) ? value : undefined
+}
+
 export function tailHistoryBefore(previous, nextEntries) {
   if (!previous?.storyTip) return []
   const before = previous.sentTailEntries
@@ -18,6 +22,7 @@ export function tailHistoryBefore(previous, nextEntries) {
     id: previous.storyTip,
     turnSeq: previous.turnSeq,
     accumulatedTailChars: previous.accumulatedTailChars,
+    ...(previous.lastSystemHash ? { lastSystemHash: previous.lastSystemHash } : {}),
     changes,
   }]
   let count = changes.length
@@ -36,6 +41,8 @@ export function readTailHistory(raw) {
     if (!entry || typeof entry.id !== 'string' || !Number.isSafeInteger(entry.turnSeq) || entry.turnSeq < 1
       || !Number.isSafeInteger(entry.accumulatedTailChars) || entry.accumulatedTailChars < 0
       || !Array.isArray(entry.changes)) return []
+    // Older v3 snapshots can restore tail entries without proving system delivery.
+    if (entry.lastSystemHash !== undefined && !readSystemHash(entry.lastSystemHash)) delete entry.lastSystemHash
     count += entry.changes.length
     if (count > MAX_CHANGES) return []
     for (const pair of entry.changes) {
@@ -50,6 +57,17 @@ export function readTailHistory(raw) {
 }
 
 export function tailStateAfter(previous, retainedId) {
+  if (!previous || typeof retainedId !== 'string' || !retainedId) return null
+  if (previous.storyTip === retainedId && Number.isSafeInteger(previous.turnSeq) && previous.turnSeq >= 1) {
+    return {
+      storyTip: retainedId,
+      turnSeq: previous.turnSeq,
+      accumulatedTailChars: previous.accumulatedTailChars || 0,
+      lastSystemHash: previous.lastSystemHash,
+      sentTailEntries: { ...previous.sentTailEntries },
+      tailHistory: previous.tailHistory || [],
+    }
+  }
   const history = previous.tailHistory || []
   const index = history.findIndex(entry => entry.id === retainedId)
   if (index < 0) return null
@@ -60,6 +78,6 @@ export function tailStateAfter(previous, retainedId) {
       else sentTailEntries[key] = value
     }
   }
-  const { turnSeq, accumulatedTailChars } = history[index]
-  return { storyTip: retainedId, turnSeq, accumulatedTailChars, sentTailEntries, tailHistory: history.slice(index + 1) }
+  const { turnSeq, accumulatedTailChars, lastSystemHash } = history[index]
+  return { storyTip: retainedId, turnSeq, accumulatedTailChars, lastSystemHash, sentTailEntries, tailHistory: history.slice(index + 1) }
 }

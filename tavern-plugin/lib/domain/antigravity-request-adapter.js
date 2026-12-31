@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { readTailHistory, tailHistoryBefore, tailStateAfter } from './antigravity-tail-history.js'
+import { readSystemHash, readTailHistory, tailHistoryBefore, tailStateAfter } from './antigravity-tail-history.js'
 import receipts from './writing-material-receipts.cjs'
 
 const { tavernWritingReceiptSections } = receipts
@@ -923,7 +923,7 @@ function hydrateLineageMap(lineageFile) {
     const historyHashes = Array.isArray(entry.historyHashes)
       ? entry.historyHashes.filter(h => typeof h === 'string')
       : []
-    const lastSystemHash = typeof entry.lastSystemHash === 'string' ? entry.lastSystemHash : undefined
+    const lastSystemHash = readSystemHash(entry.lastSystemHash)
     const lineageId = typeof entry.lineageId === 'string' && entry.lineageId !== '' ? entry.lineageId : undefined
     const turnSeq = Number.isInteger(entry.turnSeq) && entry.turnSeq >= 0 ? entry.turnSeq : 0
     const lastActivityAt = Number.isFinite(entry.lastActivityAt) && entry.lastActivityAt > 0 ? entry.lastActivityAt : 0
@@ -1163,11 +1163,17 @@ function rememberSession(state, key, entry) {
 
 function mergeConsecutiveTavernUsers(messages) {
   const normalized = []
+  // Track edits in historyHashes coordinates without adding metadata to the wire.
+  let lastEditedIndex = -1
+  const push = (message, edited = message.source?.storyEdited === true) => {
+    if (edited) lastEditedIndex = normalized.length
+    normalized.push(message)
+  }
   let idx = 0
   while (idx < messages.length) {
     const current = messages[idx]
     if (current.role !== 'user' || isToolResultMessage(current)) {
-      normalized.push(current)
+      push(current)
       idx += 1
       continue
     }
@@ -1178,13 +1184,14 @@ function mergeConsecutiveTavernUsers(messages) {
       end += 1
     }
     if (hasTavernBlock) {
-      normalized.push(mergeUserMessages(messages.slice(idx, end)))
+      const group = messages.slice(idx, end)
+      push(mergeUserMessages(group), group.some(m => m.source?.storyEdited === true))
     } else {
-      for (let j = idx; j < end; j += 1) normalized.push(messages[j])
+      for (let j = idx; j < end; j += 1) push(messages[j])
     }
     idx = end
   }
-  return normalized
+  return { messages: normalized, lastEditedIndex }
 }
 
 function extractShortLabel(text, fallback) {
@@ -1752,7 +1759,7 @@ export function projectAntigravityRequest(
     && lastRawAssistantIdx >= 0
     && !hasToolCallBlocks(nonSystem[lastRawAssistantIdx])
 
-  const normalizedHistory = mergeConsecutiveTavernUsers(historyRaw)
+  const { messages: normalizedHistory, lastEditedIndex } = mergeConsecutiveTavernUsers(historyRaw)
   const lastAssistantIdx = normalizedHistory.length - 1
 
   // 3) Persistent lineage tracking + Idle-Aware Epoch Rebase for main foreground chat sessions.
@@ -1785,12 +1792,9 @@ export function projectAntigravityRequest(
       const historyHashes = normalizedHistory.map(hashMessage)
       historyHashCount = historyHashes.length
       const hasPoisonedAssistant = lastAssistantIdx >= 0 && isAgySafetyBannerMessage(normalizedHistory[lastAssistantIdx])
-      // The last completed pair has never appeared in historyHashes yet.
-      // Check it before merging player text with worldbook injections.
-      const editedLatest = isTavernGame && existing && historyHashes.length > existing.historyHashes.length
-        && historyRaw.slice(historyRaw.findLastIndex((m, i) => i < lastRawAssistantIdx && m.role === 'assistant') + 1)
-          .some(m => m.source?.storyEdited === true)
-      const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant || editedLatest
+      // A provider switch can leave several completed pairs outside the hashed prefix.
+      const editedSuffix = isTavernGame && existing && lastEditedIndex >= existing.historyHashes.length
+      const forceNewLineage = hasExplicitRegenMarker || hasPoisonedAssistant || editedSuffix
       // Provider-side conversation state is model-scoped. Switching models must
       // mint a new lineage so the new model receives the full story history.
       const modelChanged = existing !== undefined
@@ -1950,7 +1954,7 @@ export function projectAntigravityRequest(
         if (!retained) return
         const seq = retained.turnSeq + 1
         const projected = projectTail(retained.sentTailEntries, seq, false)
-        const tail = !forwardSystemPrompt && effectiveSystem
+        const tail = fallbackSystemHash && retained.lastSystemHash !== fallbackSystemHash
           ? prependSystemToTrailingUser(projected.messages, effectiveSystem)
           : projected.messages
         const last = tail.at(-1)
@@ -1961,6 +1965,7 @@ export function projectAntigravityRequest(
           commit() {
             if (state.sessions.get(rawSessionId) !== lineageEntry) return
             lineageEntry.turnSeq = seq
+            lineageEntry.lastSystemHash = forwardSystemPrompt ? undefined : fallbackSystemHash ?? retained.lastSystemHash
             lineageEntry.accumulatedTailChars = retained.accumulatedTailChars + addedTailChars
             lineageEntry.sentTailEntries = nextSentTailEntries
             lineageEntry.tailHistory = tailHistoryBefore(retained, nextSentTailEntries)
@@ -1975,7 +1980,7 @@ export function projectAntigravityRequest(
       Object.defineProperty(agyStoryTurn, 'tailAfter', { value: tailAfter })
     }
   } else {
-    const normalizedTrailing = mergeConsecutiveTavernUsers(trailingRaw)
+    const { messages: normalizedTrailing } = mergeConsecutiveTavernUsers(trailingRaw)
     normalizedMessages = normalizedHistory.concat(normalizedTrailing)
     const volatileDynamicTexts = volatileDynamicUnits.map(unit => unit.text)
     if (isContinuation) {
@@ -2048,15 +2053,19 @@ export function projectAntigravityRequest(
     ? Boolean(state.isForwardSystemPromptEnabled({ ctx, dshHome: resolvedHome }))
     : detectAgyForwardSystemPrompt({ ctx, dshHome: resolvedHome })
 
-  if (!contextToolActive && purpose === undefined && effectiveSystem !== '' && !forwardSystemPrompt) {
-    const sysHash = sha256(effectiveSystem)
-    if (!lineageEntry || lineageEntry.lastSystemHash !== sysHash) {
-      finalMessages = prependSystemToTrailingUser(normalizedMessages, effectiveSystem)
-      if (lineageEntry) {
-        lineageEntry.lastSystemHash = sysHash
-        persistLineageState(state)
-      }
+  const fallbackSystemHash = !contextToolActive && purpose === undefined && effectiveSystem !== '' && !forwardSystemPrompt
+    ? sha256(effectiveSystem) : undefined
+  if (fallbackSystemHash && lineageEntry?.lastSystemHash !== fallbackSystemHash) {
+    finalMessages = prependSystemToTrailingUser(normalizedMessages, effectiveSystem)
+    // Record the full retry by default. A confirmed rewind replaces it in commit().
+    if (lineageEntry) {
+      lineageEntry.lastSystemHash = fallbackSystemHash
+      persistLineageState(state)
     }
+  } else if (forwardSystemPrompt && !contextToolActive && !isToolLoopStep && lineageEntry?.lastSystemHash) {
+    // Switching back from native forwarding must re-seed the fallback.
+    lineageEntry.lastSystemHash = undefined
+    persistLineageState(state)
   }
 
   // 6) Protocol switches for dsh-agy-link. Tavern compaction keeps the host's `compaction`

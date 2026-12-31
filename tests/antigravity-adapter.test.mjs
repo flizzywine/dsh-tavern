@@ -1507,6 +1507,113 @@ test('edits to the most recently completed pair trigger one rewind before the ne
   }
 })
 
+for (const [edit, merged] of [['user', false], ['assistant', false], ['user', true], ['assistant', true], ['none', true]]) {
+  test(`story rewind: provider gap (edit: ${edit}, merged: ${merged})`, t => {
+    const dshHome = mkdtempSync(join(tmpdir(), 'tavern-edit-gap-'))
+    t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+    const state = createAntigravityAdapterState({ dshHome, isForwardSystemPromptEnabled: () => true })
+    const rows = []
+    const send = (input, provider = 'antigravity') => projectAntigravityRequest({
+      sessionId: 'gap', provider, model: provider === 'antigravity' ? 'model-a' : 'model-b',
+      messages: [...projectChatHistoryMessages({ chat: { mode: 'story', messages: rows } }), msg('user', input)],
+    }, state, { isTavernGame: true })
+    const worldbookEntries = merged ? [{ ref: 'rule', text: 'fictional rule' }] : []
+    // This edit is already in the hashed prefix. An injected user block makes
+    // raw indices diverge from normalized indices before the next edit.
+    rows.push({ role: 'user', text: 'old' }, { role: 'assistant', text: 'revised', storyEdited: true, worldbookEntries })
+    const first = send('original')
+    if (merged) rows.push({ role: 'user', text: 'part one' })
+    rows.push({ role: 'user', text: edit === 'user' ? 'revised player' : 'original', storyEdited: edit === 'user' },
+      { role: 'assistant', text: edit === 'assistant' ? 'revised reply' : 'reply', storyEdited: edit === 'assistant', worldbookEntries })
+    send('elsewhere', 'other')
+    rows.push({ role: 'user', text: 'elsewhere' }, { role: 'assistant', text: 'other reply' })
+    const back = send('back')
+    if (merged) {
+      const group = back.messages.find(m => m.role === 'user' && m.content[0].text.includes('part one'))
+      assert.match(group.content[0].text, /fictional rule/)
+    }
+    assert.deepEqual(back.agyStoryTurn.rewind, edit === 'none' ? undefined : { lineage: '', tip: first.agyStoryTurn.id })
+    assert.equal(getAntigravityCacheMeta(back).reusedSession, edit === 'none')
+    rows.push({ role: 'user', text: 'back' }, { role: 'assistant', text: 'continued' })
+    const next = send('next')
+    assert.equal(next.agyStoryTurn.rewind, undefined)
+    assert.equal(getAntigravityCacheMeta(next).reusedSession, true)
+  })
+}
+
+test('story rewind: a second assistant row does not hide an earlier edit from a legacy session', t => {
+  const dshHome = mkdtempSync(join(tmpdir(), 'tavern-edit-legacy-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const lineageFile = join(dshHome, 'lineage.json')
+  writeFileSync(lineageFile, JSON.stringify({ version: 3, sessions: {
+    story: { gen: 0, model: 'model-a', historyHashes: [], turnSeq: 1 },
+  } }))
+  const state = createAntigravityAdapterState({ dshHome, lineageFile, isForwardSystemPromptEnabled: () => true })
+  const history = projectChatHistoryMessages({ chat: { mode: 'story', messages: [
+    { role: 'user', text: 'start' },
+    { role: 'assistant', text: 'revised reply', storyEdited: true },
+    { role: 'assistant', text: 'continuation' },
+  ] } })
+  const result = projectAntigravityRequest({
+    sessionId: 'story', provider: 'antigravity', model: 'model-a', messages: [...history, msg('user', 'next')],
+  }, state, { isTavernGame: true })
+  assert.equal(result.agyStoryTurn.rewind, undefined, 'the legacy cache has no confirmed turn reference')
+  assert.equal(getAntigravityCacheMeta(result).reusedSession, false)
+  assert.match(result.agySessionLineage, /^g1-/)
+})
+
+const personaA = 'fictional persona A', personaB = 'fictional persona B'
+for (const [scenario, discarded, current, prepend, next] of [
+  ['unchanged', personaA, personaA, false, personaA],
+  ['back to A', personaB, personaA, false, personaB],
+  ['switch to B', personaB, personaB, true, personaB],
+  ['empty', personaB, '', false, personaA],
+  ['legacy', personaA, personaA, true, personaA],
+  ['native', personaB, personaA, false, personaA],
+]) {
+  test(`story rewind: system fallback after restart (${scenario})`, t => {
+    const dshHome = mkdtempSync(join(tmpdir(), 'tavern-rewind-system-'))
+    t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+    const lineageFile = join(dshHome, 'lineage.json')
+    const native = scenario === 'native'
+    const restart = () => createAntigravityAdapterState({ dshHome, lineageFile, isForwardSystemPromptEnabled: () => native })
+    let state = restart()
+    const history = []
+    const send = (system, player) => projectAntigravityRequest({
+      sessionId: 'story', provider: 'antigravity', model: 'model-a', system,
+      messages: [...history, msg('user', player)],
+    }, state, { isTavernGame: true })
+    const text = req => req.messages.at(-1).content[0].text
+    const full = (system, player) => system && !native ? `System instructions:\n${system}\n\n${player}` : player
+    const first = send(personaA, 'private input')
+    history.push(msg('user', 'private input'), msg('assistant', 'private reply'))
+    send(discarded, 'second')
+    const saved = readFileSync(lineageFile, 'utf8')
+    assert.doesNotMatch(saved, /fictional persona|private input|private reply/)
+    const cache = JSON.parse(saved)
+    assert.equal(cache.version, 3)
+    if (scenario === 'legacy') {
+      // Old v3 knows the latest system but has no evidence for the retained turn.
+      const { id, turnSeq, accumulatedTailChars, changes } = cache.sessions.story.tailHistory[0]
+      cache.sessions.story.tailHistory = [{ id, turnSeq, accumulatedTailChars, changes }]
+      writeFileSync(lineageFile, JSON.stringify(cache))
+    }
+    state = restart()
+    const regen = send(current, 'second')
+    assert.equal(text(regen), full(current, 'second'), 'old bridges still get the complete request')
+    const compact = regen.agyStoryTurn.tailAfter(first.agyStoryTurn.id, text(regen))
+    assert.equal(compact.text, prepend ? full(current, 'second') : 'second')
+    compact.commit()
+    state = restart()
+    history.push(msg('user', 'second'), msg('assistant', 'replacement'))
+    const confirmed = current || personaA
+    assert.equal(text(send(next, 'next')), next === confirmed ? 'next' : full(next, 'next'))
+    history.push(msg('user', 'next'), msg('assistant', 'answer'))
+    const different = next === personaA ? personaB : personaA
+    assert.equal(text(send(different, 'later')), full(different, 'later'), 'never suppress a changed system')
+  })
+}
+
 test('原地回退按保留轮次恢复尾部水印，连续重生成不推迟长预设刷新', () => {
   const dir = mkdtempSync(join(tmpdir(), 'tavern-tail-rewind-'))
   try {
@@ -1618,4 +1725,67 @@ test('酒馆流转发保留本地回退回调，完成日志采用确认后的�
   assert.equal(logged.at(-1).antigravityCache.reusedSession, false)
   assert.equal(completed.antigravityCache.reusedSession, true)
   assert.equal(completed.antigravityCache.tailSkippedUnits, 1)
+})
+
+test('story rewind: a fresh retry remembers its full system after restart without commit', t => {
+  const dshHome = mkdtempSync(join(tmpdir(), 'tavern-rewind-retry-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const restart = () => createAntigravityAdapterState({
+    dshHome, lineageFile: join(dshHome, 'lineage.json'), isForwardSystemPromptEnabled: () => false,
+  })
+  const history = []
+  const send = (state, player) => projectAntigravityRequest({
+    sessionId: 'story', provider: 'antigravity', model: 'model-a', system: personaA,
+    messages: [...history, msg('user', player)],
+  }, state, { isTavernGame: true })
+  const state = restart()
+  const first = send(state, 'first')
+  history.push(msg('user', 'first'), msg('assistant', 'reply'))
+  send(state, 'second')
+  const retry = send(state, 'second')
+  const full = retry.messages.at(-1).content[0].text
+  assert.equal(full, `System instructions:\n${personaA}\n\nsecond`)
+  // The bridge previews a rewind but sends the full request on a new conversation instead.
+  assert.equal(retry.agyStoryTurn.tailAfter(first.agyStoryTurn.id, full).text, 'second')
+  history.push(msg('user', 'second'), msg('assistant', 'replacement'))
+  const next = send(restart(), 'next')
+  assert.equal(next.agySessionLineage, retry.agySessionLineage)
+  assert.equal(next.messages.at(-1).content[0].text, 'next')
+})
+
+test('story rewind: provider-gap suffix edit restores retained storyTip state', t => {
+  const dshHome = mkdtempSync(join(tmpdir(), 'tavern-rewind-tip-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const state = createAntigravityAdapterState({
+    dshHome, lineageFile: join(dshHome, 'lineage.json'), isForwardSystemPromptEnabled: () => false,
+  })
+  const rule = msg('user', '尾部规则', { kind: 'plugin:dsh-tavern', form: 'writing-rules' })
+  const firstHistory = [msg('user', 'first')]
+  const first = projectAntigravityRequest({
+    sessionId: 'story', provider: 'antigravity', model: 'model-a', system: personaA,
+    messages: [...firstHistory, rule],
+  }, state, { isTavernGame: true })
+  const gapEdited = projectChatHistoryMessages({ chat: { mode: 'story', messages: [
+    { role: 'user', text: 'first' },
+    { role: 'assistant', text: 'agy reply' },
+    { role: 'user', text: 'gap user' },
+    { role: 'assistant', text: 'edited other provider reply', storyEdited: true },
+  ] } })
+  const switched = projectAntigravityRequest({
+    sessionId: 'story', provider: 'antigravity', model: 'model-a', system: personaA,
+    messages: [...gapEdited, msg('user', 'after gap'), rule],
+  }, state, { isTavernGame: true })
+  const full = switched.messages.at(-1).content[0].text
+  assert.equal(switched.agyStoryTurn.rewind?.tip, first.agyStoryTurn.id)
+  assert.match(full, /^System instructions:/)
+  const compact = switched.agyStoryTurn.tailAfter(first.agyStoryTurn.id, full)
+  assert.ok(compact, 'must restore state when the retained turn is previous.storyTip itself')
+  assert.doesNotMatch(compact.text, /System instructions:/)
+  assert.doesNotMatch(compact.text, /尾部规则/)
+  assert.match(compact.text, /after gap/)
+  compact.commit()
+  assert.equal(getAntigravityCacheMeta(switched).turnSeq, 2)
+  assert.equal(getAntigravityCacheMeta(switched).tailSkippedUnits, 1)
+  assert.equal(switched.agyStoryTurn.tailAfter(undefined, full), undefined)
+  assert.equal(switched.agyStoryTurn.tailAfter('', full), undefined)
 })
