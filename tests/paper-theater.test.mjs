@@ -11,6 +11,8 @@ import { createPaperTheater } from '../tavern-plugin/lib/paper-theater/service.j
 import { createPrintsPackManager } from '../tavern-plugin/lib/paper-theater/prints-pack.js'
 import { packPaperTheaterArchive, unpackPaperTheaterArchive, PAPER_PACK_FORMAT } from '../tavern-plugin/lib/paper-theater/pack.js'
 import { compileReading, splitReading, marker, SCENES, FIXED_IMAGE_TEMPLATES } from '../tavern-plugin/lib/paper-theater/contract.js'
+import { readTavernClientAsset } from '../tavern-plugin/lib/domain/tavern-client-assets.js'
+import { artworkKey } from '../tavern-plugin/src/client/paper/props/original/prepare.js'
 import { matchPrintEntry } from '../tavern-plugin/src/client/paper/props/original/prints.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
@@ -1022,6 +1024,24 @@ test('选表面纹理或底图后，火漆信、船票、航海图、塔罗牌�
   assert.deepEqual(errors, [])
 })
 
+test('主视觉只用于对应的道具、牌名和默认材质，尊重自选图与自定义徽记', async () => {
+  const items = []
+  for (const group of ['reading', 'basic']) {
+    const file = new URL('../tavern-plugin/lib/paper-theater/' + group + '.json', import.meta.url)
+    items.push(...JSON.parse(await readFile(file, 'utf8')).items)
+  }
+  const expected = { watch: 'watch', tarot: 'star', scroll: 'scroll', map: 'map', diary: 'diary', letter: 'seal' }
+  for (const [template, key] of Object.entries(expected)) {
+    const item = items.find(i => i.template === template)
+    const block = { item, fields: item.sample }
+    assert.equal(artworkKey({ block }), key)
+    assert.equal(artworkKey({ block: { ...block, image: { src: '/author.webp' } } }), '')
+    assert.equal(artworkKey({ block: { ...block, props: { skin: 'midnight-foil' } } }), '')
+    if (template === 'tarot') assert.equal(artworkKey({ block: { ...block, fields: ['月亮'] } }), '')
+    if (template === 'watch') assert.equal(artworkKey({ block, props: { skin: { emblem: 'anchor' } } }), '')
+  }
+})
+
 async function openPrintPage(t) {
   const service = await makeHarness(t)
   const { chromium } = await import('playwright')
@@ -1036,6 +1056,10 @@ async function openPrintPage(t) {
   await page.route('http://prints.test/', route =>
     route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><main style="max-width:720px;margin:auto"></main>' })
   )
+  await page.route('http://prints.test/api/dsh-tavern/client-assets/paper/**', async route => {
+    const asset = await readTavernClientAsset(new URL(route.request().url()).pathname)
+    return asset ? route.fulfill({ contentType: asset.mediaType, body: asset.body }) : route.fulfill({ status: 404 })
+  })
   await page.route('http://prints.test/api/dsh-tavern/paper-media**', async route => {
     const p = new URL(route.request().url()).searchParams
     const name = p.get('print')
@@ -1053,6 +1077,28 @@ async function openPrintPage(t) {
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   return { page, errors, printHits }
 }
+
+test('原配怀表使用船纹表盖，表盘缺失时整套回退，开盖和铭文仍可用', browser, async t => {
+  for (const missing of [false, true]) {
+    const { page, errors, printHits } = await openPrintPage(t)
+    page.setDefaultTimeout(6000)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    if (missing) await page.route('**/art-dial.webp', route => route.fulfill({ status: 404 }))
+    await page.evaluate(() => {
+      paper.mountCard(document.querySelector('main'), { block: {
+        item: { template: 'watch', skin: '古旧黄铜' }, fields: ['怀表', '23:40:00', '一路平安', '父亲']
+      } })
+    })
+    const watch = page.locator('.pt-watch')
+    await watch.locator('canvas').waitFor()
+    assert.equal(printHits.some(name => name.startsWith('watch-')), missing)
+    await watch.getByText('按下表冠', { exact: true }).click()
+    await watch.getByText('掀开表盖', { exact: true }).click()
+    await watch.locator('summary').click()
+    await watch.getByText('一路平安', { exact: true }).waitFor()
+    assert.deepEqual(errors, [])
+  }
+})
 
 test('按需加载时首次点航图即展开，信笺反复开合有纸面，手记各自显示选图', browser, async t => {
   const { page, errors, printHits } = await openPrintPage(t)

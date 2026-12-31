@@ -54,6 +54,9 @@ export async function paperWorkerDefine(_build, printPrefix = '/api/dsh-tavern/p
   const prints = await loadPrintsManifest()
   return {
     __DSH_PAPER_PRINTS__: JSON.stringify(prints),
+    __DSH_ART_PREFIX__: JSON.stringify(printPrefix.endsWith('/prints/')
+      ? printPrefix.slice(0, -'prints/'.length)
+      : '/api/dsh-tavern/client-assets/paper/'),
     __DSH_PRINT_PREFIX__: JSON.stringify(printPrefix)
   }
 }

@@ -543,6 +543,15 @@ function sheetBlock(b, s, images, index) {
   const tile = stock(s)
   for (let t = Math.floor(Y / 256) * 256; t < Y + H; t += 256)
     for (let x = 0; x < P; x += 256) g.drawImage(tile, x, t, 256, 256)
+  if (images.landscape) {
+    // 保持画首和卷尾的比例，长文只拉伸中间的素纸。
+    const img = images.landscape
+    const h = Math.round(P * 0.3)
+    const edgeHeight = img.height / 5
+    g.drawImage(img, 0, 0, img.width, edgeHeight, 0, 0, P, h)
+    g.drawImage(img, 0, edgeHeight, img.width, img.height - 2 * edgeHeight, 0, h, P, L - 2 * h)
+    g.drawImage(img, 0, img.height - edgeHeight, img.width, edgeHeight, 0, L - h, P, h)
+  }
   if (images.paper) {
     const h = Math.round(clamp(P * 1.5, 400, 720))
     for (let t = Math.floor(Y / h) * h; t < Y + H; t += h) cover(g, images.paper, 0, t, P, h)
@@ -1443,6 +1452,10 @@ export function mountComponent(root, initialProps = {}) {
     dirty = false
     const W = clamp(Math.round(w), 360, 610)
     b = layout(skin, fields, W)
+    if (props.artwork) {
+      images.landscape = props.artwork
+      b.L += Math.round(b.P * 0.23)
+    }
     restore(remember)
     graph = surface(W, b.C + 255, clamp(((window.devicePixelRatio || 1) * w) / W, 1.4, 2.5))
     graph.canvas.setAttribute('aria-hidden', 'true')

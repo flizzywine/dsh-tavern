@@ -172,13 +172,14 @@ function mountWhenVisible(root, options) {
     extraParts.set(part, request)
   }
 
-  function connect(prepared, photo, shared = false) {
+  function connect(prepared, photo, shared = false, artwork) {
     if (disposed) return
     frames ??= createFrames(root, inView)
     if (props) {
       root.replaceChildren()
       instance = universal[template](root, {
         ...props,
+        artwork,
         frames,
         prepared,
         onStateChange(value) {
@@ -204,7 +205,7 @@ function mountWhenVisible(root, options) {
       const partHooks = template === 'letter' || template === 'map'
         ? { part: activePart, scale: activeScale, requestPart, releasePart: releaseExtraPart }
         : { scale: activeScale }
-      instance = engravings[template](host, { ...options, ...partHooks, prepared, photo, frames, surface, initialWidth, shared })
+      instance = engravings[template](host, { ...options, ...partHooks, prepared, photo, artwork, frames, surface, initialWidth, shared })
       root.replaceChildren(host)
       instance.connectedCallback()
     }
@@ -252,13 +253,13 @@ function mountWhenVisible(root, options) {
   }
 
   // 外圈仅允许预制图加载。进入内圈才参加首帧调度、分配显示画布与绑定事件。
-  function stage(plates, photo, shared) {
+  function stage(plates, photo, shared, artwork) {
     const releasePlates = relinquish || (() => {
       if (plates) for (const plate of Object.values(plates)) plate?.close?.()
     })
     staged = () => {
       staged = null
-      const unschedule = schedulePaint(() => connect(plates, photo, shared), visible)
+      const unschedule = schedulePaint(() => connect(plates, photo, shared, artwork), visible)
       cancel = () => {
         unschedule()
         releasePlates()
@@ -307,7 +308,7 @@ function mountWhenVisible(root, options) {
       cancel = relinquish
     } else {
       props.plateScale = activeScale
-      cancel = prepare(options, stage, error => {
+      cancel = prepare(options, (plates, artwork) => stage(plates, null, false, artwork), error => {
         if (near) fallback(error)
         else release()
       }, visible)

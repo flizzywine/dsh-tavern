@@ -3,7 +3,7 @@ import { motionPreference } from './motion.js'
 import { drawCoverImage, loadTextureImage } from '../surface.js'
 
 /* 纸上剧场 VI · 雾港私人日记。嵌入时保留脚本，在正文中放置自定义元素即可。 */
-export function create(host, { frames = globalThis, prepared, block, progress, skin, scale }) {
+export function create(host, { frames = globalThis, prepared, artwork, block, progress, skin, scale }) {
   const fields = block.fields
   const S = scale || 1.25
   let customTexture = null
@@ -275,6 +275,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     g.fillText(title, 176, 282, 244)
   }
   function drawCoverFinish(g) {
+    if (artwork) g.drawImage(artwork, 24, 0, C - 24, D)
     if (customTexture) {
       // 留出书脊与包边，让底图保留原色，标题压在图案上方。
       g.save()

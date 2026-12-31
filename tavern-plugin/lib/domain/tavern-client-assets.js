@@ -15,6 +15,10 @@ const assets = Object.freeze({
     url: new URL('../client-assets/story-loading/' + scene + '.webp', import.meta.url),
     mediaType: 'image/webp'
   })])),
+  ...Object.fromEntries(['watch', 'dial', 'star', 'diary', 'map', 'seal', 'scroll'].map(name => ['paper/art-' + name + '.webp', Object.freeze({
+    url: new URL('../paper-theater/art-' + name + '.webp', import.meta.url),
+    mediaType: 'image/webp'
+  })])),
   ...Object.fromEntries(TAVERN_UI_SFX_CUES.map(cue => ['ui-sfx/' + cue + '.ogg', Object.freeze({
     url: new URL('../client-assets/ui-sfx/' + cue + '.ogg', import.meta.url),
     mediaType: 'audio/ogg'

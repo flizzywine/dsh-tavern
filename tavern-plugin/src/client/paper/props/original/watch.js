@@ -56,7 +56,7 @@ function story(p) {
     ...s.labels,
   }
   for (let v in labels) labels[v] = String(labels[v] ?? '').trim()
-  return { name, time, note, sign, k, labels, badge: badges.includes(s.emblem) ? s.emblem : 'compass' }
+  return { artwork: p.artwork, name, time, note, sign, k, labels, badge: badges.includes(s.emblem) ? s.emblem : 'compass' }
 }
 function local() {
   let d = new Date()
@@ -578,6 +578,11 @@ function engineTurn(g, p, k) {
   g.restore()
 }
 function shell(g, m, im) {
+  if (m.artwork) {
+    disk(g, 199, palettes[m.k][0])
+    clip(g, 198, () => g.drawImage(m.artwork.lid, -201, -201, 405, 405))
+    return
+  }
   let { k, badge, labels } = m,
     p = palettes[k]
   surface(g, p, k)
@@ -669,19 +674,27 @@ function inner(g, m, im) {
   return over
 }
 const roman = 'XII I II III IV V VI VII VIII IX X XI'.split(' ')
+const dialScale = 0.91
 function dial(g, m, im) {
   let { k, labels } = m,
     p = palettes[k],
     ink = p[7],
     dark = k === 2
-  disk(g, 199, p[0])
-  rim(g, p, 198, 14)
-  pearls(g, p, 181, 144, 1.9)
-  rim(g, p, 178, 7)
-  disk(g, 171, radial(g, -52, -92, 267, p[5], p[5], p[6]))
-  cover(g, im, 170, 0.58)
-  if (im) fade(g, 0.42, () => disk(g, 170, p[5]))
-  fade(g, 0.095, () => clip(g, 169, () => g.drawImage(texture(k), -170, -170, 340, 340)))
+  if (m.artwork) {
+    // 珐琅盘的内圈比原版小，刻度和三根指针使用同一比例。
+    disk(g, 199, p[0])
+    clip(g, 198, () => g.drawImage(m.artwork.dial, -202, -201, 409, 407))
+    g.scale(dialScale, dialScale)
+  } else {
+    disk(g, 199, p[0])
+    rim(g, p, 198, 14)
+    pearls(g, p, 181, 144, 1.9)
+    rim(g, p, 178, 7)
+    disk(g, 171, radial(g, -52, -92, 267, p[5], p[5], p[6]))
+    cover(g, im, 170, 0.58)
+    if (im) fade(g, 0.42, () => disk(g, 170, p[5]))
+    fade(g, 0.095, () => clip(g, 169, () => g.drawImage(texture(k), -170, -170, 340, 340)))
+  }
   ring(g, 162, ink, 1.1)
   ring(g, 149, ink, 0.76)
   ring(g, 146, ink, 0.6)
@@ -770,6 +783,7 @@ function makePlates(m, images, scale = 1.5, includeInner = true) {
   return {
     k: m.k,
     d: scale,
+    enamel: !!m.artwork,
     outer: plate(shell, m, images.body, scale),
     inner: includeInner ? plate(inner, m, images.emblem, scale) : null,
     face: plate(dial, m, images.face, scale),
@@ -1041,7 +1055,10 @@ function paintStage(g, M, plates, sec, winding, press) {
   disk(g, 200, p[0])
   if (a > 0) {
     g.drawImage(plates.face, -200, -200, 400, 400)
+    g.save()
+    if (plates.enamel) g.scale(dialScale, dialScale)
     hands(g, p, sec)
+    g.restore()
     glass(g, a)
     clip(g, 197, () => {
       let t = P(400).x

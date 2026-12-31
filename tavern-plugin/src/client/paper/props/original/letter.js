@@ -8,7 +8,7 @@ import { drawCoverImage, loadTextureImage } from '../surface.js'
    Paperlab, Copyright 2026 Noor Mtir, Apache-2.0, revision 8e55b689
    (letter-fold, fold, memory and surface/creases). No upstream runtime,
    source modules, imported images, network fonts or third-party code bundled. */
-export function create(host, { frames = globalThis, prepared, block, progress, surface: recycled, initialWidth, shared, part = 'full', scale = 2, requestPart, releasePart }) {
+export function create(host, { frames = globalThis, prepared, artwork, block, progress, surface: recycled, initialWidth, shared, part = 'full', scale = 2, requestPart, releasePart }) {
   const fields = block.fields
   const baseScale = scale || 2
 
@@ -871,6 +871,10 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
     dropTemp(tex); dropTemp(seal); dropTemp(liningPlate)
     return { back, front, lid, liner, face, verso, closed }
   }
+  // 预制信封已有蜡封，静止图和弯折用的封舌须在相同坐标覆盖。
+  function drawSeal() {
+    g.drawImage(artwork, -103, 113, 206, 206)
+  }
   let art, initialArt, customTexture = null
   const restTag = block.image?.src || ''
   // Hinge integrator. Walk material distance, not screen distance: every step
@@ -1056,6 +1060,10 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       this.dropAnimBuffers()
     }
     dropAnimBuffers() {
+      if (this.sealedLid) {
+        this.sealedLid.width = 1
+        this.sealedLid = null
+      }
       if (this.buf) {
         this.buf.width = 1
         this.buf = null
@@ -1203,6 +1211,7 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       if (p === 0) {
         if (art.closed) {
           put(art.closed)
+          if (artwork) at(0, 32, 1, 1, drawSeal, -0.014)
           this.paintCustomTexture(-334, 24, 668, 420, 0.3)
         }
         this.note.hidden = true
@@ -1241,6 +1250,13 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
         return
       }
       if (!back || !front || !lid || !liner || !baseFace || !verso) return
+      if (artwork && !this.sealedLid) {
+        this.sealedLid = surface(660, 316, () => {
+          put(lid)
+          drawSeal()
+        }, lid.d)
+      }
+      const movingLid = this.sealedLid || lid
       const face = this.getSignedFace(baseFace)
       const fd = face.d || baseScale
       const pull = S(0.315, 0.523, p),
@@ -1266,12 +1282,12 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
       function drawLid() {
         if (flap === 0) {
           let press = sin(PI * sat(p / 0.044))
-          at(0, 0, 1, 1 - 0.012 * press, () => shadow(9, 6 - press * 3, 0.36, () => put(lid)))
+          at(0, 0, 1, 1 - 0.012 * press, () => shadow(9, 6 - press * 3, 0.36, () => put(movingLid)))
           return
         }
         const a = 3.116 * flap,
           rows = profile(313, a, 15, 1, 0.175)
-        bend(buf(), lid, liner, 0, 1, rows, sin(a))
+        bend(buf(), movingLid, liner, 0, 1, rows, sin(a))
         shadow(5 + 13 * sin(a), 4 + 10 * sin(a), 0.32, () => put(buf(), 0, -370))
       }
       function letter() {

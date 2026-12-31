@@ -1610,7 +1610,7 @@ export function mountComponent(root, initialProps = {}) {
         pack = null
         const q = props.plateScale || 1
         try {
-          pack = build(s, f, images, q, props.prepared)
+          pack = build(s, f, props.artwork ? { face: props.artwork, ...images } : images, q, props.prepared)
           props.prepared = null
         } catch (e) {
           if (!Object.keys(images).length) throw e

@@ -35,7 +35,7 @@ function parsePins(raw, presetPins = [], width = 1800, height = 1160) {
    Study reference: Paperlab (Noor Mtir, 2026, Apache-2.0, 8e55b689),
    fold curvature and crease memory. No upstream modules, images or runtime.
    Sheet coordinates are also the coordinates of the red-ink marginalia. */
-export function create(host, { frames = globalThis, prepared, block, progress, skin, part: section = 'full', scale = 2, requestPart, releasePart }) {
+export function create(host, { frames = globalThis, prepared, artwork, block, progress, skin, part: section = 'full', scale = 2, requestPart, releasePart }) {
   const fields = block.fields
 
   const { PI, sin, cos, abs, min, max, round, floor, sqrt, hypot, exp, atan2 } = Math,
@@ -1648,7 +1648,10 @@ export function create(host, { frames = globalThis, prepared, block, progress, s
   }
   function part(im, x, y, w, h, u, v, b = w, d = h) {
     let k = im === cover ? im.width / A : im === chart ? im.width / W : 1
-    g.drawImage(im, x * k, y * k, w * k, h * k, u, v, b, d)
+    if (im === cover && artwork) {
+      const sx = artwork.width / A, sy = artwork.height / B
+      g.drawImage(artwork, x * sx, y * sy, w * sx, h * sy, u, v, b, d)
+    } else g.drawImage(im, x * k, y * k, w * k, h * k, u, v, b, d)
   }
   // One affine projection per ribbon. Adjacent ribbons share their endpoints; the small
   // overprint is solely to close antialiased sub-pixel seams, never a panel crossfade.
@@ -1939,7 +1942,10 @@ button{appearance:none;-webkit-appearance:none;background:transparent;border:0;b
           drawCoverImage(g, customTexture, 14, 14, A - 28, B - 28, block.image?.focus)
           g.restore()
         }
-        if (skin?.header) type(skin.header, 225, 179, 26, ink, 10, 'bold', 365)
+        if (skin?.header) {
+          if (artwork) type(skin.header, 137, 491, 25, ink, 3, 'bold', 195)
+          else type(skin.header, 225, 179, 26, ink, 10, 'bold', 365)
+        }
         box(0, B - 6, A, 6, grad(0, B - 6, 0, B, '#fff3ca00', '#fff4d466', '#76553555'))
       } else if (v) {
         shadow(0, 0, A, B + reach, 14 + rise * 0.036, 0.25, 10)

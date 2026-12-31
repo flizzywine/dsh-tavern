@@ -1,3 +1,4 @@
+import { loadTextureImage } from '../surface.js'
 import { discardStill } from './still.js'
 import { hasAnimationWork } from './frames.js'
 import { canUsePrints, loadPrintEntry, matchPrintEntry } from './prints.js'
@@ -26,7 +27,36 @@ function drain() {
   }
 }
 
-export function prepare({ block, skin, props, part }, ready, failed, visible) {
+// 只为原配材质选用随包插画。作者换图或换肤时仍走原来的渲染路径。
+export function artworkKey({ block, props }) {
+  if (block.image?.src || props?.plain || Object.values(props?.textures || {}).some(Boolean)) return ''
+  const { template } = block.item
+  const preset = props?.skin?.preset || block.props?.skin || block.item.skin
+  switch (template) {
+    case 'watch':
+      if (props?.skin?.emblem && props.skin.emblem !== 'compass' || props?.skin?.labels?.seal) return ''
+      return !preset || preset === '古旧黄铜' ? 'watch' : ''
+    case 'tarot':
+      return (!preset || preset === '古典烫金棉纸' || preset === 'cotton') &&
+        /^(星辰|星星|the star)$/i.test(block.fields?.[0]?.trim()) ? 'star' : ''
+    case 'scroll': return !preset || preset === '羊皮古卷' || preset === 'parchment' ? 'scroll' : ''
+    case 'map': return !preset || preset === 'antique-vellum' ? 'map' : ''
+    case 'diary': return !preset || preset === 'vintage-cream' ? 'diary' : ''
+    case 'letter': return !preset || preset === 'vintage-cream' ? 'seal' : ''
+    default: return ''
+  }
+}
+
+async function loadArtwork(key) {
+  if (!key || typeof __DSH_ART_PREFIX__ !== 'string') return null
+  const load = name => loadTextureImage(__DSH_ART_PREFIX__ + 'art-' + name + '.webp')
+  if (key !== 'watch') return load(key)
+  const [lid, dial] = await Promise.all([load('watch'), load('dial')])
+  return lid && dial ? { lid, dial } : null
+}
+
+export function prepare(options, ready, failed, visible) {
+  const { block, skin, props, part } = options
   let abortController
   let done = false
 
@@ -41,10 +71,12 @@ export function prepare({ block, skin, props, part }, ready, failed, visible) {
 
   async function start() {
     try {
-      const printEntry = matchPrintEntry({ block, skin, props, part })
+      const artwork = await loadArtwork(artworkKey(options))
+      if (done) return
+      const printEntry = artwork && block.item.template === 'watch' ? null : matchPrintEntry({ block, skin, props, part })
       if (!printEntry) {
         stop()
-        ready(null)
+        ready(null, artwork)
         return
       }
       abortController = new AbortController()
@@ -55,12 +87,12 @@ export function prepare({ block, skin, props, part }, ready, failed, visible) {
           return
         }
         stop()
-        ready(plates)
+        ready(plates, artwork)
       } catch {
         if (done) return
         // 离线或资源不可达时静默交回组件主线程降档绘制，不出现白屏。
         stop()
-        ready(null)
+        ready(null, artwork)
       }
     } catch (error) {
       if (done) return
@@ -110,12 +142,13 @@ export function acquireEngraving(options, ready, failed, visible) {
   const { block, skin, part, scale } = options
   const { template } = block.item
   // 所有 6 个版画道具底图均已无字化，同模板/分部下跨剧情 100% 共享同一份预制 ImageBitmap。
-  const key = JSON.stringify([template, part || 'full', scale || 1.25])
+  const key = JSON.stringify([template, part || 'full', scale || 1.25, artworkKey(options)])
   let edition = editions.get(key)
   if (!edition) {
     edition = { users: new Set() }
     editions.set(key, edition)
-    edition.stop = prepare(options, plates => {
+    edition.stop = prepare(options, (plates, artwork) => {
+      edition.artwork = artwork
       edition.stop = null
       edition.plates = plates
       edition.ready = true
@@ -132,7 +165,7 @@ export function acquireEngraving(options, ready, failed, visible) {
   const user = {
     failed, visible,
     schedule() {
-      ready(edition.plates, undefined, edition.users.size > 1)
+      ready(edition.plates, undefined, edition.users.size > 1, edition.artwork)
     }
   }
   edition.users.add(user)
