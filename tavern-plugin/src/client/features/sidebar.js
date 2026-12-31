@@ -1393,7 +1393,11 @@
 			async function openSavedConversation(item, signal) {
 				await openSessionWhenReady(item.sessionId, signal);
 				signal?.throwIfAborted();
-				if (summaries[item.sessionId]?.blank || (isPlayMode(item.mode) && (item.preview?.messageCount ?? 0) === 0)) {
+				// A play chat can retain turn/start (clearing the host blank flag) and
+				// a preview that counts the archived opening even when the native
+				// opening event is missing. Always let the idempotent recovery check
+				// the real session instead of trusting those two signals.
+				if (summaries[item.sessionId]?.blank || isPlayMode(item.mode)) {
 					await call("ensureOpening", { sessionId: item.sessionId });
 					signal?.throwIfAborted();
 					liveTavernView.invalidate(item.sessionId);

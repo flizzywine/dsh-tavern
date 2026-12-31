@@ -57,3 +57,17 @@ test('failed creation and failed first send both release the transition exactly 
     assert.ok(h.errors.at(-1).includes(options.failCreate ? 'create failed' : 'send failed'))
   }
 })
+
+test('正常侧栏重开游玩会话也调用 ensureOpening，即使宿主 blank 为 false 且预览有消息', async () => {
+  const calls = []
+  const context = vm.createContext({
+    summaries: { 's1': { blank: false } },
+    isPlayMode: mode => mode === 'story',
+    openSessionWhenReady: async id => { calls.push(['open', id]) },
+    call: async (method, args) => { calls.push([method, args.sessionId]) },
+    liveTavernView: { invalidate() {} }
+  })
+  vm.runInContext(sourceFunction(source, 'openSavedConversation'), context)
+  await context.openSavedConversation({ sessionId: 's1', mode: 'story', preview: { messageCount: 1 } })
+  assert.deepEqual(calls, [['open', 's1'], ['ensureOpening', 's1']])
+})

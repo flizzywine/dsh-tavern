@@ -158,3 +158,51 @@ test('恢复时仅有未结束的 turn1 框架仍补写开场白', async () => {
   assert.equal(opening.data.message.source.model, 'character-card')
   assert.equal(opening.data.message.content[0].text, '玩家，你好。')
 })
+
+test('恢复时只有内部前缀不算已有对话，补写开场后再次打开不重复', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
+    { seq: 2, type: 'user/message', data: {
+      id: 'tavern-session-prefix:' + chat.sessionId, role: 'user', content: [],
+      source: { kind: 'plugin:dsh-tavern', form: 'snapshot', sections: [{ name: 'tavern:session-context', text: '固定背景' }] }
+    } }
+  ]
+  const reopened = await h.make().ensureOpening(chat.sessionId)
+  assert.equal(reopened.id, chat.id)
+  assert.equal(messages(session).length, 1)
+  await h.make().ensureOpening(chat.sessionId)
+  assert.equal(messages(session).length, 1)
+})
+
+test('恢复时 turn1 的 step1 已关闭不再补写开场白', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
+    { seq: 2, type: 'step/end', data: { turn: 1, step: 1 } }
+  ]
+  const before = structuredClone(session.events)
+  await h.make().ensureOpening(chat.sessionId)
+  assert.deepEqual(session.events, before)
+})
+
+test('恢复时 turn1 保留 step2 时不在 step1 上补写开场白', async () => {
+  const h = initializationFixture()
+  const chat = await h.make().start(h.input)
+  const session = h.session()
+  session.events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'step/start', data: { turn: 1, step: 1 } },
+    { seq: 2, type: 'step/end', data: { turn: 1, step: 1 } },
+    { seq: 3, type: 'step/start', data: { turn: 1, step: 2 } }
+  ]
+  const before = structuredClone(session.events)
+  await h.make().ensureOpening(chat.sessionId)
+  assert.deepEqual(session.events, before)
+})

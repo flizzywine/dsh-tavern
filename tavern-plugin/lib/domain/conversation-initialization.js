@@ -1,5 +1,5 @@
 import { applyOpeningCommand } from './opening-command.js'
-import { ensureOpeningTurn, releaseOpeningTurn, sessionEvents, appendSessionEvent, withSurfaceEditTurn } from './session-events.js'
+import { ensureOpeningTurn, releaseOpeningTurn, sessionEvents, appendSessionEvent, sessionScanState, withSurfaceEditTurn } from './session-events.js'
 import { nativeOpeningMessageId } from './native-opening.js'
 import { cardOpeningChoices } from './card-openings.js'
 import { isDisplayOnlyGreeting, openingMacroContext, projectOpeningGreeting } from './opening-greeting.js'
@@ -358,7 +358,7 @@ export function createConversationInitialization(options) {
       if (!prior.some(event => event.type === 'assistant/message' && event.data?.message?.id === messageId)) {
         withSurfaceEditTurn(session, agent, (turn, step) => appendSessionEvent(session, 'assistant/message', { turn, step, message }, intent))
       }
-      return
+      return true
     }
     // The reserved opening turn/step was opened with the system head on V3+;
     // a legacy archive without that head opens it here, before the greeting.
@@ -371,16 +371,31 @@ export function createConversationInitialization(options) {
     ]
     const messageIndex = openingMessageIndex(events, chat, text, recovering)
     const start = messageIndex >= 0 ? messageIndex : events.length
+    let missingIndex = stages.length
     for (let index = 0; index < stages.length; index++) {
       const [type, data, intent] = stages[index]
-      const existing = openingEvents()[start + index]
+      const existing = events[start + index]
       if (existing) {
         if (existing.type !== type || existing.data?.turn !== 1 || (data.step !== undefined && existing.data.step !== 1)) throw new Error('开场白事件不完整且已被其他操作推进，拒绝重复写入')
         continue
       }
+      if (missingIndex === stages.length) missingIndex = index
+    }
+    if (missingIndex === stages.length) return true
+    const state = sessionScanState(session)
+    // A new greeting or its step/end may only be written while turn 1 step 1 is
+    // open; a missing turn/end may only be written after that step has closed.
+    // A closed step or an out-of-order step must stay untouched: appending to it
+    // makes the host token meter reject the whole archive.
+    if (missingIndex < 2) {
+      if (state.openTurn !== 1 || state.openStep !== 1) return false
+    } else if (state.openTurn !== 1 || state.openStep !== null) return false
+    for (let index = missingIndex; index < stages.length; index++) {
+      const [type, data, intent] = stages[index]
       if (intent) appendSessionEvent(session, type, data, intent)
       else appendSessionEvent(session, type, data)
     }
+    return true
   }
 
   async function appendNativeOpening(sessionId, chat, card, readyTarget, recovering = false) {
@@ -402,7 +417,8 @@ export function createConversationInitialization(options) {
       // Only repair a genuinely empty original track (or its still-open turn-1
       // frame). A rotated or already populated session owns its own turns;
       // writing a turn-1 opening after later events would corrupt the log.
-      const hasMessages = events.some(event => event.type === 'assistant/message' || event.type === 'user/message')
+      const isStablePrefix = event => event.type === 'user/message' && String(event.data?.id || '').startsWith('tavern-session-prefix:')
+      const hasMessages = events.some(event => (event.type === 'assistant/message' || event.type === 'user/message') && !isStablePrefix(event))
       const hasLaterTurn = events.some(event => ['turn/start', 'turn/end', 'step/start'].includes(event.type) && Number(event.data?.turn) > 1)
       const turn1Closed = events.some(event => event.type === 'turn/end' && Number(event.data?.turn) === 1)
       if (hasMessages || hasLaterTurn || turn1Closed) return
@@ -423,17 +439,24 @@ export function createConversationInitialization(options) {
       if (chat.cardEditContext?.version === 1) await trace.stage('nativeCardWorkspace', () => native.ensureCardWorkspace(target.session, chat))
       await trace.stage('nativeFlush', () => native.flush(target.session))
     }
+    let appended = true
     if (text !== '') {
       if (target.agent === undefined) logger.warn('dsh-tavern: Agent 尚未注册，直接使用已绑定 Session 写入开场白', { sessionId })
-      appendOpeningEvents(target.session, chat, text, recovering, target.agent)
-      if (target.agent?.phase?.kind === 'idle') target.agent.phase.lastTurn = Math.max(Number(target.agent.phase.lastTurn) || 0, 1)
-      await trace.stage('nativeFlush', () => native.flush(target.session))
+      appended = appendOpeningEvents(target.session, chat, text, recovering, target.agent)
+      if (appended) {
+        if (target.agent?.phase?.kind === 'idle') target.agent.phase.lastTurn = Math.max(Number(target.agent.phase.lastTurn) || 0, 1)
+        await trace.stage('nativeFlush', () => native.flush(target.session))
+      }
     } else {
       // No greeting fills the reserved opening turn, so close it here and publish it as
       // used: the Agent numbers its next turn from the turn it can read, so it continues
       // after the reserved one instead of colliding with a turn left open.
       releaseOpeningTurn(target.session, target.agent)
       await trace.stage('nativeFlush', () => native.flush(target.session))
+    }
+    if (!appended) {
+      logger.warn('dsh-tavern: 开场白事件顺序不完整，跳过补写', { sessionId })
+      return
     }
     // Publish the marker in memory only after durable save succeeds. This is one
     // header field, not another whole-Chat clone/diff on a phone. Legacy adapters
