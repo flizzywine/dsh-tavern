@@ -12,25 +12,24 @@ function installTavernHostChatFlow(slots, renderFlow) {
 		function install() {
 			if (stopped || installing) return
 			const currentEntries = slots.entries(key)
-			if (activeEntry && currentEntries.includes(activeEntry)
-				&& (!activeNative || currentEntries.includes(activeNative))) return
+			const entries = currentEntries.filter(entry => entry.component && (entry !== activeEntry || entry === activeNative))
+			const expanded = entry => entry.children ?? entry.options?.children
+			const native = entries.find(entry => (entry.options?.priority ?? 0) >= 0
+				&& expanded(entry)?.['conversation.chat.node'])
+				|| entries.find(entry => expanded(entry)?.['conversation.chat.node'])
+				|| entries[0]
+			// A fallback can stay registered while the native declaration returns.
+			if (native === activeNative && currentEntries.includes(activeEntry)) return
 			installing = true
 			try {
 				detach()
-				const allEntries = slots.entries(key)
-				const entries = allEntries.filter(entry => entry.component)
-				const expanded = entry => entry.children ?? entry.options?.children
-				const native = entries.find(entry => (entry.options?.priority ?? 0) >= 0
-					&& expanded(entry)?.['conversation.chat.node'])
-					|| entries.find(entry => expanded(entry)?.['conversation.chat.node'])
-					|| entries[0]
 				if (!native) return
 				const nativeChildren = expanded(native)
 				// Stay just below the native priority 0 so explicit third-party
 				// negative overrides win and can re-register at their own priority
 				// regardless of mount order. Only a same-priority occupant blocks us.
 				const priority = -1e-6
-				if (allEntries.some(entry => (entry.options?.priority ?? 0) === priority)) return
+				if (slots.entries(key).some(entry => (entry.options?.priority ?? 0) === priority)) return
 				// Register an earlier single-slot occupant so the host's own render
 				// path and version notify carry Tavern's flow without mutating the
 				// native registration. On hosts that expose live entries, share the

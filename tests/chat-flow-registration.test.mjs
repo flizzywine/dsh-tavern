@@ -167,6 +167,33 @@ test('原生 flow 条目被替换后重新绑定新条目', () => {
   assert.deepEqual(slots.releasedChildren, [])
 })
 
+test('第三方条目仍挂载时，原生 flow 卸载后重新注册也会重新绑定', () => {
+	const Native = () => null
+	const Replacement = () => null
+	const Third = () => null
+	const children = { 'conversation.chat.node': { kind: 'keyed', scope: 'session' } }
+	for (const priority of [-1, 1]) {
+		const native = { component: Native, children }
+		const third = { component: Third, options: { priority } }
+		const entries = [native, third]
+		const slots = liveSlotsWith(entries)
+		const stop = install(slots, (_props, renderNative) => renderNative())
+		const originalWrapper = slots.registered[0].entry
+		entries.splice(entries.indexOf(native), 1)
+		slots.notify()
+		assert.equal(originalWrapper.children, undefined)
+
+		entries.push({ component: Replacement, children })
+		slots.notify()
+		const wrapper = entries.find(entry => entry.registrant === 'dsh-tavern')
+		assert.equal(wrapper.children, children)
+		assert.equal(wrapper.component({}), Replacement)
+		stop()
+		assert.ok(entries.includes(third))
+		assert.deepEqual(slots.releasedChildren, [])
+	}
+})
+
 test('同一注册表重复挂载不抛错并保留已有覆盖，首个卸载后可接管', () => {
   const Native = function Native() {}
   const inject = function inject() { return {} }
