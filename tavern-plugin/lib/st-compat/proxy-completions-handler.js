@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mergeJsonField } from '../domain/merge-json-field.js'
+import { injectOpencodeSessionHeader } from '../domain/opencode-session.js'
 import { createReadVersions, saveToHost } from './read-versions.js'
 import {
   parseRequestBody,
@@ -403,6 +404,7 @@ export function createProxyCompletionsHandler({
         }
         const headers = { Accept: 'application/json' }
         if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+        injectOpencodeSessionHeader(headers, customUrl, sessionId)
         const controller = new AbortController()
         const onClose = () => {
           if (!res.writableEnded) controller.abort()
@@ -497,6 +499,7 @@ export function createProxyCompletionsHandler({
             headers[k] = v
           }
         }
+        injectOpencodeSessionHeader(headers, customUrl, sessionId)
 
         const controller = new AbortController()
         const onClose = () => {

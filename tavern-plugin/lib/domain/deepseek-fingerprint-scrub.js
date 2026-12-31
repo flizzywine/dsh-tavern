@@ -27,6 +27,7 @@ export const PRESERVED_HEADER_NAMES = Object.freeze(new Set([
   'openai-organization',
   'openai-project',
   'x-goog-api-key',
+  'x-opencode-session',
 ]))
 
 const HARNESS_HEADER_PREFIX = 'x-deepseek-harness'
