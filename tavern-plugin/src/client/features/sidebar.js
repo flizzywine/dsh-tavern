@@ -2464,9 +2464,35 @@
 						aboutLabel: aboutButtonLabel,
 						onOpenAbout: function () { setAboutOpen(true); },
 						settingsLabel: globalThis.__dshTavernI18n?.isZh?.() === false ? "Settings" : "设置",
-						onOpenSettings: function () {
-							const trigger = document.querySelector('[data-slot="sidebar"] [class*="_footArea"] button[aria-label="设置"], [data-slot="sidebar"] [class*="_footArea"] button[aria-label="Settings"], button[aria-label="设置"], button[aria-label="Settings"]');
-							if (trigger && typeof trigger.click === "function") trigger.click();
+						settingsFeedbackLabel: globalThis.__dshTavernI18n?.isZh?.() === false ? "Feedback" : "意见反馈",
+						settingsSignOutLabel: globalThis.__dshTavernI18n?.isZh?.() === false ? "Sign out" : "退出登录",
+						onSettingsAction: function (action) {
+							const trigger = document.querySelector('[data-slot="sidebar"] [class*="_footArea"] button[aria-label="设置"], [data-slot="sidebar"] [class*="_footArea"] button[aria-label="Settings"]');
+							if (!trigger || typeof trigger.click !== "function") return;
+							const matchers = {
+								settings: /设置|Settings/i,
+								feedback: /意见反馈|Feedback/i,
+								signout: /退出登录|Sign out|Log out|登录|Sign in/i
+							};
+							const fallbackIndex = { settings: 0, feedback: 1, signout: 2 };
+							const clickHostItem = function (attemptsLeft) {
+								const menus = Array.from(document.querySelectorAll('[role="menu"]')).filter(function (el) {
+									return !el.closest('.dt-scope');
+								});
+								const hostMenu = menus[menus.length - 1];
+								if (!hostMenu) {
+									if (attemptsLeft > 0) setTimeout(function () { clickHostItem(attemptsLeft - 1); }, 25);
+									return;
+								}
+								const items = Array.from(hostMenu.querySelectorAll('[role="menuitem"], button'));
+								const pattern = matchers[action];
+								const target = items.find(function (el) { return pattern && pattern.test(el.textContent || ""); }) || items[fallbackIndex[action]];
+								if (target && typeof target.click === "function") target.click();
+							};
+							requestAnimationFrame(function () {
+								if (trigger.getAttribute("aria-expanded") !== "true") trigger.click();
+								setTimeout(function () { clickHostItem(8); }, 16);
+							});
 						},
 						moreLabel: (globalThis.__dshTavernT?.("common.more") ?? "更多"),
 						statusMessage: showUpdateStatusText ? updateMessage : undefined,

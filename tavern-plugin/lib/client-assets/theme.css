@@ -457,6 +457,15 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
   animation: none;
 }
 .dsh-tavern-question-body { display: flex; flex-direction: column; gap: 2px; max-height: min(300px, 38vh); margin: 0; padding: 0; }
+.dsh-tavern-candidate-sheet .dsh-tavern-question-tabs {
+  display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 6px; margin: 0 0 10px; padding: 2px 0;
+}
+.dsh-tavern-candidate-sheet .dsh-tavern-question-body {
+  max-height: none; gap: 6px;
+}
+.dsh-tavern-candidate-sheet .dsh-tavern-question-option {
+  min-height: 44px; padding: 10px 10px; width: 100%; justify-content: flex-start; height: auto; white-space: normal;
+}
 .dsh-tavern-question-option {
   position: relative;
   flex: none;

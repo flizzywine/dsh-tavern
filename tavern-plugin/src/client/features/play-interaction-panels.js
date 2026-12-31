@@ -144,7 +144,9 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
         const CandidateCard = tavernModernUi.workbenches.PlayInteractionPanels.CandidateQuestionCardUi;
         const card = h(CandidateCard, {
             title: (globalThis.__dshTavernT?.("playInteractionPanels.1476c61c") ?? "接下来的行动"), summary: summary,
+            loading: panel.phase === "loading",
             expanded: expanded, hasContent: hasContent,
+            pickedCount: added.length, totalCount: items.length,
             toggleLabel: expanded ? (globalThis.__dshTavernT?.("playInteractionPanels.185dfae3") ?? "收起行动列表") : (globalThis.__dshTavernT?.("playInteractionPanels.146d0b1c") ?? "展开行动列表"),
             tablistLabel: (globalThis.__dshTavernT?.("playInteractionPanels.7c282dd9") ?? "行动视角切换"), directMode: directMode,
             tabsRef: questionTabsRef, bodyRef: questionBodyRef, slidingIndicator: questionTabsSliding.element,

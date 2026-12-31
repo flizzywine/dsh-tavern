@@ -30,7 +30,9 @@ export interface SidebarUpdateFooterProps {
   aboutLabel: string
   onOpenAbout: () => void
   settingsLabel?: string
-  onOpenSettings?: () => void
+  settingsFeedbackLabel?: string
+  settingsSignOutLabel?: string
+  onSettingsAction?: (action: 'settings' | 'feedback' | 'signout') => void
   moreLabel: string
   statusMessage?: string
   statusIsError?: boolean
@@ -67,7 +69,9 @@ export function SidebarUpdateFooter(props: SidebarUpdateFooterProps) {
     aboutLabel,
     onOpenAbout,
     settingsLabel,
-    onOpenSettings,
+    settingsFeedbackLabel,
+    settingsSignOutLabel,
+    onSettingsAction,
     moreLabel,
     statusMessage,
     statusIsError = false,
@@ -121,6 +125,28 @@ export function SidebarUpdateFooter(props: SidebarUpdateFooterProps) {
     }
   }
 
+  const settingsItems: MenuItemEntry[] = onSettingsAction
+    ? [
+        {
+          id: 'settings',
+          label: settingsLabel || '设置',
+          icon: <Icon name="settings" size={14} />,
+        },
+        {
+          id: 'feedback',
+          label: settingsFeedbackLabel || '意见反馈',
+          icon: <Icon name="help" size={14} />,
+        },
+        { type: 'separator', id: 'sep-signout' },
+        {
+          id: 'signout',
+          label: settingsSignOutLabel || '退出登录',
+          icon: <Icon name="arrowRight" size={14} />,
+          danger: true,
+        },
+      ]
+    : []
+
   return (
     <div
       className="dt-update-footer"
@@ -147,16 +173,23 @@ export function SidebarUpdateFooter(props: SidebarUpdateFooterProps) {
         </div>
       ) : null}
       <div className="dt-update-bar">
-        {onOpenSettings ? (
-          <Button
-            size="sm"
+        {onSettingsAction ? (
+          <Dropdown
+            label={settingsLabel || '设置'}
             variant="ghost"
-            onClick={onOpenSettings}
+            size="sm"
+            icon={<Icon name="settings" size={14} />}
+            showChevron={false}
+            side="top"
+            align="start"
             title={identityTitle}
-          >
-            <Icon name="settings" size={14} />
-            {settingsLabel || '设置'}
-          </Button>
+            items={settingsItems}
+            onSelect={(id) => {
+              if (id === 'settings' || id === 'feedback' || id === 'signout') {
+                onSettingsAction(id)
+              }
+            }}
+          />
         ) : null}
         <Text
           variant="caption"

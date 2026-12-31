@@ -1,5 +1,5 @@
 import React, { forwardRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Alert, Badge, Button, Card, DisclosureRow, Icon, IconButton, Inline, Spinner, Stack, Text, Textarea } from '@dsh-tavern/ui'
+import { Alert, Badge, Button, Card, DisclosureRow, Icon, IconButton, Inline, Sheet, Spinner, Stack, Text, Textarea, useViewport } from '@dsh-tavern/ui'
 import { TavernUiRoot } from '../bridge.tsx'
 
 const t = (key: string, fallback: string) => (globalThis as any).__dshTavernT?.(key) ?? fallback
@@ -172,6 +172,8 @@ export type CandidateQuestionUiProps = {
   loading?: boolean
   expanded: boolean
   hasContent: boolean
+  pickedCount?: number
+  totalCount?: number
   toggleLabel: string
   tablistLabel: string
   directMode: boolean
@@ -188,6 +190,149 @@ export type CandidateQuestionUiProps = {
 }
 
 export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
+  const { isPhone } = useViewport()
+  const pickedCount = p.pickedCount ?? 0
+  const totalCount = p.totalCount ?? p.items.length
+  const compactMeta =
+    p.summary ||
+    (isPhone && p.hasContent
+      ? pickedCount > 0
+        ? t('playInteractionPanels.pickedSummary', `已选 ${pickedCount} 项`)
+        : `${totalCount} ${t('playInteractionPanels.choiceUnit', '个行动')}`
+      : '')
+
+  const choicesContent = (
+    <>
+      {p.tabs.length > 0 ? (
+        <div
+          ref={p.tabsRef}
+          className="dsh-tavern-question-tabs"
+          role="tablist"
+          aria-label={p.tablistLabel}
+          onKeyDown={p.onTabKeyDown}
+        >
+          {p.slidingIndicator}
+          {p.tabs.map(tab => (
+            <Button
+              key={tab.key}
+              size="sm"
+              variant={tab.selected ? 'soft' : 'ghost'}
+              role="tab"
+              data-tab={tab.key}
+              data-kind={tab.kind}
+              className={'dsh-tavern-question-tab' + (tab.selected ? ' active' : '') + (tab.hasPicked ? ' has-picked' : '')}
+              aria-selected={tab.selected ? 'true' : 'false'}
+              tabIndex={p.expanded && tab.selected ? 0 : -1}
+              onClick={() => p.onSelectTab(tab.key)}
+            >
+              <span className="dsh-tavern-question-tab-label">{tab.label}</span>
+              {tab.hasPicked ? <span className="dsh-tavern-question-tab-picked">✓</span> : null}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      <div ref={p.bodyRef} className="dsh-tavern-question-body dt-chat-choice-body">
+        {p.items.map((item, visibleIndex) => (
+          <Button
+            variant={item.isAdded ? "soft" : "ghost"}
+            key={item.index}
+            type="button"
+            className={'dsh-tavern-question-option' + (item.isAdded ? ' selected' : '')}
+            data-type={item.type}
+            data-actor={item.actorAttr}
+            aria-pressed={item.isAdded}
+            aria-label={item.accessibleLabel}
+            tabIndex={p.expanded ? undefined : -1}
+            title={p.pickTitle(item)}
+            onClick={event => p.onPick(item.index, event)}
+          >
+            <span className="dsh-tavern-question-index" aria-hidden="true">
+              {item.isAdded ? '✓' : String(visibleIndex + 1)}
+            </span>
+            <span className="dsh-tavern-question-text dt-chat-choice-text">
+              {item.badges.length > 0 ? (
+                <span className="dsh-tavern-question-tags dt-chat-choice-tags">
+                  {item.badges.map((badge, badgeIndex) => (
+                    <Badge key={badgeIndex} size="sm" className={badge.className}>{badge.label}</Badge>
+                  ))}
+                </span>
+              ) : null}
+              <span>{item.text}</span>
+            </span>
+          </Button>
+        ))}
+      </div>
+    </>
+  )
+
+  if (isPhone) {
+    const sheetOpen = p.expanded && p.hasContent
+    return (
+      <>
+        <Card padding="sm" className="dt-scope dsh-tavern-question dsh-tavern-candidate-question collapsed">
+          <div
+            className="dsh-tavern-question-head dt-chat-choice-head"
+            role="button"
+            tabIndex={0}
+            aria-expanded={sheetOpen ? 'true' : 'false'}
+            onClick={() => { if (p.hasContent) p.onToggle() }}
+            onKeyDown={event => {
+              if (p.hasContent && event.target === event.currentTarget && !event.nativeEvent.isComposing && (event.key === 'Enter' || event.key === ' ')) {
+                event.preventDefault()
+                p.onToggle()
+              }
+            }}
+          >
+            <Inline gap={8} align="center" wrap={false}>
+              <Text variant="bodyStrong">{p.title}</Text>
+              {p.loading ? <Spinner size="sm" /> : null}
+              {compactMeta ? <Text variant="caption" tone="secondary" className="dsh-tavern-question-sub">{compactMeta}</Text> : null}
+            </Inline>
+            {p.hasContent ? (
+              <IconButton
+                name={sheetOpen ? "down" : "up"}
+                label={p.toggleLabel}
+                tooltip={false}
+                size="sm"
+                variant="ghost"
+                className="dsh-tavern-question-close"
+                title={p.toggleLabel}
+                aria-label={p.toggleLabel}
+                onClick={event => {
+                  event.stopPropagation()
+                  p.onToggle()
+                }}
+              />
+            ) : null}
+          </div>
+        </Card>
+        <Sheet
+          open={sheetOpen}
+          onClose={p.onToggle}
+          side="bottom"
+          title={p.title}
+          description={p.summary || undefined}
+          className="dt-scope dsh-tavern-candidate-sheet"
+          footer={
+            !p.directMode && pickedCount > 0 ? (
+              <Inline justify="between" align="center" gap={8}>
+                <Text variant="caption" tone="secondary">
+                  {t('playInteractionPanels.pickedFooter', `已加入输入框（${pickedCount} 项）`)}
+                </Text>
+                <Button size="sm" variant="primary" onClick={p.onToggle}>
+                  {t('common.done', '完成')}
+                </Button>
+              </Inline>
+            ) : undefined
+          }
+        >
+          {choicesContent}
+        </Sheet>
+      </>
+    )
+  }
+
   return (
       <Card padding="sm" className={'dt-scope dsh-tavern-question dsh-tavern-candidate-question' + (p.expanded ? '' : ' collapsed')}>
         <div
@@ -227,66 +372,7 @@ export function CandidateQuestionCardUi(p: CandidateQuestionUiProps) {
         {p.hasContent ? (
           <div className="dsh-tavern-question-collapse" aria-hidden={p.expanded ? undefined : 'true'}>
             <div className="dsh-tavern-question-collapse-inner">
-              {p.tabs.length > 0 ? (
-                <div
-                  ref={p.tabsRef}
-                  className="dsh-tavern-question-tabs"
-                  role="tablist"
-                  aria-label={p.tablistLabel}
-                  onKeyDown={p.onTabKeyDown}
-                >
-                  {p.slidingIndicator}
-                  {p.tabs.map(tab => (
-                    <Button
-                      key={tab.key}
-                      size="sm"
-                      variant={tab.selected ? 'soft' : 'ghost'}
-                      role="tab"
-                      data-tab={tab.key}
-                      data-kind={tab.kind}
-                      className={'dsh-tavern-question-tab' + (tab.selected ? ' active' : '') + (tab.hasPicked ? ' has-picked' : '')}
-                      aria-selected={tab.selected ? 'true' : 'false'}
-                      tabIndex={p.expanded && tab.selected ? 0 : -1}
-                      onClick={() => p.onSelectTab(tab.key)}
-                    >
-                      <span className="dsh-tavern-question-tab-label">{tab.label}</span>
-                      {tab.hasPicked ? <span className="dsh-tavern-question-tab-picked">✓</span> : null}
-                    </Button>
-                  ))}
-                </div>
-              ) : null}
-
-              <div ref={p.bodyRef} className="dsh-tavern-question-body dt-chat-choice-body">
-                {p.items.map((item, visibleIndex) => (
-                  <Button
-                    variant={item.isAdded ? "soft" : "ghost"}
-                    key={item.index}
-                    type="button"
-                    className={'dsh-tavern-question-option' + (item.isAdded ? ' selected' : '')}
-                    data-type={item.type}
-                    data-actor={item.actorAttr}
-                    aria-pressed={item.isAdded}
-                    aria-label={item.accessibleLabel}
-                    tabIndex={p.expanded ? undefined : -1}
-                    title={p.pickTitle(item)}
-                    onClick={event => p.onPick(item.index, event)}
-                  >
-                    <span className="dsh-tavern-question-index" aria-hidden="true">
-                      {item.isAdded ? '✓' : String(visibleIndex + 1)}
-                    </span>
-                    <span className="dsh-tavern-question-text dt-chat-choice-text">
-                      {item.badges.length > 0 ? (
-                        <span className="dsh-tavern-question-tags dt-chat-choice-tags">
-                          {item.badges.map((badge, badgeIndex) => (
-                            <Badge key={badgeIndex} size="sm" className={badge.className}>{badge.label}</Badge>
-                          ))}
-                        </span>
-                      ) : null}
-                      <span>{item.text}</span>
-                    </span>
-                  </Button>
-                ))}
-              </div>
+              {choicesContent}
             </div>
           </div>
         ) : null}
