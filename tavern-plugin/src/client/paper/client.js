@@ -14,6 +14,7 @@ import {
   matches
 } from '../../../lib/paper-theater/contract.js'
 import { renderPreviewDocument } from './mount.js'
+import { tarotDeck } from './tarot-deck.js'
 import { templateThumb } from './thumbnails.js'
 import { createRenderer } from './render.js'
 import { createWidgetStudio } from './widget-studio.js'
@@ -1272,7 +1273,10 @@ export function createPaperWeb(deps) {
       const creating = current.creating
       const original = !creating ? allItemsOf(catalog).find(i => i.key === current.itemKey) : null
       const { catalog: previewCatalog, item: previewItem } = buildDraftCatalog(catalog, draft, creating)
-      const previewMarker = marker(previewItem)
+      const tarot = draft.template === 'tarot'
+      const previewMarker = tarot && draft.previewCard
+        ? marker({ ...previewItem, sample: [draft.previewCard, draft.previewDirection || '正位', '牌面预览', '正式牌义随剧情显示。'] })
+        : marker(previewItem)
       const showArtList = ART_LIST_TEMPLATES.includes(draft.template)
       const showFixedImage = FIXED_IMAGE_TEMPLATES.includes(draft.template)
       const showEffects = EFFECT_TEMPLATES.includes(draft.template)
@@ -1288,6 +1292,19 @@ export function createPaperWeb(deps) {
           draftError && h('p', { role: 'alert', className: 'pt-mgr-alert' }, draftError),
           h('div', { className: 'pt-mgr-preview-box' },
             h(Demo, { catalog: previewCatalog, source: previewMarker, plain: false })
+          ),
+          tarot && h('div', { className: 'pt-mgr-actions' },
+            h('select', {
+              className: 'pt-mgr-select', 'aria-label': '试翻牌面', value: draft.previewCard || '',
+              onChange: e => setDraft({ ...draft, previewCard: e.target.value })
+            }, h('option', { value: '' }, '试翻牌面（78 张）'),
+            [...new Set(tarotDeck.map(card => card.group))].map(group =>
+              h('optgroup', { key: group, label: group }, tarotDeck.filter(card => card.group === group).map(card =>
+                h('option', { key: card.key, value: card.name }, card.name))))),
+            draft.previewCard && h('button', {
+              type: 'button', className: 'pt-mgr-btn',
+              onClick: () => setDraft({ ...draft, previewDirection: draft.previewDirection === '逆位' ? '正位' : '逆位' })
+            }, draft.previewDirection === '逆位' ? '切为正位' : '切为逆位')
           ),
           h('p', { className: 'pt-mgr-note' }, syntaxOf(previewItem)),
           creating && h(React.Fragment, null,
@@ -1316,7 +1333,8 @@ export function createPaperWeb(deps) {
             h('p', { className: 'pt-mgr-note' }, '模型生成时可随剧情自动切换材质、抬头、印章、封条与徽章，此处仅作为默认兜底。')
           ),
           (showArtList || showFixedImage) && h(React.Fragment, null,
-            h('div', { className: 'pt-mgr-sec' }, showSkin && !showArtList ? '表面纹理 / 底图（可选）' : '画面'),
+            h('div', { className: 'pt-mgr-sec' }, tarot ? '牌背底图（可选）' : showSkin && !showArtList ? '表面纹理 / 底图（可选）' : '画面'),
+            tarot && h('p', { className: 'pt-mgr-note' }, '选图和上传只改变牌背。正面按正文中的牌名匹配韦特塔罗，试翻只用于预览。'),
             !draft.coverPreview && showArtList && h('div', { className: 'pt-mgr-art-grid' },
               artChoices.map(art => h('button', {
                 key: art.id,
@@ -1344,7 +1362,7 @@ export function createPaperWeb(deps) {
                 className: 'pt-mgr-art-chip',
                 'aria-pressed': draft.imageId === '',
                 onClick: () => patchDraft({ imageId: '' })
-              }, h('span', { style: { padding: '18px 0' } }, '无图')),
+              }, h('span', { style: { padding: '18px 0' } }, tarot ? '默认牌背' : '无图')),
               artChoices.map(art => h('button', {
                 key: art.id,
                 type: 'button',

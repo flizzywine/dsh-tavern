@@ -1,0 +1,88 @@
+Rider–Waite–Smith Tarot · 78 card faces
+Illustrations by Pamela Colman Smith, under the direction of Arthur Edward Waite.
+First published by William Rider & Son, London, 1909. Public domain artwork.
+Pam-A scans from Wikimedia Commons, uploaded as a set by TaionWC.
+https://commons.wikimedia.org/wiki/Category:Rider-Waite-Smith_tarot_deck_(TaionWC)
+
+The complete faces were resized and encoded as WebP for offline reading.
+The paper border, foil and perspective are rendered separately by DSH Tavern.
+
+Source files on Wikimedia Commons
+art-tarot-cups-01.webp  https://commons.wikimedia.org/wiki/File:Cups01.jpg
+art-tarot-cups-02.webp  https://commons.wikimedia.org/wiki/File:Cups02.jpg
+art-tarot-cups-03.webp  https://commons.wikimedia.org/wiki/File:Cups03.jpg
+art-tarot-cups-04.webp  https://commons.wikimedia.org/wiki/File:Cups04.jpg
+art-tarot-cups-05.webp  https://commons.wikimedia.org/wiki/File:Cups05.jpg
+art-tarot-cups-06.webp  https://commons.wikimedia.org/wiki/File:Cups06.jpg
+art-tarot-cups-07.webp  https://commons.wikimedia.org/wiki/File:Cups07.jpg
+art-tarot-cups-08.webp  https://commons.wikimedia.org/wiki/File:Cups08.jpg
+art-tarot-cups-09.webp  https://commons.wikimedia.org/wiki/File:Cups09.jpg
+art-tarot-cups-10.webp  https://commons.wikimedia.org/wiki/File:Cups10.jpg
+art-tarot-cups-11.webp  https://commons.wikimedia.org/wiki/File:Cups11.jpg
+art-tarot-cups-12.webp  https://commons.wikimedia.org/wiki/File:Cups12.jpg
+art-tarot-cups-13.webp  https://commons.wikimedia.org/wiki/File:Cups13.jpg
+art-tarot-cups-14.webp  https://commons.wikimedia.org/wiki/File:Cups14.jpg
+art-tarot-major-00.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_00_Fool.jpg
+art-tarot-major-01.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_01_Magician.jpg
+art-tarot-major-02.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_02_High_Priestess.jpg
+art-tarot-major-03.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_03_Empress.jpg
+art-tarot-major-04.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_04_Emperor.jpg
+art-tarot-major-05.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_05_Hierophant.jpg
+art-tarot-major-06.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_06_Lovers.jpg
+art-tarot-major-07.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_07_Chariot.jpg
+art-tarot-major-08.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_08_Strength.jpg
+art-tarot-major-09.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_09_Hermit.jpg
+art-tarot-major-10.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_10_Wheel_of_Fortune.jpg
+art-tarot-major-11.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_11_Justice.jpg
+art-tarot-major-12.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_12_Hanged_Man.jpg
+art-tarot-major-13.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_13_Death.jpg
+art-tarot-major-14.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_14_Temperance.jpg
+art-tarot-major-15.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_15_Devil.jpg
+art-tarot-major-16.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_16_Tower.jpg
+art-tarot-major-17.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_17_Star.jpg
+art-tarot-major-18.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_18_Moon.jpg
+art-tarot-major-19.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_19_Sun.jpg
+art-tarot-major-20.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_20_Judgement.jpg
+art-tarot-major-21.webp  https://commons.wikimedia.org/wiki/File:RWS_Tarot_21_World.jpg
+art-tarot-pentacles-01.webp  https://commons.wikimedia.org/wiki/File:Pents01.jpg
+art-tarot-pentacles-02.webp  https://commons.wikimedia.org/wiki/File:Pents02.jpg
+art-tarot-pentacles-03.webp  https://commons.wikimedia.org/wiki/File:Pents03.jpg
+art-tarot-pentacles-04.webp  https://commons.wikimedia.org/wiki/File:Pents04.jpg
+art-tarot-pentacles-05.webp  https://commons.wikimedia.org/wiki/File:Pents05.jpg
+art-tarot-pentacles-06.webp  https://commons.wikimedia.org/wiki/File:Pents06.jpg
+art-tarot-pentacles-07.webp  https://commons.wikimedia.org/wiki/File:Pents07.jpg
+art-tarot-pentacles-08.webp  https://commons.wikimedia.org/wiki/File:Pents08.jpg
+art-tarot-pentacles-09.webp  https://commons.wikimedia.org/wiki/File:Pents09.jpg
+art-tarot-pentacles-10.webp  https://commons.wikimedia.org/wiki/File:Pents10.jpg
+art-tarot-pentacles-11.webp  https://commons.wikimedia.org/wiki/File:Pents11.jpg
+art-tarot-pentacles-12.webp  https://commons.wikimedia.org/wiki/File:Pents12.jpg
+art-tarot-pentacles-13.webp  https://commons.wikimedia.org/wiki/File:Pents13.jpg
+art-tarot-pentacles-14.webp  https://commons.wikimedia.org/wiki/File:Pents14.jpg
+art-tarot-swords-01.webp  https://commons.wikimedia.org/wiki/File:Swords01.jpg
+art-tarot-swords-02.webp  https://commons.wikimedia.org/wiki/File:Swords02.jpg
+art-tarot-swords-03.webp  https://commons.wikimedia.org/wiki/File:Swords03.jpg
+art-tarot-swords-04.webp  https://commons.wikimedia.org/wiki/File:Swords04.jpg
+art-tarot-swords-05.webp  https://commons.wikimedia.org/wiki/File:Swords05.jpg
+art-tarot-swords-06.webp  https://commons.wikimedia.org/wiki/File:Swords06.jpg
+art-tarot-swords-07.webp  https://commons.wikimedia.org/wiki/File:Swords07.jpg
+art-tarot-swords-08.webp  https://commons.wikimedia.org/wiki/File:Swords08.jpg
+art-tarot-swords-09.webp  https://commons.wikimedia.org/wiki/File:Swords09.jpg
+art-tarot-swords-10.webp  https://commons.wikimedia.org/wiki/File:Swords10.jpg
+art-tarot-swords-11.webp  https://commons.wikimedia.org/wiki/File:Swords11.jpg
+art-tarot-swords-12.webp  https://commons.wikimedia.org/wiki/File:Swords12.jpg
+art-tarot-swords-13.webp  https://commons.wikimedia.org/wiki/File:Swords13.jpg
+art-tarot-swords-14.webp  https://commons.wikimedia.org/wiki/File:Swords14.jpg
+art-tarot-wands-01.webp  https://commons.wikimedia.org/wiki/File:Wands01.jpg
+art-tarot-wands-02.webp  https://commons.wikimedia.org/wiki/File:Wands02.jpg
+art-tarot-wands-03.webp  https://commons.wikimedia.org/wiki/File:Wands03.jpg
+art-tarot-wands-04.webp  https://commons.wikimedia.org/wiki/File:Wands04.jpg
+art-tarot-wands-05.webp  https://commons.wikimedia.org/wiki/File:Wands05.jpg
+art-tarot-wands-06.webp  https://commons.wikimedia.org/wiki/File:Wands06.jpg
+art-tarot-wands-07.webp  https://commons.wikimedia.org/wiki/File:Wands07.jpg
+art-tarot-wands-08.webp  https://commons.wikimedia.org/wiki/File:Wands08.jpg
+art-tarot-wands-09.webp  https://commons.wikimedia.org/wiki/File:Wands09.jpg
+art-tarot-wands-10.webp  https://commons.wikimedia.org/wiki/File:Wands10.jpg
+art-tarot-wands-11.webp  https://commons.wikimedia.org/wiki/File:Wands11.jpg
+art-tarot-wands-12.webp  https://commons.wikimedia.org/wiki/File:Wands12.jpg
+art-tarot-wands-13.webp  https://commons.wikimedia.org/wiki/File:Wands13.jpg
+art-tarot-wands-14.webp  https://commons.wikimedia.org/wiki/File:Wands14.jpg

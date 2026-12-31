@@ -1,3 +1,4 @@
+import { tarotFace } from '../../tarot-deck.js'
 import { loadTextureImage } from '../surface.js'
 import { discardStill } from './still.js'
 import { hasAnimationWork } from './frames.js'
@@ -29,16 +30,16 @@ function drain() {
 
 // 只为原配材质选用随包插画。作者换图或换肤时仍走原来的渲染路径。
 export function artworkKey({ block, props }) {
-  if (block.image?.src || props?.plain || Object.values(props?.textures || {}).some(Boolean)) return ''
+  if (props?.plain) return ''
   const { template } = block.item
+  // 塔罗的自选图只属于牌背，牌面由正文牌名独立决定。
+  if (template === 'tarot') return tarotFace(block.fields?.[0])
+  if (block.image?.src || Object.values(props?.textures || {}).some(Boolean)) return ''
   const preset = props?.skin?.preset || block.props?.skin || block.item.skin
   switch (template) {
     case 'watch':
       if (props?.skin?.emblem && props.skin.emblem !== 'compass' || props?.skin?.labels?.seal) return ''
       return !preset || preset === '古旧黄铜' ? 'watch' : ''
-    case 'tarot':
-      return (!preset || preset === '古典烫金棉纸' || preset === 'cotton') &&
-        /^(星辰|星星|the star)$/i.test(block.fields?.[0]?.trim()) ? 'star' : ''
     case 'scroll': return !preset || preset === '羊皮古卷' || preset === 'parchment' ? 'scroll' : ''
     case 'map': return !preset || preset === 'antique-vellum' ? 'map' : ''
     case 'diary': return !preset || preset === 'vintage-cream' ? 'diary' : ''
@@ -49,6 +50,12 @@ export function artworkKey({ block, props }) {
 
 async function loadArtwork(key) {
   if (!key || typeof __DSH_ART_PREFIX__ !== 'string') return null
+  if (key.startsWith('tarot-')) {
+    // 只持有本张牌，避免逐张浏览后全副牌常驻全局纹理缓存。
+    const face = new Image()
+    face.src = __DSH_ART_PREFIX__ + 'art-' + key + '.webp'
+    return face.decode().then(() => face, () => null)
+  }
   const load = name => loadTextureImage(__DSH_ART_PREFIX__ + 'art-' + name + '.webp')
   if (key !== 'watch') return load(key)
   const [lid, dial] = await Promise.all([load('watch'), load('dial')])

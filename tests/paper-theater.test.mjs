@@ -1030,14 +1030,13 @@ test('主视觉只用于对应的道具、牌名和默认材质，尊重自选�
     const file = new URL('../tavern-plugin/lib/paper-theater/' + group + '.json', import.meta.url)
     items.push(...JSON.parse(await readFile(file, 'utf8')).items)
   }
-  const expected = { watch: 'watch', tarot: 'star', scroll: 'scroll', map: 'map', diary: 'diary', letter: 'seal' }
+  const expected = { watch: 'watch', scroll: 'scroll', map: 'map', diary: 'diary', letter: 'seal' }
   for (const [template, key] of Object.entries(expected)) {
     const item = items.find(i => i.template === template)
     const block = { item, fields: item.sample }
     assert.equal(artworkKey({ block }), key)
     assert.equal(artworkKey({ block: { ...block, image: { src: '/author.webp' } } }), '')
     assert.equal(artworkKey({ block: { ...block, props: { skin: 'midnight-foil' } } }), '')
-    if (template === 'tarot') assert.equal(artworkKey({ block: { ...block, fields: ['月亮'] } }), '')
     if (template === 'watch') assert.equal(artworkKey({ block, props: { skin: { emblem: 'anchor' } } }), '')
   }
 })
@@ -1494,6 +1493,29 @@ async function openPaperManager(t) {
   await page.getByText('启用纸上剧场').waitFor()
   return { page, service, openManager }
 }
+
+test('编辑器可试翻全部塔罗，保存牌背不修改示例牌名和方向', browser, async t => {
+  const { page, service } = await openPaperManager(t)
+  page.setDefaultTimeout(5000)
+  await page.getByText('基础组件', { exact: true }).click()
+  await page.getByRole('button', { name: '互动卡片', exact: true }).click()
+  await page.locator('strong', { hasText: '塔罗牌' }).click()
+  const select = page.getByLabel('试翻牌面')
+  assert.equal(await select.locator('optgroup option').count(), 78)
+  await select.selectOption('圣杯骑士')
+  await page.getByText('切为逆位').click()
+  await page.getByText('牌背底图（可选）').waitFor()
+  await page.locator('.pt-mgr-art-chip').nth(1).click()
+  await page.locator('.pt-tarot').getByText('抽取并翻开', { exact: true }).click()
+  await page.locator('.pt-tarot').getByText('圣杯骑士', { exact: true }).waitFor()
+  await page.locator('.pt-tarot').getByText('逆位', { exact: true }).waitFor()
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await page.getByRole('status').filter({ hasText: '已保存' }).waitFor()
+  const view = await service.request({ sessionId: 's1', op: 'read' })
+  const item = view.groups.flatMap(g => g.items).find(i => i.template === 'tarot')
+  assert.ok(item.image?.src)
+  assert.deepEqual(item.sample.slice(0, 2), ['星辰', '正位'])
+})
 
 test('纸上剧场连续修改时保留最新选择，失败重试使用最近一次落盘版本', browser, async t => {
   const { page, service } = await openPaperManager(t)

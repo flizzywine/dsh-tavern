@@ -30,15 +30,13 @@ function universalProps({ block, progress, readingMode, dark, plain }, width) {
     state = JSON.parse(progress.get() || '{}')
   } catch {}
   const textures = block.image?.src
-    ? (item.template === 'tarot'
-      ? { body: block.image.src, face: block.image.src }
-      : item.template === 'archive'
-        ? { cover: block.image.src }
-        : item.template === 'receipt'
-          ? { body: block.image.src, paper: block.image.src }
-          : item.template === 'newspaper' || item.template === 'scroll'
-            ? { paper: block.image.src }
-            : { body: block.image.src })
+    ? (item.template === 'archive'
+      ? { cover: block.image.src }
+      : item.template === 'receipt'
+        ? { body: block.image.src, paper: block.image.src }
+        : item.template === 'newspaper' || item.template === 'scroll'
+          ? { paper: block.image.src }
+          : { body: block.image.src })
     : undefined
   return {
     fields: fields.map((text) => text.replaceAll('\\n', '\n')),

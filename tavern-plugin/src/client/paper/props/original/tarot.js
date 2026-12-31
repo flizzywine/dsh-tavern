@@ -921,6 +921,38 @@ function engraving(c, m, s, seed) {
     c.restore()
   }
 }
+// 只在正面印版首次合成时提取金色油墨和明暗交界。沿用牌背的压印与箔光管线，
+// 拖动时只移动反射带，避免逐帧读像素。整张原牌等比放入边框，逆位时箔层同步旋转。
+function printedFace(c, m, image, direction) {
+  const w = image.naturalWidth, h = image.naturalHeight
+  const foil = sheet(w, h)
+  try {
+    const g = foil.getContext('2d', { willReadFrequently: true })
+    g.drawImage(image, 0, 0)
+    const pixels = g.getImageData(0, 0, w, h)
+    const a = pixels.data
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4
+        const gold = sat((Math.min(a[i], a[i + 1]) - a[i + 2] - 35) / 105)
+        const edge = x && y ? Math.max(Math.abs(a[i + 1] - a[i - 3]), Math.abs(a[i + 1] - a[i - w * 4 + 1])) : 0
+        a[i + 3] = Math.round((65 * gold + 0.38 * edge) * sat(a[i + 1] / 130))
+      }
+    }
+    g.putImageData(pixels, 0, 0)
+    for (const layer of [c, m]) {
+      layer.save()
+      if (/逆|revers|invert/i.test(direction)) {
+        layer.translate(W, H)
+        layer.rotate(PI)
+      }
+      photo(layer, layer === c ? image : foil, 48, 48, W - 96, H - 96, false)
+      layer.restore()
+    }
+  } finally {
+    drop(foil)
+  }
+}
 function front(c, m, s, f, img) {
   let [name, dir, keys] = f,
     inv = /逆|revers|invert/i.test(dir),
@@ -937,22 +969,7 @@ function front(c, m, s, f, img) {
       a.rotate(PI)
     }
   }
-  if (img.face) {
-    photo(c, img.face, 68, 126, 504, 654)
-    let g = stops(c.createLinearGradient(0, 126, 0, 780), [
-      [0, '#0003'],
-      [0.3, '#0000'],
-      [0.79, '#0000'],
-      [1, '#0005'],
-    ])
-    c.fillStyle = g
-    c.fillRect(65, 120, 510, 670)
-    for (let i = 0; i < 3; i++) oval(m, 320, 437, 230 + i * 5, 300 + i * 6, white, 1.2)
-    for (let i = 0; i < 8; i++) {
-      let a = (i * PI) / 4
-      star(m, 320 + 230 * Math.cos(a), 437 + 300 * Math.sin(a), 12, 4, white)
-    }
-  } else engraving(c, m, s, hash(name + '|' + s.emblem))
+  engraving(c, m, s, hash(name + '|' + s.emblem))
   c.restore()
   m.restore()
   arch(m)
@@ -1011,7 +1028,8 @@ function plate(s, f, img, face, q) {
     }
     c.fillStyle = face ? s.face : s.back
     c.fillRect(0, 0, W, H)
-    if (face) front(c, m, s, f, img)
+    if (face && img.face) printedFace(c, m, img.face, f[1])
+    else if (face) front(c, m, s, f, img)
     else back(c, m, s, img)
     trim(c, m, s)
     texture(c, s, s.grain)
@@ -1563,7 +1581,7 @@ export function mountComponent(root, initialProps = {}) {
     if (started) return
     started = true
     let token = rev
-    for (let key of ['body', 'face', 'emblem']) {
+    for (let key of ['body', 'emblem']) {
       let v = props.textures?.[key]
       if (v == null || v === '') continue
       decode(v)

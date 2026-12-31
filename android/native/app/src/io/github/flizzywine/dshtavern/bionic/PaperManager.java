@@ -1168,13 +1168,15 @@ final class PaperManager extends Dialog {
         }
 
         if (PaperCatalog.usesArtList(template) || PaperCatalog.usesFixedImage(template)) {
-            section(PaperCatalog.supportsSkin(template) && !PaperCatalog.usesArtList(template) ? "表面纹理 / 底图（可选）" : "画面");
+            boolean tarot = "tarot".equals(template);
+            section(tarot ? "牌背底图（可选）" : PaperCatalog.supportsSkin(template) && !PaperCatalog.usesArtList(template) ? "表面纹理 / 底图（可选）" : "画面");
+            if (tarot) label(body, "选图和上传只改变牌背。正面按牌名匹配 78 张韦特塔罗。", 13, secondary, false);
             boolean hasCustomCover = draft.has("coverUpload") || !draft.optString("coverDigest").isEmpty();
             if (!hasCustomCover) {
                 LinearLayout choices = strip();
                 if (PaperCatalog.usesFixedImage(template)) {
                     String curImg = draft.optString("imageId");
-                    TextView none = button(choices, "无图", () -> {
+                    TextView none = button(choices, tarot ? "默认牌背" : "无图", () -> {
                         put(draft, "imageId", "");
                         top().y = scroll.getScrollY();
                         editor(original, draft);

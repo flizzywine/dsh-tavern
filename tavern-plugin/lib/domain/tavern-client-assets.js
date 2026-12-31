@@ -15,10 +15,20 @@ const assets = Object.freeze({
     url: new URL('../client-assets/story-loading/' + scene + '.webp', import.meta.url),
     mediaType: 'image/webp'
   })])),
-  ...Object.fromEntries(['watch', 'dial', 'star', 'diary', 'map', 'seal', 'scroll'].map(name => ['paper/art-' + name + '.webp', Object.freeze({
+  ...Object.fromEntries(['watch', 'dial', 'diary', 'map', 'seal', 'scroll'].map(name => ['paper/art-' + name + '.webp', Object.freeze({
     url: new URL('../paper-theater/art-' + name + '.webp', import.meta.url),
     mediaType: 'image/webp'
   })])),
+  ...Object.fromEntries(['major', 'wands', 'cups', 'swords', 'pentacles'].flatMap(suit => {
+    const major = suit === 'major'
+    return Array.from({ length: major ? 22 : 14 }, (_, i) => {
+      const name = 'art-tarot-' + suit + '-' + String(major ? i : i + 1).padStart(2, '0') + '.webp'
+      return ['paper/' + name, Object.freeze({
+        url: new URL('../../packages/dsh-tavern-paper-theater/assets/' + name, import.meta.url),
+        mediaType: 'image/webp'
+      })]
+    })
+  })),
   ...Object.fromEntries(TAVERN_UI_SFX_CUES.map(cue => ['ui-sfx/' + cue + '.ogg', Object.freeze({
     url: new URL('../client-assets/ui-sfx/' + cue + '.ogg', import.meta.url),
     mediaType: 'audio/ogg'
