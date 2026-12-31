@@ -19,6 +19,33 @@ body.dsh-tavern-shell-active *::-webkit-scrollbar {
   height: 0;
   display: none;
 }
+/* Replace host cartoon avatar in sidebar footer "Settings" trigger with a
+   DSH 0.3.0 monochrome gear icon across desktop and mobile. */
+body.dsh-tavern-shell-active button:is([aria-label="设置"], [aria-label="Settings"]) > [class*="_avatar"] {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 0;
+  color: var(--dsh-ui-text-secondary, var(--dsw-alias-label-secondary));
+}
+body.dsh-tavern-shell-active button:is([aria-label="设置"], [aria-label="Settings"]) > [class*="_avatar"] > * {
+  display: none;
+}
+body.dsh-tavern-shell-active button:is([aria-label="设置"], [aria-label="Settings"]) > [class*="_avatar"]::before {
+  content: "";
+  width: 16px;
+  height: 16px;
+  display: block;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 10.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5ZM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 10.25a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5ZM8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
 body.dsh-tavern-shell-active button[aria-label="新建会话"], body.dsh-tavern-shell-active button[aria-label="New session"] { display: none; }
 body.dsh-tavern-shell-active [data-turn-tail] > [data-slot="conversation.chat.turnTail"] + div > [data-slot="conversation.chat.assistant-actions"] + button { display: none; }
 body.dsh-tavern-shell-active [data-turn-tail]:where(:not([data-dsh-tavern-workbench-actions])) [data-slot="conversation.chat.assistant-actions"] > :where([data-slot-item]) > :where(:not(.dsh-tavern-message-fork):not(.dsh-tavern-illustration-instructions)) { display: none; }
@@ -138,6 +165,23 @@ body.dsh-tavern-shell-active [data-conversation-scroll] [class*="_toBottomSlot"]
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
     align-items: center;
     margin-top: 4px;
+    max-height: 44px;
+    opacity: 1;
+    overflow: hidden;
+    transition: max-height 240ms cubic-bezier(0.2, 0.9, 0.25, 1), opacity 180ms ease, margin-top 240ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  body.dsh-tavern-shell-active.dsh-tavern-tabs-collapsed :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] {
+    max-height: 0;
+    opacity: 0;
+    margin-top: 0;
+    pointer-events: none;
+  }
+  /* Declutter mobile play mode: hide developer-oriented subagent badges in header
+     and the always-full-access permission shield in the composer. */
+  body.dsh-tavern-shell-active [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] .dsh-tavern-subagent-menu-wrap,
+  body.dsh-tavern-shell-active [data-dsh-fork-session="play"] [data-slot="conversation.session.header.actions"] [class*="_root"]:has(> button[aria-label*="子智能体"], > button[aria-label*="subagent" i]),
+  body.dsh-tavern-shell-active [data-dsh-fork-session="play"] [data-composer-card] button:is([aria-label^="访问模式"], [aria-label^="Access mode"]) {
+    display: none;
   }
   body.dsh-tavern-shell-active .dsh-tavern_viewsMore {
     width: 28px;
@@ -233,6 +277,40 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-d
 body.dsh-tavern-shell-active [data-sidebar-drawer][data-sidebar-collapsed]:not([data-sidebar-instant]) > [class*="_sidebarCol"],
 body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"]:not([data-sidebar-right-open]) :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {
   transition: var(--dsh-drawer-exit, transform 300ms cubic-bezier(0.32, 0.08, 0.24, 1), visibility 0s 300ms);
+}
+/* Native-style parallax depth & scrim on the main column while mobile drawers slide in/out. */
+@media (max-width: 767px) {
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"] {
+    position: relative;
+    will-change: transform;
+    transition: transform 300ms cubic-bezier(0.32, 0.08, 0.24, 1);
+  }
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 60;
+    background: var(--dsh-ui-scrim);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 280ms ease;
+  }
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) > [class*="_centerCol"] {
+    transform: translate3d(14%, 0, 0);
+    transition: transform 360ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:has([data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]) > [class*="_centerCol"] {
+    transform: translate3d(-14%, 0, 0);
+    transition: transform 360ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:is(:not([data-sidebar-collapsed]), :has([data-sidebar-right-panel="fullscreen"][data-sidebar-right-open])) > [class*="_centerCol"]::after {
+    opacity: 0.45;
+  }
+}
+:root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"],
+:root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer] > [class*="_centerCol"]::after {
+  transition: none;
+  transform: none;
 }
 :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-drawer] > [class*="_sidebarCol"],
 :root[data-dsh-motion="reduced"] body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] :is([data-dockkit-host="dock"], [data-dockkit-empty], [data-dockkit-divider]) {

@@ -84,7 +84,80 @@ function installTavernLandingStyles(doc) {
   });
   observer.observe(doc.body, { childList: true, subtree: true });
   discover();
+
+  // Mobile reading polish: auto-collapse header view tabs when scrolling down,
+  // restore immediately on upward scroll or near top.
+  const win = doc.defaultView;
+  let lastScrollEl = null;
+  let lastScrollTop = 0;
+  let scrollAccum = 0;
+  let scrollRaf = 0;
+  function handleScrollTarget(el) {
+    if (!win || win.innerWidth > 767) {
+      doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+      return;
+    }
+    const top = el.scrollTop || 0;
+    if (el !== lastScrollEl) {
+      lastScrollEl = el;
+      lastScrollTop = top;
+      scrollAccum = 0;
+      if (top <= 24) doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+      return;
+    }
+    const delta = top - lastScrollTop;
+    lastScrollTop = top;
+    if (top <= 24) {
+      scrollAccum = 0;
+      doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+      return;
+    }
+    if ((delta > 0 && scrollAccum < 0) || (delta < 0 && scrollAccum > 0)) scrollAccum = 0;
+    scrollAccum += delta;
+    if (scrollAccum > 28 && top > 48) {
+      doc.body.classList.add('dsh-tavern-tabs-collapsed');
+      scrollAccum = 0;
+    } else if (scrollAccum < -14) {
+      doc.body.classList.remove('dsh-tavern-tabs-collapsed');
+      scrollAccum = 0;
+    }
+  }
+  function onScrollCapture(event) {
+    const target = event && event.target;
+    if (!target || target.nodeType !== 1 || !target.hasAttribute('data-conversation-scroll')) return;
+    if (scrollRaf || !win) return;
+    scrollRaf = win.requestAnimationFrame(() => {
+      scrollRaf = 0;
+      handleScrollTarget(target);
+    });
+  }
+  doc.addEventListener('scroll', onScrollCapture, { capture: true, passive: true });
+
+  // Unified native touch haptic feedback on Android APK WebView.
+  let lastHapticAt = 0;
+  function onTouchPointerDown(event) {
+    if (!event || event.pointerType !== 'touch' || event.isPrimary === false) return;
+    const bridge = win && win.DshTavernNative;
+    if (!bridge || typeof bridge.haptic !== 'function') return;
+    const target = event.target && event.target.nodeType === 1 ? event.target : null;
+    if (!target) return;
+    const hit = target.closest('button:not(:disabled), [role="tab"], [role="switch"], [role="menuitem"], [data-list-item], .dsh-tavern-start-card');
+    if (!hit) return;
+    const now = Date.now();
+    if (now - lastHapticAt < 45) return;
+    lastHapticAt = now;
+    try {
+      const kind = hit.getAttribute('role') === 'switch' ? 'toggle' : 'tap';
+      bridge.haptic(kind);
+    } catch (_) {}
+  }
+  doc.addEventListener('pointerdown', onTouchPointerDown, { capture: true, passive: true });
+
   return function () {
+    doc.removeEventListener('scroll', onScrollCapture, true);
+    doc.removeEventListener('pointerdown', onTouchPointerDown, true);
+    if (scrollRaf && win) { win.cancelAnimationFrame(scrollRaf); scrollRaf = 0; }
+    doc.body.classList.remove('dsh-tavern-tabs-collapsed');
     observer.disconnect();
     for (const release of roots.values()) release();
     roots.clear();
