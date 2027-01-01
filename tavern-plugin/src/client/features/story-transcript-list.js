@@ -337,9 +337,12 @@ function createTavernStoryRowWindow(notify) {
 	// so gesture displacement between layout passes is preserved.
 	const liveSizes = new Map()
 	let lastTop = 0
-	function rememberTop() {
+	function rememberTop(force) {
 		if (!root) return
-		lastTop = root.scrollTop
+		const top = root.scrollTop
+		const maxTop = Math.max(0, root.scrollHeight - root.clientHeight)
+		if (force !== true && top < lastTop && top >= maxTop - 1) return
+		lastTop = top
 	}
 	function compensateChanges(changes) {
 		if (!changes.length || !root?.isConnected || 'overflowAnchor' in root.style) return
@@ -363,7 +366,7 @@ function createTavernStoryRowWindow(notify) {
 		const shift = adjustment + (adjustment < 0 ? clamped : 0)
 		if (shift) {
 			root.scrollTop = top + shift
-			rememberTop()
+			rememberTop(true)
 		}
 	}
 	function recordLiveSize(row, height, width) {

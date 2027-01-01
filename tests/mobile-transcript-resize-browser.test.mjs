@@ -304,8 +304,8 @@ for (const engine of ['chromium', 'webkit']) {
     assert.equal(await intrinsic('a'), '')
     await page.evaluate(() => document.documentElement.classList.add('dsh-fork-phone-play'))
     await settle()
-    assert.equal(await intrinsic('a'), '73px')
-    assert.equal(await intrinsic('b'), '121px')
+    assert.equal(await intrinsic('a'), 'auto 73px')
+    assert.equal(await intrinsic('b'), 'auto 121px')
 
     // Appending a new bubble measures it.
     await page.evaluate(() => {
@@ -315,7 +315,7 @@ for (const engine of ['chromium', 'webkit']) {
       document.querySelector('.fork-bubbles').append(node)
     })
     await settle()
-    assert.equal(await intrinsic('c'), '189px')
+    assert.equal(await intrinsic('c'), 'auto 189px')
 
     // Leaving phone mode clears contain-intrinsic-height.
     await page.evaluate(() => document.documentElement.classList.remove('dsh-fork-phone-play'))
@@ -327,7 +327,7 @@ for (const engine of ['chromium', 'webkit']) {
     // Cleanup stops observing edits.
     await page.evaluate(() => document.documentElement.classList.add('dsh-fork-phone-play'))
     await settle()
-    assert.equal(await intrinsic('b'), '121px')
+    assert.equal(await intrinsic('b'), 'auto 121px')
     await page.evaluate(() => {
       window.stopBubbles()
       const b = document.getElementById('b')
@@ -335,7 +335,7 @@ for (const engine of ['chromium', 'webkit']) {
       b.textContent = 'updated'
     })
     await settle()
-    assert.notEqual(await intrinsic('b'), '317px')
+    assert.notEqual(await intrinsic('b'), 'auto 317px')
     assert.deepEqual(errors, [])
   })
 }

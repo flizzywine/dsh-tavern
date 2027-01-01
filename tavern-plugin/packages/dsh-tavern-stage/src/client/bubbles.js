@@ -711,8 +711,9 @@ function measurePhoneBubbles(root) {
         const heights = nodes.map(node => node.getBoundingClientRect().height);
         if (all) previous = layout();
         nodes.forEach((node, i) => {
-            // Omit the `auto` prefix so a remembered height from a previous width cannot override the measured height.
-            if (heights[i] > 0) node.style.containIntrinsicHeight = heights[i] + "px";
+            // Prefix with `auto` so async image, font, or disclosure height changes update the remembered height;
+            // layout() changes still force a fresh measurement below.
+            if (heights[i] > 0) node.style.containIntrinsicHeight = "auto " + heights[i] + "px";
             node.style.removeProperty("contain");
             node.style.removeProperty("content-visibility");
         });
