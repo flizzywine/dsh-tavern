@@ -2009,6 +2009,48 @@
 			useTavernUiExtensions();
 			const h = React.createElement;
 			const item = props.item;
+			// Keep the pending placeholder height until the image loads so tail-following is not clamped back.
+			const pendingMode = React.useRef(null);
+			const reservePending = React.useCallback(function (figure) {
+				pendingMode.current?.();
+				pendingMode.current = null;
+				if (!figure) return;
+				if (item.kind !== "image" || item.status === "failed") {
+					figure.style.removeProperty("min-height");
+					return;
+				}
+				if (item.status !== "pending") {
+					const image = figure.querySelector("img");
+					if (image?.complete) {
+						figure.style.removeProperty("min-height");
+					} else if (figure.style.minHeight && typeof watchStoryPhoneLayout === "function") {
+						pendingMode.current = watchStoryPhoneLayout(figure, function (phone) {
+							if (!phone) {
+								figure.style.removeProperty("min-height");
+								figure.dispatchEvent(new Event("dsh-tavern-media-pending", { bubbles: true }));
+							}
+						});
+					}
+					return;
+				}
+				if (typeof watchStoryPhoneLayout !== "function" || !figure.closest("[data-story-row]")) return;
+				pendingMode.current = watchStoryPhoneLayout(figure, function (phone) {
+					figure.style.removeProperty("min-height");
+					if (!phone) return;
+					const height = figure.offsetHeight;
+					if (height <= 0) return;
+					figure.style.minHeight = height + "px";
+					figure.dispatchEvent(new Event("dsh-tavern-media-pending", { bubbles: true }));
+				});
+			}, [item.kind, item.status]);
+			function releasePending(event) {
+				pendingMode.current?.();
+				pendingMode.current = null;
+				const figure = event.currentTarget.closest("figure");
+				if (!figure) return;
+				figure.style.removeProperty("min-height");
+				figure.dispatchEvent(new Event("dsh-tavern-media-pending", { bubbles: true }));
+			}
 			const caption = item.caption ? h("figcaption", null, item.caption) : null;
 			let body;
 			const illustrator = item.kind.indexOf("/") > 0 ? tavernUiExtensions.illustrator(item.kind) : null;
@@ -2023,13 +2065,13 @@
 				body = h("div", { className: "dsh-tavern-plugin-media-failed", role: "status" }, item.error ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.7191485c", { p0: item.error }) : ("生成失败：" + item.error)) : (globalThis.__dshTavernT?.("pluginExtensions.64ba75d9") ?? "生成失败"));
 			} else if (item.attachment) {
 				const url = tavernPluginMediaUrl(props.sessionId, item);
-				if (item.kind === "image") body = h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.178b8dde") ?? "放大插图"), onClick: function (event) { openSceneImagePreview(url, event.currentTarget); } }, h("img", { src: url, alt: item.caption || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy" }));
+				if (item.kind === "image") body = h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.178b8dde") ?? "放大插图"), onClick: function (event) { openSceneImagePreview(url, event.currentTarget); } }, h("img", { src: url, alt: item.caption || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy", onLoad: releasePending, onError: releasePending }));
 				else if (item.kind === "video") body = h("video", { src: url, controls: true, preload: "metadata", playsInline: true });
 				else body = h("audio", { src: url, controls: true, preload: "metadata" });
 			}
 			if (!body) return null;
 			const isInlineCard = item.kind.indexOf("/") > 0 && !item.attachment;
-			return h("figure", { className: isInlineCard ? "dsh-tavern-plugin-media dsh-tavern-inline-card" : "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner,
+			return h("figure", { ref: reservePending, className: isInlineCard ? "dsh-tavern-plugin-media dsh-tavern-inline-card" : "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner,
 				"data-dti-plan-align": item.data?.imageLayout?.align, "data-dti-plan-width": item.data?.imageLayout?.width,
 				"data-dti-plan-wrap": item.data?.imageLayout?.wrap }, body, caption);
 		}

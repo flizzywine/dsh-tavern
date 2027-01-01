@@ -184,6 +184,63 @@ function TavernStoryMarkdown(props) {
 
 const TAVERN_STORY_ROW_MARGIN = '150% 0px'
 
+// Share one document-class observer per document; only watch bubble text edits in phone mode.
+const storyPhoneWatches = new WeakMap()
+function watchStoryPhoneLayout(node, sync, edit) {
+	const doc = node.ownerDocument
+	const Observer = doc.defaultView?.MutationObserver
+	const isPhone = () => doc.documentElement.classList.contains('dsh-fork-phone-play')
+	if (typeof Observer !== 'function') {
+		sync(isPhone())
+		return () => {}
+	}
+	let watch = storyPhoneWatches.get(doc)
+	if (!watch) {
+		watch = { phone: isPhone(), clients: new Set(), observer: null }
+		watch.observer = new Observer(() => {
+			const active = isPhone()
+			if (watch.phone === active) return
+			watch.phone = active
+			for (const client of Array.from(watch.clients)) {
+				if (watch.clients.has(client)) client.update(active)
+			}
+		})
+		watch.observer.observe(doc.documentElement, { attributes: true, attributeFilter: ['class'] })
+		storyPhoneWatches.set(doc, watch)
+	}
+	const client = {
+		edits: null,
+		update(phone) {
+			client.edits?.disconnect()
+			client.edits = null
+			sync(phone)
+			if (!phone || typeof edit !== 'function' || !watch.clients.has(client)) return
+			client.edits = new Observer(records => {
+				if (watch.phone && watch.clients.has(client)) edit(records)
+			})
+			client.edits.observe(node, { childList: true, characterData: true, subtree: true })
+		}
+	}
+	watch.clients.add(client)
+	const active = isPhone()
+	if (watch.phone !== active) {
+		watch.phone = active
+		for (const item of Array.from(watch.clients)) {
+			if (watch.clients.has(item)) item.update(active)
+		}
+	} else {
+		client.update(watch.phone)
+	}
+	return () => {
+		if (!watch.clients.delete(client)) return
+		client.edits?.disconnect()
+		client.edits = null
+		if (watch.clients.size) return
+		watch.observer.disconnect()
+		storyPhoneWatches.delete(doc)
+	}
+}
+
 function storyRowScrollerFollowingTail(scroller) {
 	if (!scroller) return false
 	if (typeof scroller.hasAttribute === 'function' && scroller.hasAttribute('data-chat-following-tail')) return true
@@ -275,28 +332,118 @@ function createTavernStoryRowWindow(notify) {
 		}, { root: root, rootMargin: TAVERN_STORY_ROW_MARGIN })
 		for (const element of elements.values()) observer.observe(element)
 	}
+	// For mobile browsers without native overflow-anchor: offset height changes on mounted rows
+	// that were completely above the reading viewport, adding only the delta to current scrollTop
+	// so gesture displacement between layout passes is preserved.
+	const liveSizes = new Map()
+	let lastTop = 0
+	function rememberTop(force) {
+		if (!root) return
+		const top = root.scrollTop
+		const maxTop = Math.max(0, root.scrollHeight - root.clientHeight)
+		if (force !== true && top < lastTop && top >= maxTop - 1) return
+		lastTop = top
+	}
+	function compensateChanges(changes) {
+		if (!changes.length || !root?.isConnected || 'overflowAnchor' in root.style) return
+		if (!root.ownerDocument.documentElement.classList.contains('dsh-fork-phone-play')) return
+		if (storyRowScrollerFollowingTail(root)) return
+		const top = root.scrollTop
+		if (top <= 0) return
+		const viewportTop = root.getBoundingClientRect().top + root.clientTop
+		const maxTop = Math.max(0, root.scrollHeight - root.clientHeight)
+		const clamped = lastTop > maxTop ? lastTop - top : 0
+		if (changes.length > 1) {
+			changes.sort((a, b) => a.row === b.row ? 0 : (a.row.compareDocumentPosition(b.row) & 4 ? -1 : 1))
+		}
+		let cumulative = 0, adjustment = 0
+		for (const change of changes) {
+			cumulative += change.delta
+			const previousBottom = change.row.getBoundingClientRect().bottom - cumulative - (change.delta < 0 ? clamped : 0)
+			if (previousBottom <= viewportTop) adjustment += change.delta
+		}
+		if (!adjustment) return
+		const shift = adjustment + (adjustment < 0 ? clamped : 0)
+		if (shift) {
+			root.scrollTop = top + shift
+			rememberTop(true)
+		}
+	}
+	function recordLiveSize(row, height, width) {
+		if (!height || !width) return null
+		const previous = liveSizes.get(row)
+		liveSizes.set(row, { height, width })
+		if (!previous || previous.width !== width || previous.height === height) return null
+		return { row, delta: height - previous.height }
+	}
+	// Rebase live measurements after jumps or explicit restore() so late ResizeObserver notifications
+	// do not apply the same height change a second time.
+	function rebase() {
+		rememberTop()
+		for (const row of liveSizes.keys()) {
+			const { height, width } = row.getBoundingClientRect()
+			if (height && width) liveSizes.set(row, { height, width })
+		}
+	}
+	// Handle image load or pending-placeholder updates synchronously by collecting all outstanding
+	// row-height changes in the current layout pass so simultaneous resizes never misclassify a row.
+	function onMediaSize(event) {
+		if (!liveSizes.size || (event.type === 'load' && event.target.tagName !== 'IMG')) return
+		const row = event.target.closest('[data-story-row]')
+		if (!liveSizes.has(row)) return
+		const changes = []
+		for (const candidate of liveSizes.keys()) {
+			const rect = candidate.getBoundingClientRect()
+			const change = recordLiveSize(candidate, rect.height, rect.width)
+			if (change) changes.push(change)
+		}
+		if (changes.length) compensateChanges(changes)
+	}
 	function onResize(entries) {
 		const first = measured.size === 0
+		const changes = []
 		for (const entry of entries) {
-			const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height
-			const key = entry.target.getAttribute('data-row-key')
+			const row = entry.target
+			const key = row.getAttribute('data-row-key')
+			if (!key || elements.get(key) !== row) continue
+			const size = entry.borderBoxSize?.[0]
+			const height = size?.blockSize ?? entry.contentRect.height
 			// 被舞台盖住、或所在面板收起时量到 0，不当真。
-			if (key && height > 0 && elements.get(key) === entry.target) setMeasuredHeight(key, Math.round(height))
+			if (height > 0) setMeasuredHeight(key, Math.round(height))
+			const change = recordLiveSize(row, height, size?.inlineSize ?? entry.contentRect.width)
+			if (change) changes.push(change)
 		}
+		if (changes.length) compensateChanges(changes)
 		// 第一次量到真实楼层后，没挂过的楼层按量到的每字高度重估一次（之前是按默认值估的）。
 		if (first && measured.size) { estimated.clear(); changed() }
+	}
+	function disconnectRoot() {
+		observer?.disconnect()
+		root?.removeEventListener('load', onMediaSize, true)
+		root?.removeEventListener('dsh-tavern-media-pending', onMediaSize)
+		root?.removeEventListener('scroll', rememberTop)
+		root?.removeEventListener('beforematch', rebase)
+		liveSizes.clear()
+		lastTop = 0
 	}
 	function watch(key, element) {
 		const previous = elements.get(key)
 		if (previous === element) return
-		if (previous) { observer?.unobserve(previous); resizer?.unobserve(previous) }
+		if (previous) { observer?.unobserve(previous); resizer?.unobserve(previous); liveSizes.delete(previous) }
 		if (!element) { elements.delete(key); return }
 		elements.set(key, element)
 		// 宿主的滚动区：隐式视口根会被滚动区的裁剪抵消掉 rootMargin（bubbles.js 同理）。
 		const scroller = element.closest('[data-conversation-scroll]')
 		if (!observer || scroller !== root) {
-			observer?.disconnect()
+			disconnectRoot()
 			root = scroller
+			if (root && !('overflowAnchor' in root.style)) {
+				root.addEventListener('load', onMediaSize, true)
+				root.addEventListener('dsh-tavern-media-pending', onMediaSize)
+				rememberTop()
+				root.addEventListener('scroll', rememberTop, { passive: true })
+				root.addEventListener('beforematch', rebase)
+			}
 			observeAll()
 		} else observer.observe(element)
 		if (!element.hasAttribute('data-story-held')) {
@@ -339,11 +486,14 @@ function createTavernStoryRowWindow(notify) {
 			const row = root.querySelector('[data-row-key="' + CSS.escape(held.key) + '"]')
 			if (!row) return
 			const delta = row.getBoundingClientRect().top - root.getBoundingClientRect().top - held.offset
-			if (Math.abs(delta) >= 1) root.scrollTop += delta
+			if (Math.abs(delta) >= 1) {
+				root.scrollTop += delta
+				rebase()
+			}
 		},
 		dispose() {
 			disposed = true
-			observer?.disconnect()
+			disconnectRoot()
 			resizer?.disconnect()
 			elements.clear(); near.clear()
 		}
