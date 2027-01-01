@@ -87,6 +87,7 @@ body {
    a menu left open under a dialog opened from it drops to --fk-z-host-pop (the rule next to `.ap-popover.is-floating`).
    New dialogs / menus take a tier here and never write a number >= 1000 elsewhere (tests/fork-ui-standard.test.mjs). */
 :root {
+  --fk-z-story-cover: 950;  /* story transition cover, below docked panels */
   --fk-z-host-panel: 1000;  /* host: docked panels (BGM) */
   --fk-z-host-menu: 2100;   /* host: turn menu, theme menu */
   --fk-z-host-modal: 2140;  /* host: modal backdrop */
