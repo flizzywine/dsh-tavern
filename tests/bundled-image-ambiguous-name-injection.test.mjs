@@ -2,12 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { imagePluginFixture, IMAGE_PNG, imageJson } from './fixtures/image-plugin-runtime.mjs'
 import { expandRosterCalls, injectDefinitions } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/index.js'
+import { containsNameToken, resolveNameTokenMatches } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/name-match.js'
 
 const person = (id, name, match, face, extra = {}) => ({ id, name, match, enabled: true, traits: { face }, ...extra })
 const run = (text, characters, style = 'natural') => injectDefinitions(text, { characters }, {}, { style, raw: text })
 
 const a = person('a', '鹿目圆', '鹿目', 'pink twin tails, gentle eyes')
 const b = person('b', '鹿目詢子', '鹿目', 'short brown hair, sharp eyes')
+
+test('a supporting character tag does not inject a character named in the work title', () => {
+  const sanae = person('sanae', '早苗', 'sanae', 'short black hair')
+  const takagi = person('takagi', '高木', 'takagi', 'long brown hair')
+  const { text, hits } = run('1girl, sanae (karakai jouzu no takagi-san), solo', [sanae, takagi], 'tags')
+  assert.deepEqual(hits, ['早苗'])
+  assert.match(text, /short black hair/)
+  assert.doesNotMatch(text, /long brown hair/)
+})
+
+test('work titles and hyphenated names preserve full tags and independent name offsets', () => {
+  const tag = 'sanae (karakai jouzu no takagi-san)'
+  assert.equal(containsNameToken(tag, 'jouzu'), false)
+  assert.equal(containsNameToken('takagi-san', 'takagi'), false)
+  assert.equal(containsNameToken('ang-xiao', 'xiao'), false)
+  assert.equal(containsNameToken('早苗（高木）', '高木'), true)
+  const prompt = tag + ', (Takagi:1.2), ang-xiao'
+  const matches = resolveNameTokenMatches(prompt, ['sanae', tag, 'jouzu', 'takagi', 'xiao', 'ang-xiao'])
+  assert.deepEqual(matches.map(({ start, end }) => prompt.slice(start, end)), [tag, 'Takagi', 'ang-xiao'])
+})
 
 test('a name shared by two different people injects neither look', () => {
   const { text, hits } = run('鹿目站在窗边', [a, b])
