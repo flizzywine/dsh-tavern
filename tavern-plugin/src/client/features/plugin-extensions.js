@@ -2021,7 +2021,16 @@
 				}
 				if (item.status !== "pending") {
 					const image = figure.querySelector("img");
-					if (image?.complete) figure.style.removeProperty("min-height");
+					if (image?.complete) {
+						figure.style.removeProperty("min-height");
+					} else if (figure.style.minHeight && typeof watchStoryPhoneLayout === "function") {
+						pendingMode.current = watchStoryPhoneLayout(figure, function (phone) {
+							if (!phone) {
+								figure.style.removeProperty("min-height");
+								figure.dispatchEvent(new Event("dsh-tavern-media-pending", { bubbles: true }));
+							}
+						});
+					}
 					return;
 				}
 				if (typeof watchStoryPhoneLayout !== "function" || !figure.closest("[data-story-row]")) return;
@@ -2035,7 +2044,12 @@
 				});
 			}, [item.kind, item.status]);
 			function releasePending(event) {
-				event.currentTarget.closest("figure")?.style.removeProperty("min-height");
+				pendingMode.current?.();
+				pendingMode.current = null;
+				const figure = event.currentTarget.closest("figure");
+				if (!figure) return;
+				figure.style.removeProperty("min-height");
+				figure.dispatchEvent(new Event("dsh-tavern-media-pending", { bubbles: true }));
 			}
 			const caption = item.caption ? h("figcaption", null, item.caption) : null;
 			let body;

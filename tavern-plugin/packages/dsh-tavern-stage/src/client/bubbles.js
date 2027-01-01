@@ -729,7 +729,7 @@ function measurePhoneBubbles(root) {
         })
         : null;
     sizes?.observe(root);
-    // Re-measure only direct children affected by streaming appends or single-paragraph edits.
+    // Re-measure only direct element children affected by streaming appends or single-paragraph edits.
     function edits(records) {
         if (stopped) return;
         const dirty = new Set();
@@ -739,7 +739,7 @@ function measurePhoneBubbles(root) {
             } else {
                 let node = record.target;
                 while (node && node.parentNode !== root) node = node.parentNode;
-                if (node) dirty.add(node);
+                if (node && node.nodeType === 1) dirty.add(node);
             }
         }
         if (dirty.size && !frame) measure(Array.from(dirty));
@@ -756,9 +756,15 @@ function measurePhoneBubbles(root) {
 
 function BubbleMarkdown({ props, markdownProps, has, enter, segments, base, config, speakerColors, voice, turn }) {
     const h = React.createElement;
+    const bubbleWatchCleanup = React.useRef(null);
+    const bubbleRef = React.useCallback(function (node) {
+        bubbleWatchCleanup.current?.();
+        bubbleWatchCleanup.current = null;
+        if (node) bubbleWatchCleanup.current = watchPhoneBubbleHeights(node) || null;
+    }, []);
     if (!has && !enter) return h(TavernColoredMarkdown, Object.assign({}, markdownProps, { text: bubbleProseText(markdownProps.text, markdownProps.streaming) }));
     const paragraphs = galParagraphs([{ segments }], base);
-    return h("div", { className: "fork-bubbles", ref: watchPhoneBubbleHeights }, segments.map(function (segment, index) {
+    return h("div", { className: "fork-bubbles", ref: bubbleRef }, segments.map(function (segment, index) {
         if (segment.kind === "markdown") {
             if (!enter) return h(TavernColoredMarkdown, Object.assign({}, markdownProps, { key: "m" + index, text: bubbleProseText(segment.text, markdownProps.streaming) }));
             const units = paragraphs.filter(unit => unit.index === index);

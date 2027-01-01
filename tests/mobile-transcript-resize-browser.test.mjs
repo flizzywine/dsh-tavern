@@ -58,7 +58,8 @@ test('wiring guard: reservePending is attached to figure and watchPhoneBubbleHei
     bubblesSource.indexOf('function BubbleMarkdown('),
     bubblesSource.indexOf('function BubbleLibraryPicker('),
   )
-  assert.match(markdownFn, /className\s*:\s*["']fork-bubbles["'][^}]*\bref\s*:\s*watchPhoneBubbleHeights\b/)
+  assert.match(markdownFn, /className\s*:\s*["']fork-bubbles["'][^}]*\bref\s*:\s*bubbleRef\b/)
+  assert.match(markdownFn, /watchPhoneBubbleHeights\(node\)/)
 })
 
 test('WebKit non-image and multi-row resize preserves reading position without double compensation', async t => {
