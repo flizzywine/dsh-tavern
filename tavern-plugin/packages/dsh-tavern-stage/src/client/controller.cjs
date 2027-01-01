@@ -995,7 +995,8 @@ function GalStage(props) {
     React.useEffect(() => { setPicturePaused(false); }, [auto, insertPageKey]);
     // the page that has just closed fades out for leaveMs over the stage (not when skipping or with reduced motion)
     const lastPicture = React.useRef(null), [leavingPicture, setLeavingPicture] = React.useState(null);
-    React.useEffect(() => {
+    // Mount the fading page before paint so the menu cannot flash between the two pages.
+    React.useLayoutEffect(() => {
         if (insertPicture) { lastPicture.current = insertPicture; setLeavingPicture(null); return; }
         const gone = lastPicture.current; lastPicture.current = null;
         if (!gone || skipping || reading.reducedMotion === true) return;
