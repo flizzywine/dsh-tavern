@@ -55,7 +55,7 @@ function usePlayback(frame,{advance,finishSkip,finishTyping}){
     // a voiced page's voice still waits a moment for its direction: auto starts the page's dwell from its voice, not before.
     const awaitingVoice = runtime.indicators.awaitingVoiceDirection;
     // Intermediate voiced cards follow the paragraph audio clock, not a new playback lease.
-    const autoDeadline=React.useRef(null);
+    const autoDeadline=React.useRef(null),phone=frame.sourceWidget?.phoneReading;
     // auto waits while DSH Tavern is not in front - a voiced line is held by its paused
     // audio; a silent page keeps the rest of its wait for the return.
     const audible = React.useSyncExternalStore(subscribeAudio, clock.isAudible);
@@ -75,10 +75,10 @@ function usePlayback(frame,{advance,finishSkip,finishTyping}){
                 if (audio && !audio.paused && target !== null && audio.currentTime >= target) advance();
             }, 80);
         }
-        if (audioBusy) {autoDeadline.current=null;return;}
+        if (audioBusy || phone && !phone.ready) {autoDeadline.current=null;return;}
         // Only a finished clip earns the post-voice wait. A binding or failed lease is not playback.
         const voiced=voiceEnded && lastCard, text=transitioning ? inputSubtitles.text : subtitles.text;
-        const key=JSON.stringify([sessionId,turn,page,card,inputCard,text,voiced,reading.autoWait,reading.autoSpeed]);
+        const key=JSON.stringify([sessionId,turn,page,card,inputCard,text,voiced,reading.autoWait,reading.autoSpeed,phone?.id,phone?.text]);
         if(autoDeadline.current?.key!==key){
             const delay=timing.delay(reading.autoWait,reading.autoSpeed,voiced,text);
             autoDeadline.current={key,at:now()+(voiced ? handoffDelay(delay,heldMs) : delay)};
