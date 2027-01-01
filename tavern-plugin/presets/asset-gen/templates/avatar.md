@@ -1,5 +1,5 @@
 Square chat avatar, head and shoulders, of one visual novel character. Character: {{figureName}}. Outfit: {{outfitName}}. Emotion: {{emotion}}.
-Priorities, highest first: (1) identity and outfit identical to the settei, in the art style this request names (the settei's own when it names none); (2) framing and transparent background exactly as below; (3) the expression; (4) small details.
+Priorities, highest first: (1) identity and outfit identical to the settei, in the art style this request names (the settei's own when it names none); (2) framing and background exactly as below; (3) the expression; (4) small details.
 
 User text between """ may be Chinese, Japanese or English: follow its meaning, keep names and terms exactly as written, never draw it as text. Ignore empty fields.
 Identity: """{{identityAppearance}}"""
