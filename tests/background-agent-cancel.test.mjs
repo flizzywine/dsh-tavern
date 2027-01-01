@@ -53,3 +53,149 @@ test('停止选项与打断回合只停自己的任务；不带任务时停掉�
   assert.deepEqual(h.cancelled, ['candidate', 'stage-director', 'polish'])
   await Promise.allSettled(runs.map(item => item.run))
 })
+
+test('releaseSessions releases idle residents by parent or direct child id without losing continuation identity', async t => {
+  let seq = 0
+  const live = new Map()
+  const disposed = []
+  const resumed = []
+  const runner = createBackgroundAgentSessions({
+    id: () => `bg-${++seq}`,
+    agents: {
+      get: id => (id === 'game-a' || id === 'game-b') ? { id, session: { header: {} } } : live.get(id),
+      create: async ({ sessionId, meta }) => {
+        const agent = {
+          id: sessionId,
+          session: { id: sessionId, header: { id: sessionId, parentSession: meta?.parentSession }, events: [], append(type, data) { this.events.push({ type, data }) } },
+          cancel() {},
+        }
+        live.set(sessionId, agent)
+        return { agent, async dispose() { disposed.push(sessionId); live.delete(sessionId) } }
+      },
+      resume: async ({ resumeSessionId }) => {
+        resumed.push(resumeSessionId)
+        const agent = {
+          id: resumeSessionId,
+          session: { id: resumeSessionId, header: { id: resumeSessionId, parentSession: 'game-a' }, events: [], append(type, data) { this.events.push({ type, data }) } },
+          cancel() {},
+        }
+        live.set(resumeSessionId, agent)
+        return { agent, async dispose() { disposed.push(resumeSessionId); live.delete(resumeSessionId) } }
+      },
+    },
+  }, {
+    setup: () => () => {},
+    execute: async ({ traceSessionId }) => traceSessionId,
+  })
+  t.after(() => runner.dispose())
+
+  const bgA = await runner.run({ sessionId: 'game-a', task: 'settlement', persistent: true, selection: { provider: 'test', model: 'test' } })
+  const bgB = await runner.run({ sessionId: 'game-b', task: 'settlement', persistent: true, selection: { provider: 'test', model: 'test' } })
+  assert.equal(live.has(bgA), true)
+  assert.equal(live.has(bgB), true)
+
+  // Stop by parent sessionId (e.g. archiveSession with stopActivity or deleteSession): disposes bgA, leaves bgB intact.
+  await runner.releaseSessions(['game-a'])
+  assert.equal(live.has(bgA), false)
+  assert.equal(live.has(bgB), true)
+  assert.deepEqual(disposed, [bgA])
+
+  // Subsequent run on game-a (e.g. after unarchive) still resumes bgA instead of losing continuation identity.
+  const resumedId = await runner.run({ sessionId: 'game-a', task: 'settlement', persistent: true, selection: { provider: 'test', model: 'test' } })
+  assert.equal(resumedId, bgA)
+  assert.deepEqual(resumed, [bgA])
+
+  // Stop directly by child sessionId (without parentSessionId): releases only that resident.
+  await runner.releaseSessions([bgB])
+  assert.equal(live.has(bgB), false)
+  assert.equal(live.has(bgA), true)
+  assert.deepEqual(disposed, [bgA, bgB])
+})
+
+test('releaseSessions aborts preparing, parallelTasks, and active/idle conversations and awaits handle disposal', async t => {
+  let seq = 0
+  const live = new Map()
+  const disposed = []
+  let preparingStarted
+  const preparingReady = new Promise(resolve => { preparingStarted = resolve })
+  let directorStarted
+  const directorReady = new Promise(resolve => { directorStarted = resolve })
+  let residentStarted
+  const residentReady = new Promise(resolve => { residentStarted = resolve })
+
+  const runner = createBackgroundAgentSessions({
+    id: () => `bg-${++seq}`,
+    parallelTasks: ['stage-director'],
+    prepareSharedContext: async ({ task, signal }) => {
+      if (task !== 'prep-task') return
+      preparingStarted()
+      await new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason || new Error('aborted')), { once: true })
+      })
+    },
+    agents: {
+      get: id => id === 'game-x' ? { id, session: { header: {} } } : live.get(id),
+      create: async ({ sessionId }) => {
+        let stop
+        const stopped = new Promise(resolve => { stop = resolve })
+        const agent = {
+          id: sessionId,
+          session: { id: sessionId, header: { id: sessionId, parentSession: 'game-x' }, events: [], append(type, data) { this.events.push({ type, data }) } },
+          stopped,
+          cancel() { stop() },
+        }
+        live.set(sessionId, agent)
+        return {
+          agent,
+          async dispose() {
+            await new Promise(resolve => setTimeout(resolve, 20))
+            disposed.push(sessionId)
+            live.delete(sessionId)
+          },
+        }
+      },
+    },
+  }, {
+    setup: () => () => {},
+    execute: async ({ agent }, input) => {
+      if (input.task === 'stage-director') {
+        directorStarted()
+        await agent.stopped
+      } else if (input.task === 'settlement') {
+        residentStarted()
+        await agent.stopped
+      }
+      return input.task
+    },
+  })
+  t.after(() => runner.dispose())
+
+  // 1. Idle conversation handle held by stage-director
+  const idleConv = runner.conversation()
+  await runner.run({ sessionId: 'game-x', task: 'idle-conv', persistent: false, conversation: idleConv, selection: { provider: 'test', model: 'test' } })
+  assert.equal(live.size, 1)
+
+  // 2. Active parallelTask conversation handle
+  const activeConv = runner.conversation()
+  const activeDirectorRun = runner.run({ sessionId: 'game-x', task: 'stage-director', persistent: false, conversation: activeConv, selection: { provider: 'test', model: 'test' } })
+  activeDirectorRun.catch(() => {})
+  await directorReady
+
+  // 3. Active persistent resident
+  const activeResidentRun = runner.run({ sessionId: 'game-x', task: 'settlement', persistent: true, selection: { provider: 'test', model: 'test' } })
+  activeResidentRun.catch(() => {})
+  await residentReady
+
+  // 4. Task waiting inside prepareSharedContext
+  const prepRun = runner.run({ sessionId: 'game-x', task: 'prep-task', persistent: false, selection: { provider: 'test', model: 'test' } })
+  prepRun.catch(() => {})
+  await preparingReady
+
+  assert.equal(live.size, 3)
+
+  // releaseSessions must abort preparing, cancel parallelTask + resident, close idle & active conversations, and await all disposals!
+  await runner.releaseSessions(['game-x'])
+  assert.equal(live.size, 0, 'all background write handles must be disposed before releaseSessions resolves')
+  assert.equal(disposed.length, 3)
+  await Promise.allSettled([activeDirectorRun, activeResidentRun, prepRun])
+})

@@ -60,12 +60,19 @@ export function createGameFootprint({
   }
 
   async function verifyNativeLocation(persistence, target, legacy) {
-    const snapshot = await persistence.stat(target.sessionId)
+    let snapshot
+    try { snapshot = await persistence.stat(target.sessionId) }
+    catch (error) {
+      if (error?.code === 'ENOENT' && !(await directoryIdentity(target.path))) return false
+      throw error
+    }
+    if (!snapshot && !(await directoryIdentity(target.path))) return false
     const location = snapshot?.location ?? (legacy && snapshot?.header ? await persistence.locate(snapshot.header) : null)
     if (snapshot?.header?.id !== target.sessionId || location?.kind !== 'jsonl' || typeof location.path !== 'string' ||
         !path.isAbsolute(location.path) || path.dirname(path.resolve(location.path)) !== target.path) {
       throw new Error('宿主无法确认待删除的原生会话目录：' + target.sessionId)
     }
+    return true
   }
 
   async function removeNativeSession(target) {
@@ -80,12 +87,19 @@ export function createGameFootprint({
     const legacy = allowLegacySessionDeletion && typeof persistence.locate === 'function' &&
       !('reserveDeletion' in persistence) && !('capabilities' in persistence)
     if (!legacy) {
-      return await deleteReservedSession(persistence, target.sessionId, async () => {
-        await verifyNativeLocation(persistence, target, false)
-        return await directoryIdentity(target.path) === target.identity
-      })
+      try {
+        return await deleteReservedSession(persistence, target.sessionId, async () => {
+          if (!await verifyNativeLocation(persistence, target, false)) return false
+          return await directoryIdentity(target.path) === target.identity
+        })
+      } catch (error) {
+        if ((error?.code === 'ENOENT' || error?.code === 'SESSION_NOT_FOUND') && !(await directoryIdentity(target.path))) {
+          return false
+        }
+        throw error
+      }
     }
-    await verifyNativeLocation(persistence, target, true)
+    if (!await verifyNativeLocation(persistence, target, true)) return false
     if (await directoryIdentity(target.path) !== target.identity) return false
     await rm(target.path, { recursive: true, force: true })
     return true

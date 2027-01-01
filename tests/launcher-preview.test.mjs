@@ -27,7 +27,7 @@ test('desktop and NEXT launcher activation follows the storage format across DSH
   const root = mkdtempSync(join(tmpdir(), 'dsh-launcher-preview-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   for (const host of ['desktop', 'next']) {
-    for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1', '0.4.0', '0.5.0-alpha.1']) {
+    for (const version of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1', '0.4.1-alpha.2', '0.4.0', '0.5.0-alpha.1']) {
       const { paths, executable, workspace } = mockInstall(root, host, version)
       const activate = () => validateLauncherStorage(paths, 'tavern', executable)
       assert.doesNotThrow(activate)

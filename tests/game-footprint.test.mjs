@@ -197,3 +197,62 @@ test('deferred replay preserves a replacement directory and retains old pathname
   assert.equal(await exists(unverified), true)
   assert.deepEqual(JSON.parse(await readFile(queue, 'utf8')), [{ path: unverified, sessionId: 'session-old' }])
 })
+
+test('removeLeftovers succeeds when native session directories were already deleted on disk (ENOENT)', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'tavern-native-enoent-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'data')
+  const directoryA = path.join(root, 'sessions', 'project', 'session-a')
+  const directoryB = path.join(root, 'sessions', 'project', 'session-b')
+  const diagFile = path.join(dataRoot, 'diagnostics', 'mvu-' + sha('session-a') + '.json')
+  await Promise.all([
+    mkdir(directoryA, { recursive: true }),
+    mkdir(directoryB, { recursive: true }),
+    mkdir(path.dirname(diagFile), { recursive: true }),
+  ])
+  await writeFile(diagFile, '{}')
+
+  // Case 1: Native directory vanishes right before stat() under reservation (race with DSH deleteSession).
+  const events = []
+  let mode = 'vanish-before-stat'
+  const persistence = {
+    capabilities: () => ({ delete: true }),
+    async reserveDeletion(id) {
+      events.push('reserve:' + id)
+      if (mode === 'vanish-before-stat') {
+        await rm(directoryA, { recursive: true, force: true })
+      } else if (mode === 'enoent-on-reserve') {
+        await rm(directoryB, { recursive: true, force: true })
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      }
+      return {
+        async delete() { events.push('delete:' + id) },
+        async release() { events.push('release:' + id) },
+      }
+    },
+    async stat(id) {
+      events.push('stat:' + id)
+      return undefined
+    },
+  }
+  const footprint = createGameFootprint({ dataRoot, getSessionPersistence: () => persistence })
+  const planA = await footprint.describe({ id: 'chat-a', sessionId: 'session-a' })
+  assert.deepEqual((await footprint.removeLeftovers(planA)).failures, [])
+  assert.deepEqual(events, ['reserve:session-a', 'stat:session-a', 'release:session-a'])
+  assert.equal(await exists(diagFile), false, 'Tavern leftover files are still removed')
+
+  // Case 2: reserveDeletion throws ENOENT after the directory is already gone.
+  events.length = 0
+  mode = 'enoent-on-reserve'
+  const planB = await footprint.describe({ id: 'chat-b', sessionId: 'session-b' })
+  assert.deepEqual((await footprint.removeLeftovers(planB)).failures, [])
+  assert.deepEqual(events, ['reserve:session-b'])
+
+  // Case 3: Native directory was already deleted BEFORE describe() ran.
+  const diagC = path.join(dataRoot, 'diagnostics', 'mvu-' + sha('session-gone') + '.json')
+  await writeFile(diagC, '{}')
+  const planC = await footprint.describe({ id: 'chat-c', sessionId: 'session-gone' })
+  assert.equal(nativeItems(planC).length, 0)
+  assert.deepEqual((await footprint.removeLeftovers(planC)).failures, [])
+  assert.equal(await exists(diagC), false)
+})

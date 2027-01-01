@@ -651,11 +651,22 @@ function readCordisPatchEntries(dshHome) {
 }
 
 // Newer Cordis throws "cannot get property \"root\" without inject" on a plain
-// `ctx.root` read, optional chaining included; the root now sits behind a symbol.
-// Try each place the registry has lived and treat a refused read as absent.
+// `ctx.root` read, optional chaining included; the root and component registry
+// now sit behind symbols (`cordis.root`, `cordis.components`), with `.registry`
+// kept only as a deprecated fallback. Try each place in preference order and
+// treat a refused read as absent.
 function cordisRegistry(ctx) {
   if (!ctx) return null
-  const reads = [() => ctx[Symbol.for('cordis.root')]?.registry, () => ctx.root?.registry, () => ctx.registry]
+  const rootSymbol = Symbol.for('cordis.root')
+  const componentsSymbol = Symbol.for('cordis.components')
+  const reads = [
+    () => ctx[rootSymbol]?.[componentsSymbol],
+    () => ctx.root?.[componentsSymbol],
+    () => ctx[componentsSymbol],
+    () => ctx[rootSymbol]?.registry,
+    () => ctx.root?.registry,
+    () => ctx.registry,
+  ]
   for (const read of reads) {
     try {
       const registry = read()

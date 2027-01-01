@@ -247,3 +247,303 @@ test('附件槽兼容直系（<=0.4.0-alpha.2）与包装（0.4.0-rc.1 .uV2eYG_a
   })
   assert.notEqual(unrelated.gridColumn, '1 / -1', '非 _attachments 包装层不应被误匹配')
 })
+
+const hostCss041 = `
+.uV2eYG_card{box-sizing:border-box;width:100%;max-width:var(--dsh-composer-card-max-width,780px);border-radius:16px;background:#222;flex-direction:column;gap:12px;padding-top:8px;display:flex;position:relative;font-size:14px;line-height:24px}
+.uV2eYG_overlayAnchor{height:0;position:absolute;inset:0 0 auto}
+.uV2eYG_accessory{align-items:center;gap:8px;padding:10px 12px 0;display:flex}
+.uV2eYG_draft{position:relative;--composer-resize-size:28px;--composer-rest-height:max(36px,min(230px,50dvh,calc(var(--dsh-conversation-viewport-height,100dvh) - 160px)));--composer-expanded-height:max(var(--composer-rest-height),min(62dvh,720px));display:flex;flex-direction:column;flex:1 1 auto;gap:inherit;min-height:0;max-height:var(--composer-expanded-height)}
+.uV2eYG_card[data-composer-expandable]>.uV2eYG_draft{--dsh-composer-attachment-clearance:calc(var(--composer-resize-size) + 8px)}
+.uV2eYG_scroll{flex:1 1 auto;min-height:36px;height:min(var(--dsh-composer-content-height),var(--composer-rest-height));max-height:var(--composer-rest-height);overflow-y:auto;transition-property:var(--dsh-composer-transition-properties,height,max-height);transition-duration:260ms;transition-timing-function:cubic-bezier(.2,.75,.3,1);margin-right:4px}
+.uV2eYG_card[data-composer-expanded]>.uV2eYG_draft>.uV2eYG_scroll{height:var(--composer-expanded-height);max-height:var(--composer-expanded-height)}
+.uV2eYG_resizeButton{position:absolute;display:grid;place-items:center;border:0;background:transparent;inset:2px 10px auto auto;width:var(--composer-resize-size);height:var(--composer-resize-size);border-radius:999px;cursor:pointer}
+.uV2eYG_scroll:not([data-draft-over-two-lines])+.uV2eYG_resizeButton[aria-expanded="false"]{visibility:hidden;opacity:0}
+.uV2eYG_grow{position:relative}
+.uV2eYG_input{box-sizing:border-box;min-height:36px;padding:4px 8px 0 14px;outline:none}
+.uV2eYG_input p{margin:0}
+.uV2eYG_placeholder{position:absolute;inset:4px 8px auto 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.uV2eYG_card[data-composer-expandable] .uV2eYG_input{padding-inline-end:32px}
+.uV2eYG_card[data-composer-expandable] .uV2eYG_placeholder{inset-inline-end:32px}
+.uV2eYG_row{flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;min-width:0;padding:4px 8px 8px;display:flex;container-type:inline-size}
+.uV2eYG_model{display:contents}
+.uV2eYG_card>.uV2eYG_draft,.uV2eYG_card>.uV2eYG_row,.uV2eYG_card>.uV2eYG_accessory,.uV2eYG_card>.uV2eYG_overlayAnchor{--dsh-chat-content-width:initial;--dsh-composer-card-max-width:initial}
+.uV2eYG_tools,.uV2eYG_modes,.uV2eYG_trailing,.uV2eYG_standardControls{align-items:center;min-width:0;display:flex}
+.uV2eYG_tools,.uV2eYG_modes{gap:12px}
+.uV2eYG_trailing{flex:none;gap:12px;margin-left:auto}
+.uV2eYG_add{width:32px;height:32px;border-radius:999px;flex:none;display:grid;place-items:center}
+.uV2eYG_primary{width:32px;height:32px;border-radius:999px;flex:none;display:grid;place-items:center}
+._54WpYG_rail{flex:none;min-width:0;padding:2px 10px 0;margin-right:var(--dsh-composer-attachment-clearance,0px);margin-bottom:-6px}
+.JVDQca_root{min-width:0;position:relative}
+.JVDQca_rail{align-items:stretch;gap:10px;display:flex;overflow:auto hidden}
+.JVDQca_item{flex:none;height:64px}
+.gSkjMW_card{box-sizing:border-box;align-items:center;gap:10px;width:240px;height:64px;padding:0 12px;display:inline-flex;position:relative}
+.gSkjMW_remove{width:18px;height:18px;border-radius:50%;position:absolute;top:6px;right:6px}
+`
+
+function buildMarkup041({
+  htmlClass = '',
+  withAccessory = false,
+  fileCount = 0,
+  multiline = false,
+  expandable = true,
+  expanded = false,
+  overTwoLines = false,
+  contentHeight = '36px',
+  showJumpLatest = false,
+  withSendTrace = false,
+  draftHtml = '<p>测试输入</p>',
+}) {
+  const items = Array.from({ length: fileCount }, (_, index) =>
+    `<div class="JVDQca_item"><div class="gSkjMW_card"><span>file-${index}.json</span><button class="gSkjMW_remove" type="button">×</button></div></div>`
+  ).join('')
+  const attachmentsSlot = `<div data-slot="conversation.input.attachments" style="display:contents">
+            ${fileCount > 0 ? `<div class="_54WpYG_rail"><div class="JVDQca_root"><div class="JVDQca_rail" role="group">${items}</div></div></div>` : ''}
+          </div>`
+  const cardAttrs = [
+    'data-composer-card="true"',
+    expandable ? 'data-composer-expandable=""' : '',
+    expanded ? 'data-composer-expanded=""' : '',
+    multiline ? 'data-mobile-multiline="true"' : '',
+  ].filter(Boolean).join(' ')
+  const scrollAttrs = [
+    'data-input-scroll="true"',
+    overTwoLines ? 'data-draft-over-two-lines=""' : '',
+    contentHeight ? `style="--dsh-composer-content-height:${contentHeight}"` : '',
+  ].filter(Boolean).join(' ')
+  const overlay = showJumpLatest
+    ? '<span class="fork-chat-jump-latest"><button class="fork-jump-latest is-chat" data-shown="" type="button">↓</button></span>'
+    : ''
+  const resizeButton = expandable
+    ? `<button class="uV2eYG_resizeButton" type="button" aria-expanded="${expanded ? 'true' : 'false'}">⤢</button>`
+    : ''
+  const sendTrace = withSendTrace
+    ? '<div class="dsh-tavern-send-trace is-mouse" aria-hidden="true"></div>'
+    : ''
+  return `<!doctype html><html class="${htmlClass}"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body class="dsh-tavern-shell-active">
+<div data-dsh-fork-session="play">
+  <div data-composer-seat style="padding:0 16px">
+    <div>
+      <div class="uV2eYG_card" ${cardAttrs}>
+        <div class="uV2eYG_overlayAnchor" data-composer-overlay="true">${overlay}</div>
+        ${withAccessory ? '<div class="uV2eYG_accessory"><span>顶部提示</span></div>' : ''}
+        <div class="uV2eYG_draft">
+          ${attachmentsSlot}
+          <div class="uV2eYG_scroll" ${scrollAttrs}>
+            <div class="uV2eYG_grow">
+              <div class="uV2eYG_input" data-composer-input="true" contenteditable="true">${draftHtml}</div>
+              <div class="uV2eYG_placeholder" data-composer-placeholder="true">输入你的行动…</div>
+            </div>
+          </div>
+          ${resizeButton}
+        </div>
+        <div class="uV2eYG_row">
+          <div class="uV2eYG_tools">
+            <button class="uV2eYG_add" type="button">+</button>
+            <div class="uV2eYG_modes"></div>
+            <div data-slot="conversation.input.left" style="display:contents"></div>
+          </div>
+          <div class="uV2eYG_trailing">
+            <div class="uV2eYG_standardControls"><div class="uV2eYG_model"><button class="fork-model-trigger" type="button">M</button></div></div>
+            <button class="uV2eYG_primary" type="button">↑</button>
+          </div>
+        </div>
+        ${sendTrace}
+      </div>
+    </div>
+  </div>
+</div></body></html>`
+}
+
+test('DSH 0.4.1-alpha.2 (_draft 包装与展开按钮) 在手机端单行/多行下铺满附件栏、隐藏展开键且不被显式高度与过渡拖慢', async t => {
+  const [tavernCss, themeCss] = await Promise.all([css('tavern.css'), css('theme.css')])
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  const inspect = async ({ htmlClass, multiline, expanded = false, contentHeight = '180px', styles }) => {
+    await page.setContent(buildMarkup041({
+      htmlClass,
+      withAccessory: true,
+      fileCount: 2,
+      multiline,
+      expandable: true,
+      expanded,
+      overTwoLines: true,
+      contentHeight,
+    }))
+    await page.addStyleTag({ content: hostCss041 })
+    for (const content of styles) await page.addStyleTag({ content })
+    return page.evaluate(() => {
+      const box = selector => {
+        const el = document.querySelector(selector)
+        if (!el) return null
+        const r = el.getBoundingClientRect()
+        return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }
+      }
+      const draft = document.querySelector('.uV2eYG_draft')
+      const rail = document.querySelector('._54WpYG_rail')
+      const scroll = document.querySelector('[data-input-scroll]')
+      const resize = document.querySelector('.uV2eYG_resizeButton')
+      const placeholder = document.querySelector('.uV2eYG_placeholder')
+      const draftStyle = getComputedStyle(draft)
+      const railStyle = getComputedStyle(rail)
+      const scrollStyle = getComputedStyle(scroll)
+      const resizeStyle = getComputedStyle(resize)
+      const placeholderStyle = getComputedStyle(placeholder)
+      return {
+        draftDisplay: draftStyle.display,
+        attachmentClearance: draftStyle.getPropertyValue('--dsh-composer-attachment-clearance').trim(),
+        railGridColumn: railStyle.gridColumn,
+        railGridRow: railStyle.gridRow,
+        railMarginBottom: railStyle.marginBottom,
+        railMarginRight: railStyle.marginRight,
+        scrollGridColumn: scrollStyle.gridColumn,
+        scrollGridRow: scrollStyle.gridRow,
+        scrollTransitionDuration: scrollStyle.transitionDuration,
+        resizeDisplay: resizeStyle.display,
+        placeholderRight: placeholderStyle.right,
+        card: box('[data-composer-card]'),
+        acc: box('.uV2eYG_accessory'),
+        rail: box('._54WpYG_rail'),
+        scroll: box('[data-input-scroll]'),
+        tools: box('.uV2eYG_tools'),
+        trailing: box('.uV2eYG_trailing'),
+        remove: box('.gSkjMW_remove'),
+      }
+    })
+  }
+
+  const cases = [
+    { label: 'tavern.css 0.4.1 单行', htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play', multiline: false, styles: [tavernCss] },
+    { label: 'tavern.css 0.4.1 单行(即使带 expanded)', htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play', multiline: false, expanded: true, styles: [tavernCss] },
+    { label: 'tavern.css 0.4.1 多行', htmlClass: 'dsh-tavern-viewport-pinned dsh-tavern-coarse-play', multiline: true, styles: [tavernCss] },
+    { label: 'theme.css 0.4.1 单行', htmlClass: 'dsh-fork-phone-play', multiline: false, styles: [themeCss] },
+    { label: 'theme.css 0.4.1 单行(即使带 expanded)', htmlClass: 'dsh-fork-phone-play', multiline: false, expanded: true, styles: [themeCss] },
+    { label: 'theme.css 0.4.1 多行', htmlClass: 'dsh-fork-phone-play', multiline: true, styles: [themeCss] },
+  ]
+
+  for (const item of cases) {
+    const view = await inspect(item)
+    assert.equal(view.draftDisplay, 'contents', `${item.label}: _draft 应扁平化为 display:contents`)
+    assert.equal(view.attachmentClearance, '0px', `${item.label}: 应清零 --dsh-composer-attachment-clearance`)
+    assert.equal(view.railMarginRight, '0px', `${item.label}: 附件栏右侧不应预留 36px 展开按钮空白`)
+    assert.equal(view.railGridColumn, '1 / -1', `${item.label}: 附件栏应横跨整行`)
+    assert.equal(view.railGridRow, '2', `${item.label}: 附件栏应排在第 2 行`)
+    assert.equal(view.railMarginBottom, '6px', `${item.label}: 附件栏底部保持 6px 间距`)
+    assert.equal(view.resizeDisplay, 'none', `${item.label}: 移动端紧凑游玩隐藏上游 resizeButton`)
+    assert.equal(view.scrollTransitionDuration, '0s', `${item.label}: 移动端禁用上游 260ms 高度过渡`)
+    assert.equal(view.placeholderRight, '8px', `${item.label}: 移动端撤销展开按钮预留的 32px 占位符右侧内缩`)
+    assert.ok(view.scroll.height < 100, `${item.label}: 显式 --dsh-composer-content-height:180px 与 expanded 不应撑高单行短草稿 (${view.scroll.height})`)
+    assert.ok(view.rail.width >= view.card.width - 16, `${item.label}: 附件栏应铺满整张输入卡 (${view.rail.width} vs ${view.card.width})`)
+    assert.ok(view.acc.bottom <= view.rail.top + 0.5, `${item.label}: 顶部提示应位于附件栏上方`)
+    assert.ok(view.rail.bottom <= view.scroll.top + 0.5, `${item.label}: 附件栏不应压住输入框`)
+    assert.ok(view.remove.width <= 20 && view.remove.height <= 20, `${item.label}: 附件移除按钮保持宿主小尺寸`)
+    if (!item.multiline) {
+      assert.equal(view.scrollGridColumn, '2', `${item.label}: 单行输入区应落在第 2 列`)
+      assert.equal(view.scrollGridRow, '3', `${item.label}: 单行输入区应落在第 3 行`)
+      assert.ok(view.tools.right <= view.scroll.left + 0.5 && view.scroll.right <= view.trailing.left + 0.5, `${item.label}: 单行维持三列有序排列`)
+    } else {
+      assert.equal(view.scrollGridColumn, '1 / -1', `${item.label}: 多行输入区应横跨整卡`)
+      assert.equal(view.scrollGridRow, '3', `${item.label}: 多行输入区应落在第 3 行`)
+      assert.ok(view.scroll.width >= view.card.width - 24, `${item.label}: 多行输入框应铺满整卡`)
+    }
+  }
+})
+
+test('DSH 0.4.1-alpha.2 桌面「回到最新」避让 resizeButton，窄屏展开不受限，极短视口封顶与长按底稿动画兼容', async t => {
+  const [tavernCss, themeCss] = await Promise.all([css('tavern.css'), css('theme.css')])
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+
+  // 1) 桌面端 .fork-chat-jump-latest 与 .resizeButton 不重叠，且留白随状态切换
+  const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: false })
+  const measureDesktop = async opts => {
+    await desktop.setContent(buildMarkup041({ ...opts, expandable: true, showJumpLatest: true }))
+    await desktop.addStyleTag({ content: hostCss041 })
+    await desktop.addStyleTag({ content: tavernCss })
+    await desktop.addStyleTag({ content: themeCss })
+    return desktop.evaluate(() => {
+      const jump = document.querySelector('.fork-chat-jump-latest')
+      const resize = document.querySelector('.uV2eYG_resizeButton')
+      const input = document.querySelector('[data-composer-input]')
+      const placeholder = document.querySelector('.uV2eYG_placeholder')
+      const jr = jump.getBoundingClientRect()
+      const rr = resize.getBoundingClientRect()
+      return {
+        jumpRightCss: getComputedStyle(jump).right,
+        jumpRect: { left: jr.left, right: jr.right, top: jr.top, bottom: jr.bottom },
+        resizeRect: { left: rr.left, right: rr.right, top: rr.top, bottom: rr.bottom },
+        resizeVisibility: getComputedStyle(resize).visibility,
+        inputPaddingRight: getComputedStyle(input).paddingRight,
+        placeholderPaddingRight: getComputedStyle(placeholder).paddingRight,
+      }
+    })
+  }
+
+  const collapsedShort = await measureDesktop({ expanded: false, overTwoLines: false })
+  assert.equal(collapsedShort.resizeVisibility, 'hidden', '未超两行且未展开时 resizeButton 不可见')
+  assert.equal(collapsedShort.jumpRightCss, '14px', 'resizeButton 不可见时回到最新维持默认 right:14px')
+  assert.equal(collapsedShort.inputPaddingRight, '46px')
+  assert.equal(collapsedShort.placeholderPaddingRight, '38px')
+
+  for (const [label, opts] of [
+    ['超两行显示 resizeButton', { expanded: false, overTwoLines: true }],
+    ['展开输入卡显示 resizeButton', { expanded: true, overTwoLines: false }],
+  ]) {
+    const view = await measureDesktop(opts)
+    assert.equal(view.resizeVisibility, 'visible', `${label}: resizeButton 应可见`)
+    assert.equal(view.jumpRightCss, '48px', `${label}: 回到最新应向左让位至 right:48px`)
+    assert.ok(view.jumpRect.right <= view.resizeRect.left - 4, `${label}: 回到最新(${view.jumpRect.right})不应与 resizeButton(${view.resizeRect.left})重叠`)
+    assert.equal(view.inputPaddingRight, '86px', `${label}: 输入区右侧应扩大留白至 86px`)
+    assert.equal(view.placeholderPaddingRight, '78px', `${label}: 占位符右侧应扩大留白至 78px`)
+  }
+  await desktop.close()
+
+  // 2) 窄屏（<=1023px 桌面）展开输入卡不被 L5767 截断，且极短视口下 0.4.1 变量生效
+  const narrow = await browser.newPage({ viewport: { width: 900, height: 800 }, hasTouch: false })
+  await narrow.setContent(buildMarkup041({ htmlClass: '', expandable: true, expanded: true, contentHeight: '420px' }))
+  await narrow.addStyleTag({ content: hostCss041 })
+  await narrow.addStyleTag({ content: tavernCss })
+  const narrowExpanded = await narrow.evaluate(() => {
+    const scroll = document.querySelector('[data-input-scroll]')
+    return {
+      maxHeight: parseFloat(getComputedStyle(scroll).maxHeight),
+      height: scroll.getBoundingClientRect().height,
+    }
+  })
+  assert.ok(narrowExpanded.maxHeight > 336 && narrowExpanded.height > 336, `窄屏展开态不应被压回 336px (maxHeight=${narrowExpanded.maxHeight}, height=${narrowExpanded.height})`)
+
+  await narrow.setViewportSize({ width: 844, height: 320 })
+  for (const [label, opts, expectedMax] of [
+    ['极短视口未展开', { htmlClass: 'dsh-tavern-short-viewport', expanded: false, multiline: false }, 48],
+    ['极短视口展开态', { htmlClass: 'dsh-tavern-short-viewport', expanded: true, multiline: false }, 56],
+    ['极短视口手机多行态', { htmlClass: 'dsh-tavern-short-viewport dsh-tavern-coarse-play', expanded: false, multiline: true }, 56],
+  ]) {
+    await narrow.setContent(buildMarkup041({ ...opts, expandable: true, contentHeight: '180px' }))
+    await narrow.addStyleTag({ content: hostCss041 })
+    await narrow.addStyleTag({ content: tavernCss })
+    const res = await narrow.evaluate(() => {
+      const scroll = document.querySelector('[data-input-scroll]')
+      return {
+        maxHeight: parseFloat(getComputedStyle(scroll).maxHeight),
+        height: scroll.getBoundingClientRect().height,
+      }
+    })
+    assert.equal(res.maxHeight, expectedMax, `${label}: max-height 应封顶为 ${expectedMax}px`)
+    assert.ok(res.height <= expectedMax + 0.5, `${label}: 实际高度(${res.height})不应超过 ${expectedMax}px`)
+  }
+  await narrow.close()
+
+  // 3) 手机单行长按发送描边（.dsh-tavern-send-trace）命中 _draft > [data-input-scroll] 底稿淡出动画
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  const checkSendTrace = async (htmlClass, multiline) => {
+    await mobile.setContent(buildMarkup041({ htmlClass, multiline, withSendTrace: true }))
+    await mobile.addStyleTag({ content: hostCss041 })
+    await mobile.addStyleTag({ content: tavernCss })
+    return mobile.evaluate(() => getComputedStyle(document.querySelector('[data-input-scroll]')).animationName)
+  }
+  assert.equal(await checkSendTrace('dsh-tavern-viewport-pinned dsh-tavern-coarse-play', false), 'dsh-send-underlay-out', '手机单行 0.4.1 _draft > _scroll 应命中底稿淡出动画')
+  assert.equal(await checkSendTrace('dsh-tavern-viewport-pinned dsh-tavern-coarse-play', true), 'none', '手机多行不应隐藏输入草稿')
+  assert.equal(await checkSendTrace('', false), 'none', '桌面态不应隐藏输入草稿')
+  await mobile.close()
+})

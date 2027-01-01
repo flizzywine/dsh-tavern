@@ -1095,7 +1095,7 @@ export async function apply(ctx, config) {
   })
   conversationDeletion = createConversationDeletionWorkflow({
     store: profileData, deletedChatIds, removeCore: conversationRegistry.remove, gameFootprint,
-    chats: { read: readChat, readSlice: chatPersistence.readSlice, readIndex, inspect: storyTimeline.inspect },
+    chats: { read: readChat, readSlice: chatPersistence.readSlice, readIndex, readLinks: conversationRegistry.links, inspect: storyTimeline.inspect },
     sessions: {
       agents: agentRegistry, cancelSettlement,
       open: sessionId => ctx.get('sessionPersistence').open(sessionId, 'read'),
@@ -1103,6 +1103,13 @@ export async function apply(ctx, config) {
         sessionSignals.forgetSession(sessionId)
         pagesInFront.delete(sessionId)
         pluginApi.gameRemoved(sessionId)
+      },
+      cancelBackgroundWork(sessionId) {
+        void presentationObservers.cancelled(sessionId)
+        pluginApi?.stopTasks?.(sessionId)
+      },
+      async releaseSessions(sessionIds) {
+        await backgroundAgentRunner.releaseSessions(sessionIds)
       },
       async release(sessionId) {
         await apiDiagnostics.forget(sessionId)
@@ -4057,6 +4064,19 @@ export async function apply(ctx, config) {
       worldBooks,
     })
   }
+
+  // Native session stop & permanent deletion (DSH 0.4.1-alpha.2+):
+  // - `workspace/session-stop` runs before native deletion reserves write locks AND during
+  //   `archiveSession(..., { stopActivity: true })`; cancel background work and release held
+  //   handles without deleting Tavern data.
+  // - `workspace/session-deleted` runs only after permanent deletion succeeds; clean up the
+  //   Tavern game when its active foreground session was removed.
+  ctx.on('workspace/session-stop', async payload => {
+    await conversationDeletion.handleWorkspaceSessionStop(payload)
+  })
+  ctx.on('workspace/session-deleted', async payload => {
+    await conversationDeletion.handleWorkspaceSessionDeleted(payload)
+  })
 
   try {
     const startedAt = Date.now()

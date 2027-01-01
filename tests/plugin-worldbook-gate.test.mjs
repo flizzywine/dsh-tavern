@@ -201,7 +201,7 @@ test('registerWorldbookGate：前台 playWorldBook 动态开关与动态修改�
   const seenContexts = []
   let manualDispose
   let tavern
-  const fiber = await root.plugin({
+  const fiber = root.plugin({
     name: 'gate-plugin',
     inject: ['tavern'],
     apply(ctx) {
@@ -227,6 +227,7 @@ test('registerWorldbookGate：前台 playWorldBook 动态开关与动态修改�
       })
     }
   })
+  await fiber
   await tick()
 
   const projected = await play.playWorldBook(chat, card)
@@ -321,15 +322,16 @@ test('registerWorldbookGate：后台 mvuUpdateRules 动态开关与内容修改�
   assert.deepEqual(await play.mvuUpdateRules(chat, card, target), ['阶段一：好感度上限 25。'])
 
   // 注册一个会抛错的 gate + 一个正常渐进披露 gate
-  const brokenFiber = await root.plugin({
+  const brokenFiber = root.plugin({
     name: 'broken-gate',
     inject: ['tavern'],
     apply(ctx) {
       ctx.tavern.registerWorldbookGate(() => { throw new Error('gate boom') })
     }
   })
+  await brokenFiber
   const stages = []
-  const goodFiber = await root.plugin({
+  const goodFiber = root.plugin({
     name: 'progressive-mvu-gate',
     inject: ['tavern'],
     apply(ctx) {
@@ -349,6 +351,7 @@ test('registerWorldbookGate：后台 mvuUpdateRules 动态开关与内容修改�
       })
     }
   })
+  await goodFiber
   await tick()
 
   const rules = await play.mvuUpdateRules(chat, card, target)

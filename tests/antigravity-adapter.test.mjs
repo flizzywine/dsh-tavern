@@ -969,6 +969,64 @@ test('inspectAntigravityConfig reports installed=false and empty warnings when d
   }
 })
 
+test('cordisRegistry prefers Symbol.for("cordis.components") over deprecated .registry getters', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-cordis-components-'))
+  try {
+    const ROOT = Symbol.for('cordis.root')
+    const COMPONENTS = Symbol.for('cordis.components')
+    const agyMap = new Map([['agy', { plugin: { name: 'dsh-agy-link' }, config: { enabled: true, forwardSystemPrompt: true } }]])
+    const otherMap = new Map([['tavern', { plugin: { name: 'dsh-tavern-plugin' }, config: {} }]])
+    const forbiddenRegistry = () => { throw new Error('deprecated .registry getter should not be touched') }
+
+    // 1. Cordis 4.3.1-alpha.3 guarded child ctx: Symbol.for('cordis.root')[Symbol.for('cordis.components')]
+    const symbolRootCtx = new Proxy({
+      [ROOT]: {
+        [COMPONENTS]: agyMap,
+        get registry() { return forbiddenRegistry() },
+      },
+      get registry() { return forbiddenRegistry() },
+    }, {
+      get(target, prop, receiver) {
+        if (prop === 'root') throw new Error('cannot get property "root" without inject')
+        return Reflect.get(target, prop, receiver)
+      },
+    })
+    const fromSymbolRoot = inspectAntigravityConfig({ ctx: symbolRootCtx, dshHome: dir, host: 'cli' })
+    assert.equal(fromSymbolRoot.installed, true)
+    assert.equal(fromSymbolRoot.effective.forwardSystemPrompt, true)
+    assert.equal(detectAgyForwardSystemPrompt({ ctx: symbolRootCtx, dshHome: dir }), true)
+
+    // 2. ctx.root[Symbol.for('cordis.components')] wins before ctx.root.registry
+    const plainRootCtx = {
+      root: {
+        [COMPONENTS]: agyMap,
+        get registry() { return forbiddenRegistry() },
+      },
+      get registry() { return forbiddenRegistry() },
+    }
+    const fromPlainRoot = inspectAntigravityConfig({ ctx: plainRootCtx, dshHome: dir, host: 'cli' })
+    assert.equal(fromPlainRoot.installed, true)
+    assert.equal(detectAgyForwardSystemPrompt({ ctx: plainRootCtx, dshHome: dir }), true)
+
+    // 3. ctx[Symbol.for('cordis.components')] wins before ctx.registry
+    const directCtx = {
+      [COMPONENTS]: otherMap,
+      get registry() { return forbiddenRegistry() },
+    }
+    const fromDirect = inspectAntigravityConfig({ ctx: directCtx, dshHome: dir, host: 'cli' })
+    assert.equal(fromDirect.installed, false)
+    assert.equal(fromDirect.status, 'not-loaded')
+    assert.equal(detectAgyForwardSystemPrompt({ ctx: directCtx, dshHome: dir }), false)
+
+    // 4. Fallback to .registry still works when cordis.components is absent
+    const legacyCtx = { [ROOT]: { registry: agyMap } }
+    assert.equal(inspectAntigravityConfig({ ctx: legacyCtx, dshHome: dir, host: 'cli' }).installed, true)
+    assert.equal(detectAgyForwardSystemPrompt({ ctx: legacyCtx, dshHome: dir }), true)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('desktop diagnostics read the live Cordis fiber and ignore leftover files and model configuration', async t => {
   const dshHome = mkdtempSync(join(tmpdir(), 'agy-desktop-'))
   const ctx = new Context()
@@ -985,7 +1043,8 @@ test('desktop diagnostics read the live Cordis fiber and ignore leftover files a
   assert.throws(() => inspect({ registry: { values() { throw new Error('read error') } } }), /read error/)
 
   const plugin = { name: 'dsh-agy-link', apply() {} }
-  const active = await ctx.plugin(plugin, { enabled: true, forwardSystemPrompt: true, autoCompactOverride: '70%' })
+  const active = ctx.plugin(plugin, { enabled: true, forwardSystemPrompt: true, autoCompactOverride: '70%' })
+  await active
   const found = inspect()
   assert.equal(found.installed, true)
   assert.equal(found.effective.forwardSystemPrompt, true, 'profile entry config lives on the Fiber')
@@ -998,7 +1057,8 @@ test('desktop diagnostics read the live Cordis fiber and ignore leftover files a
   await active.dispose()
   assert.equal(inspect().status, 'not-loaded')
 
-  const disabled = await ctx.plugin(plugin, { enabled: false })
+  const disabled = ctx.plugin(plugin, { enabled: false })
+  await disabled
   assert.equal(inspect().status, 'disabled')
   await disabled.dispose()
   const failed = ctx.plugin({ name: 'dsh-agy-link', apply() { throw new Error('activation failed') } })

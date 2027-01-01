@@ -14,7 +14,7 @@ import {
   requestFailureOf,
 } from '../tavern-plugin/lib/domain/provider-overflow.js'
 import { createTavernRetryLimiter } from '../tavern-plugin/lib/domain/tavern-retry-limiter.js'
-import { isPreviewHost } from '../tavern-plugin/lib/domain/host-compatibility.js'
+import { compareDshVersions, isPreviewHost } from '../tavern-plugin/lib/domain/host-compatibility.js'
 import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
 import { bindPlayerInbox, registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 import { createWholeReadGuard, scopeTurnHooks } from '../tavern-plugin/lib/domain/whole-read-guard.js'
@@ -77,7 +77,9 @@ test('a bridged request failure triggers Tavern overflow handling only on the na
     ['0.4.0-rc.1', 0],
     ['0.4.0-rc.2', 0],
     ['0.4.1-alpha.1', 0],
+    ['0.4.1-alpha.2', 0],
     ['0.4.0-alpha.3', 1],
+    ['0.4.1-alpha.3', 1],
   ]) {
     const ctx = createWaterfallCtx()
     let compacted = 0
@@ -765,7 +767,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 1: Normal 0.4.0 import via sessionData.create + agents.createFromData.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1', '0.4.1-alpha.2']) {
     const okEnv = buildLoaderEnv({ version })
     const okResult = await okEnv.loaders.importGameSave({ fileB64: makeSaveB64() })
     assert.equal(okEnv.createdCalls.map(c => c.kind).join(','), 'sessionData.create,agents.createFromData')
@@ -777,7 +779,7 @@ test('save import: createFromData ownership (no double data.close) and real seed
   }
 
   // Case 2: Seed written by sessionData.create, then agents.createFromData throws.
-  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1']) {
+  for (const version of ['0.4.0-alpha.1', '0.4.0-alpha.2', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1', '0.4.1-alpha.2']) {
     const failStartEnv = buildLoaderEnv({ failCreateFromData: true, version })
     await assert.rejects(
       failStartEnv.loaders.importGameSave({ fileB64: makeSaveB64() }),
@@ -995,8 +997,10 @@ test('installTavernCompaction enables preview overflow ownership for explicitly 
     ['0.4.0-rc.1', true],
     ['0.4.0-rc.2', true],
     ['0.4.1-alpha.1', true],
+    ['0.4.1-alpha.2', true],
     ['0.3.0-rc.4', false],
     ['0.4.0-alpha.3', false],
+    ['0.4.1-alpha.3', false],
   ]) {
     let chatCompactionReads = 0
     const nativeSummarize = async () => 'native-summary'
@@ -1227,7 +1231,7 @@ async function checkLatePlayerInbox(t, notifyBinding) {
 }
 
 test('real DSH 0.4.1: dispose during first assembly and resume both queued inputs in order', {
-  ...native, skip: nativeVersion !== '0.4.1-alpha.1',
+  ...native, skip: native.skip || compareDshVersions(nativeVersion, '0.4.1-alpha.1') < 0,
 }, async t => {
   await t.test('story bound after Agent creation', t => checkLatePlayerInbox(t, true))
   await t.test('existing binding discovered by the first inbox event', t => checkLatePlayerInbox(t, false))
