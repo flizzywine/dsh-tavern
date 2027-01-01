@@ -2125,7 +2125,7 @@ function GalStage(props) {
         groups: activeSkin?.art?.menu?.tiles?.groups ? { captions: activeSkin.art.menu.tiles.groups.captions, cols: activeSkin.art.menu.tiles.cols, narrowCols: activeSkin.art.menu.narrow?.rows?.cols } : undefined,
         icons: Object.keys(activeSkin?.art?.menu?.narrow?.rows?.icons || {}),
         pages: readerPanel ? pageList.map(item => item.id === readerPanel.pageId ? {...item, label: (globalThis.__dshTavernT?.("stageController.4b834a85") ?? "返回序章")} : item) : pageList }, menuActions);
-    return h("div", { ref: rootRef, tabIndex: -1, className: "fork-gal-stage" + (film ? " is-film" : "") + (backlog ? " is-backlog" : "") + (configOpen ? " is-config" : "") + (menuOpen ? " is-menu" : "") + (hidden ? " is-ui-hidden" : "") + (leaseFull ? " is-lease-full" : hudLine ? " is-hud-line" : "") + (leaseBare ? " is-lease-bare" : "") + (leaseOverlay ? " is-lease-overlay" : "") + (chromeTools ? " is-lease-chrome-tools" : leaseChromeCard ? " is-lease-chrome-card" : "") + (takeover.up ? " is-takeover" : "") + (insertPicture ? " is-picture" : ""), "data-theme": theme, "data-card-page-menu": pageList.filter(declared => declared.menu).map(declared => declared.id).join(" ") || undefined, "data-entry": entryGate.phase, "data-entrance": entrance.stageAttr, "data-skin-buttons": homes.declared.join(" ") || undefined, "data-reduced-motion": reading.reducedMotion === true || undefined, "data-cg-visible": !!accepted.cg || cg.visible || undefined, "data-narration-layout": narrationLayout, "data-fk-device": device, "data-fk-quality": quality, "data-phone-open": sourceWidget.phoneOpen || undefined, "data-covered": scene.covered || undefined, "data-fk-context": "stage-" + theme, "data-hud": hud.state || undefined, "data-speaking": speaker ? "true" : "false", "data-fk-portrait-bust": bustAlias ? "" : undefined,
+    return h("div", { ref: rootRef, tabIndex: -1, className: "fork-gal-stage" + (film ? " is-film" : "") + (backlog ? " is-backlog" : "") + (configOpen ? " is-config" : "") + (menuOpen ? " is-menu" : "") + (hidden ? " is-ui-hidden" : "") + (leaseFull ? " is-lease-full" : hudLine ? " is-hud-line" : "") + (leaseBare ? " is-lease-bare" : "") + (leaseOverlay ? " is-lease-overlay" : "") + (chromeTools ? " is-lease-chrome-tools" : leaseChromeCard ? " is-lease-chrome-card" : "") + (takeover.up ? " is-takeover" : "") + (insertPicture || leavingPicture ? " is-picture" : ""), "data-theme": theme, "data-card-page-menu": pageList.filter(declared => declared.menu).map(declared => declared.id).join(" ") || undefined, "data-entry": entryGate.phase, "data-entrance": entrance.stageAttr, "data-skin-buttons": homes.declared.join(" ") || undefined, "data-reduced-motion": reading.reducedMotion === true || undefined, "data-cg-visible": !!accepted.cg || cg.visible || undefined, "data-narration-layout": narrationLayout, "data-fk-device": device, "data-fk-quality": quality, "data-phone-open": sourceWidget.phoneOpen || undefined, "data-covered": scene.covered || undefined, "data-fk-context": "stage-" + theme, "data-hud": hud.state || undefined, "data-speaking": speaker ? "true" : "false", "data-fk-portrait-bust": bustAlias ? "" : undefined,
         // a square skin (its --gal-ui-radius, stage-skin-adapter.cjs, is 0): its engine widgets drop their soft shadows (theme.css)
         "data-fk-skin-square": activeSkin && (activeSkin.ui?.radius ?? activeSkin.textbox?.shape?.radius ?? 10) === 0 ? "" : undefined, "data-fork-stage-turn": turn, "data-fork-stage-para": para,
         "data-stage-lease": gameLease.lease?.owner, "data-stage-reader": readerPanel?.id,
@@ -2153,7 +2153,7 @@ function GalStage(props) {
         // art.item (stage-skin-adv.md): the skin draws the card as the original's frame.
         modPerformances.node && React.cloneElement(modPerformances.node,{accent:color || undefined,skinItem:skinItem || undefined}),
         takeover.node,
-        // the CG insert page over the scene and the box, under the top bar and its notices.
+        // The insert covers the reading controls, not runtime notices or open panels.
         insertPicture ? h(stageViews.pictures.Page, { key: insertPageKey, picture: insertPicture, auto, paused: picturePaused, Icon,
             onTogglePause: event => { setPicturePaused(value => !value); refocusStage(event); },
             onShown: () => setPictureShown(insertPageKey), onFailed: () => turnPicture(insert.view ? 0 : insert.delta) })
@@ -2265,7 +2265,7 @@ function GalStage(props) {
         // the HUD slots (a countdown plate); its own pause button is the only control on it.
         // After the text box: a skin's box art may span the whole stage (e.g. a frame that carries the top-right flourish), and the
         // digits stay above it; the top bar, drawn buttons and panels stay above the plate (theme.css).
-        ...stageHuds.elements,
+        h("div", { className: "fork-gal-hud-slots" }, ...stageHuds.elements),
         // The entry veil: it covers the whole stage until the gate is ready (gal-entry.js), never a notice over the scene.
         h(GalEntryOverlay, {phase:entryGate.phase, failure:entryGate.visible ? null : entryGate.failure, onExit:props.onExit,
             progress:loadProgress, nameOf, loader:entryLoader, entrance:entrance.overlay}),

@@ -2309,10 +2309,14 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   color: var(--fk-current-mediaFg); font: 400 var(--fork-fs-body)/1.4 var(--gal-ui-font);
   animation: fork-gal-picture-in .65s ease-out;
 }
-/* The dialogue and choices remain mounted behind the full-screen illustration. */
-.fork-gal-stage.is-picture > :is(.fork-gal-box, .fork-gal-choices) { visibility: hidden; }
-/* Both the drawn menu and the standard entry stay out of hit testing through the insert's fade-out. */
-.fork-gal-stage:has(> .fork-gal-picture-page) :is(.fork-stage-skin-button, .fork-gal-menu-fold, .fork-gal-menu-toggle)[data-action="menu"] { visibility: hidden; }
+/* Keep reading layers mounted and measured through the insert's fade-out. Include late slot content,
+   but leave runtime notices, open widgets and the stage's modal surfaces above the picture. */
+.fork-gal-hud-slots { display: contents; }
+.fork-gal-stage.is-picture > :is(.fork-gal-box, .fork-gal-choices, .fork-stage-skin-buttons, .fork-gal-hud-slots, .fork-widget-source-controls, .fork-gal-lease-hud),
+.fork-gal-stage.is-picture > .fork-gal-topbar > :is(.fork-gal-topleft, .fork-gal-topright),
+.fork-gal-stage.is-picture > .fork-widget-layer .fork-widget-panel:not([data-presentation="open"]) {
+  &, & * { visibility: hidden !important; }
+}
 .fork-gal-picture-fill { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(28px) brightness(.5); }
 .fork-gal-picture-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 /* One shared shade for the title and icons; there is no separate background on the controls. */
