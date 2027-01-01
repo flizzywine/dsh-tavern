@@ -182,9 +182,18 @@ function TavernStoryReaderFloor(props) {
     });
 }
 
+const STORY_READER_THEATER_PANEL = "tavern-plugin:dsh-tavern-paper-theater:paper-theater";
+
+function storyReaderTheaterAvailable(sessionId) {
+    return typeof tavernUiExtensions !== "undefined" &&
+        tavernUiExtensions.sidebarPanelAvailable(STORY_READER_THEATER_PANEL, sessionId);
+}
+
 function TavernStoryReader(props) {
     const h = React.createElement;
     const { root, sessionId, rows, running, onClose } = props;
+    useTavernUiExtensions();
+    const theaterAvailable = storyReaderTheaterAvailable(sessionId);
     const prefsKey = "dsh.reader.style", positionKey = "dsh.reader.position." + sessionId;
     const prefsRef = React.useRef(null);
     if (prefsRef.current === null) prefsRef.current = storyReaderLoadPrefs(storyReaderRead(prefsKey));
@@ -293,6 +302,7 @@ function TavernStoryReader(props) {
             visit,
             prefs: prefsRef.current,
             directory: true,
+            readingSummary: theaterAvailable ? "打开" : "",
             floorNo: reply?.floorNo,
             viewport: window.innerWidth,
             bg: style.backgroundColor,
@@ -415,10 +425,9 @@ function TavernStoryReader(props) {
             }
             case "paperTheaterOpen":
             case "readingSettings":
+                if (!storyReaderTheaterAvailable(sessionId)) break;
                 onClose();
-                if (typeof tavernUiExtensions !== "undefined" && typeof tavernUiExtensions.service?.openPanel === "function") {
-                    void tavernUiExtensions.service.openPanel("tavern-plugin:dsh-tavern-paper-theater:paper-theater", sessionId);
-                }
+                tavernNativeReader.manage(sessionId);
                 break;
             case "directory": directory(data); break;
             case "jump": go(floors.findIndex(f => f.key === data.target)); break;
@@ -570,7 +579,7 @@ function TavernStoryReader(props) {
             observer.disconnect();
             window.removeEventListener("resize", onResize);
         };
-    }, [ready, original, mode, windowFloors, visit, floor, latest, running, props.loading, props.from, props.historyError, props.failure]);
+    }, [ready, original, mode, windowFloors, visit, floor, latest, running, theaterAvailable, props.loading, props.from, props.historyError, props.failure]);
 
     React.useLayoutEffect(() => {
         if (original) return;
@@ -647,9 +656,8 @@ const tavernNativeReader = (() => {
     return {
         install, send, available: () => ready, theater: () => false,
         manage(sessionId) {
-            if (!sessionId) return;
-            if (typeof tavernUiExtensions !== "undefined" && typeof tavernUiExtensions.service?.openPanel === "function") {
-                void tavernUiExtensions.service.openPanel("tavern-plugin:dsh-tavern-paper-theater:paper-theater", sessionId);
+            if (storyReaderTheaterAvailable(sessionId)) {
+                void tavernUiExtensions.service.openPanel(STORY_READER_THEATER_PANEL, sessionId);
             }
         },
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

@@ -274,7 +274,7 @@ import { createConversationDeletionWorkflow } from './domain/conversation-deleti
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
 import { createForegroundTurnRepair, createTurnRepairScheduler } from './domain/foreground-turn-repair.js'
-import { createTurnRepairInputs, turnRepairAttachment } from './domain/turn-repair-inputs.js'
+import { createTurnRepairInputs, turnRepairAttachment, turnRepairInputFields } from './domain/turn-repair-inputs.js'
 import { readFileSync } from 'node:fs'
 import { readdir, readFile, mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -3592,7 +3592,7 @@ export async function apply(ctx, config) {
     runtimeGeneration,
     runtimeReadiness,
     async readTurnRepairAttachment(sessionId, inputId, attachmentId, name, signal) {
-      const chat = await chatHeaderForSession(sessionId, ['sessionId', 'turnRepairInputs'])
+      const chat = await chatHeaderForSession(sessionId, turnRepairInputFields)
       const ref = turnRepairAttachment(chat, sessionId, attachmentId, { inputId, name })
       const attachments = ctx.get('attachments')
       if (!ref || !attachments) return
