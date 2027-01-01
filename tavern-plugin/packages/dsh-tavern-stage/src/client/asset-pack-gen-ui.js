@@ -194,11 +194,12 @@
         const target={packId,figureId:figure.id,outfitKey:outfit.key,emotionId:id,kind:'avatar'},key=genKey(target);
         const cell=genCell({jobFor,pending,errors,adoptErrors},target),job=cell.job;
         const bytes=cell.sheet?sliceSizes[job?.jobId+'|'+id]:job?.candidate?.size,limit=job?.candidate?.avatarByteLimit;
-        const waiting=cell.state==='candidate'&&bytes>limit,done=originals[key];
+        const waiting=cell.state==='candidate'&&(bytes>limit||!cell.sheet&&!!cell.error),done=originals[key];
         if(!waiting&&(!done||outfit.avatars?.[done.imageId||outfitImageId(outfit,id)]!==done.hash))continue;
         const name=(label||'')+'头像',fileName=figure.name+'-'+outfit.label+'-'+name,busy=adopting[job?.jobId];
         let text;
-        if(waiting){
+        if(waiting&&bytes<=limit)text=cell.error;
+        else if(waiting){
           const before=size(bytes)===size(limit)?bytes+' 字节':size(bytes);
           text=before+'，将尝试优化至 '+limit/1024**2+' MiB 以内。'+avatarDeadline;
         }else{
@@ -226,6 +227,7 @@
     // resumes after a failure from the first slot without a receipt. Older candidates of the same slot are dropped.
     async function accept(job,options){
       if(!job.candidate?.avatarByteLimit)return adopt(job,options);
+      if(job.target.kind==='avatar')adoptFail(genKey(job.target),'');
       setAdopting(a=>({...a,[job.jobId]:true}));
       try{return await adopt(job,options);}
       finally{setAdopting(a=>{const next={...a};delete next[job.jobId];return next;});}
@@ -239,9 +241,19 @@
         const sheet=t.kind==='avatar-sheet',slots=sheet?t.emotionIds.filter(Boolean):[t.emotionId],avatarLimit=job.candidate?.avatarByteLimit;
         // Chain the avatar writes to the snapshot the user accepted, including the final receipt.
         let revision=avatarLimit?(await settle()).revision:undefined;
+        // Preflight every pending cell before the first write. The server sees the unpadded grid.
+        const pending=new Map();
         for(const id of slots){
           if(receipt.hashes[id])continue;
-          const image=await candidateFile(job,sheet?id:null,t.kind==='sprite');
+          if(t.kind==='avatar'){
+            const {checks,size,width,height}=job.candidate;
+            const limit=size>avatarLimit?'原图 '+size+' 字节，头像上限 '+avatarLimit/1024**2+' MiB。':'';
+            if(checks?.warnings?.some(w=>w.code==='CHECK_UNAVAILABLE'))throw new Error(limit+'无法检查透明底，请检查 PNG 编码和尺寸（上限 8192 像素、总计 32 MP）');
+            if(checks?.hasTransparency===false&&checks.visiblePixels===width*height)throw new Error(limit+'头像没有透明底，不能采用。请重画或下载原图处理后单独导入');
+          }
+          pending.set(id,await candidateFile(job,sheet?id:null,true));
+        }
+        for(const [id,image] of pending){
           await importFigureImage(t.figureId,t.outfitKey,id,image,t.kind==='sprite'?'sprite':'avatar',{expectedPackId:packId,expectedRevision:revision??(await settle()).revision,imageId:t.imageId,avatarLimit,onImported:r=>{
             receipt.hashes[id]=r.hash;if(avatarLimit)revision=r.revision;
             if(r.fit)receipt.originals[genKey({...t,kind:'avatar',emotionId:id})]={...r,file:image,imageId:t.imageId};

@@ -86,7 +86,12 @@ export function cropAssetBackground(bytes) {
   const w = unit*16, h = unit*9
   return w === width && h === height ? bytes : encodeRect(decode(bytes),Math.floor((width-w)/2),Math.floor((height-h)/2),w,h)
 }
-export function sliceAssetAvatarSheet(bytes, emotionIds, {checks = {}} = {}) {
+// A native-alpha close-up can fill more than half the border. Keep edge warnings,
+// but require real clear space and no haze. Keyed pictures still need a clean border.
+export function validAvatarCutout(result, keyed) {
+  return keyed ? result.valid : result.clearBackground
+}
+export function sliceAssetAvatarSheet(bytes, emotionIds, {checks = {}, checkCutout = false, keyed = false} = {}) {
   const rows=Math.ceil(emotionIds.length/4),image = decode(bytes), width = Math.floor(image.width/4), height = Math.floor(image.height/rows)
   if (!width || !height || !rows || emotionIds.length>256 || image.width%4) unsupported()
   const side = Math.max(width,height), cells = [], dx = Math.floor((side-width)/2), dy = Math.floor((side-height)/2)
@@ -104,6 +109,10 @@ export function sliceAssetAvatarSheet(bytes, emotionIds, {checks = {}} = {}) {
     const raw = encodeRect(square(pixels),0,0,side,side)
     // Inspect the ORIGINAL cell: subsequent translation/padding must not hide clipped hair.
     const source = checkAssetImage(raw,'avatar',{slice:true,cellWidth:width,cellHeight:height})
+    if (checkCutout && source.hasTransparency && !validAvatarCutout(cutout(pixels,width,height,side,dy*side+dx),keyed)) {
+      source.hasTransparency = false
+      source.warnings.push({code:'NO_TRANSPARENCY',severity:'warning',message:'头像原格仍带有背景，请重画或下载处理后单独导入'})
+    }
     cells.push({id,pixels,raw,source})
   }
   // Grid slicing preserves pixels. Face positioning belongs exclusively to the
@@ -118,17 +127,21 @@ export function sliceAssetAvatarSheet(bytes, emotionIds, {checks = {}} = {}) {
 // reports it as EDGE_CONTACT.
 export function checkSpriteCutout(bytes) {
   const {width,height,data} = decodeAssetRgba(bytes)
+  return cutout(data,width,height,width,0)
+}
+function cutout(data,width,height,stride,offset) {
   const ring = Math.min(4,Math.ceil(Math.min(width,height)/2)), sides = [[0,0],[0,0],[0,0],[0,0]]
   let transparent = 0, border = 0, clearBorder = 0
   for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
-    const alpha = data[(y*width+x)*4+3], clear = alpha <= VISIBLE_ALPHA_THRESHOLD
+    const alpha = data[(offset+y*stride+x)*4+3], clear = alpha <= VISIBLE_ALPHA_THRESHOLD
     if (clear) transparent++
     if (x<ring||y<ring||x>=width-ring||y>=height-ring) { border++; if (clear) clearBorder++ }
     ;[y<ring,y>=height-ring,x<ring,x>=width-ring].forEach((on,side) => { if (on) { sides[side][0]++; if (!clear && alpha < 200) sides[side][1]++ } })
   }
   const transparentFraction=transparent/(width*height), borderTransparentFraction=clearBorder/border
   const haze=sides.some(([all,translucent]) => translucent/all >= 0.5)
-  return {transparentFraction,borderTransparentFraction,haze,valid:!haze&&borderTransparentFraction>=0.5&&transparentFraction>=0.05}
+  const clearBackground = !haze && transparentFraction >= 0.05
+  return {transparentFraction,borderTransparentFraction,haze,clearBackground,valid:clearBackground && borderTransparentFraction>=0.5}
 }
 // Places an adopted 立绘 on its canvas. The ruler (the default 差分's adopted 立绘) gives the canvas, the head-to-feet
 // height and the feet line (a PNG: the caller converts another format); without one the picture keeps its own canvas, centred, feet at 0.99H. It never crops and
@@ -167,10 +180,11 @@ export function checkAssetImage(bytes,kind,{sheet = false, slice = false, cellWi
   let image
   try { image = decode(bytes) } catch { warn('CHECK_UNAVAILABLE','此 PNG 编码不支持像素检查，请人工检查'); return {warnings,width,height} }
   const alphaOffset = [4,6].includes(image.color) ? image.bpp-image.depth/8 : -1
+  const dx = Math.floor((width-cellWidth)/2), dy = Math.floor((height-cellHeight)/2)
   let transparent = 0, visible = 0, min = 255, max = 0, left = width, top = height, right = -1, bottom = -1
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const offset = y*image.stride+x*image.bpp, alpha = alphaOffset < 0 ? 255 : image.pixels[offset+alphaOffset]
-    const insideCell = !slice || !cellWidth || x >= (width-cellWidth)/2 && x < (width+cellWidth)/2 && y >= (height-cellHeight)/2 && y < (height+cellHeight)/2
+    const insideCell = !slice || !cellWidth || x >= dx && x < dx+cellWidth && y >= dy && y < dy+cellHeight
     if (alpha < 250 && insideCell) transparent++
     if (alpha > VISIBLE_ALPHA_THRESHOLD) { visible++; left = Math.min(left,x); top = Math.min(top,y); right = Math.max(right,x); bottom = Math.max(bottom,y); min = Math.min(min,image.pixels[offset]); max = Math.max(max,image.pixels[offset]) }
   }
@@ -181,7 +195,6 @@ export function checkAssetImage(bytes,kind,{sheet = false, slice = false, cellWi
     if (transparent && visible && (left <= 1 || top <= 1 || right >= width-2 || kind === 'sprite' && bottom >= height-2)) warn('EDGE_CONTACT','人物轮廓接触画布边缘，可能截断；采用前请检查')
   }
   if (slice && visible && cellWidth && cellHeight) {
-    const dx = Math.floor((width-cellWidth)/2), dy = Math.floor((height-cellHeight)/2)
     if (left <= dx+1 || top <= dy+1 || right >= dx+cellWidth-2 || bottom >= dy+cellHeight-2) warn('CELL_EDGE_CONTACT','头像触及原网格边缘，可能被切断；请人工检查')
   }
   return {warnings,width,height,hasTransparency:transparent > 0,visiblePixels:visible,bbox:visible ? {x:left,y:top,w:right-left+1,h:bottom-top+1} : null}

@@ -27,9 +27,13 @@ function borderIndexes(w, h, ring = 2) {
 }
 const median = values => { const s = Float64Array.from(values).sort(); return s[s.length >> 1] }
 
+const MIN_BORDER = 0.75, BASE_TOLERANCE = 24
 // Finds which key colour fills the image border. Returns null when the border is not a flat key.
-export function detectKey(data, w, h, channels, {key = 'auto', minBorder = 0.75} = {}) {
-  const border = borderIndexes(w, h), candidates = key === 'auto' ? Object.keys(KEYS) : [key.toUpperCase()]
+export function detectKey(data, w, h, channels, {key = 'auto', minBorder = MIN_BORDER} = {}) {
+  return measureKey(data, channels, borderIndexes(w, h), key, minBorder)
+}
+function measureKey(data, channels, border, key, minBorder) {
+  const candidates = key === 'auto' ? Object.keys(KEYS) : [key.toUpperCase()]
   let best = null
   for (const name of candidates) {
     const nominal = KEYS[name]
@@ -47,20 +51,44 @@ export function detectKey(data, w, h, channels, {key = 'auto', minBorder = 0.75}
   return {nominal: best.name, measured, measuredHex: hex(measured), borderFraction: Number(fraction.toFixed(4)), noise: Number(rms.toFixed(2))}
 }
 
+// Shoulders can fill the bottom edge. Require the full quota on EACH remaining edge,
+// excluding shared corners, and one flat colour within the matte's base tolerance.
+function avatarBorder(data, w, h, channels, key) {
+  if (w <= 4 || h <= 4) return null
+  const edges = [[], [], []]
+  for (let x = 2; x < w - 2; x++) edges[0].push(x, w + x)
+  for (let y = 2; y < h - 2; y++) {
+    edges[1].push(y*w, y*w + 1)
+    edges[2].push(y*w + w - 2, y*w + w - 1)
+  }
+  const found = measureKey(data, channels, edges.flat(), key, MIN_BORDER)
+  if (!found || 3 * found.noise > BASE_TOLERANCE) return null
+  const matches = i => found.measured.reduce((sum, c, j) => sum + (data[i*channels+j] - c) ** 2, 0) <= BASE_TOLERANCE ** 2
+  return edges.every(edge => edge.filter(matches).length >= edge.length * MIN_BORDER) ? found : null
+}
+
+export function matteAvatarKey(data, w, h, key) {
+  return matte(data, w, h, 4, key, true)
+}
 // data: raw opaque RGB or RGBA (channels 3|4). Returns straight-alpha RGBA.
 export function matteKey(data, w, h, channels, {key = 'auto'} = {}) {
+  return matte(data, w, h, channels, key, false)
+}
+function matte(data, w, h, channels, key, avatar) {
   if (channels === 4) for (let i = 3; i < data.length; i += 4) if (data[i] !== 255) throw Object.assign(new Error('Input already has transparency; RGB_KEY_BG mattes opaque key-background images only'), {code: 'PRECONDITION', nextAction: 'Use the transparent PNG as delivered; only RGB key-background deliveries are matted.'})
-  const found = detectKey(data, w, h, channels, {key})
+  const found = detectKey(data, w, h, channels, {key}) ?? (avatar && KEYS[key] && avatarBorder(data, w, h, channels, key))
   if (!found) throw Object.assign(new Error('Image border is not a flat ' + (key === 'auto' ? '#00FF00/#FF00FF' : key) + ' key background'), {code: 'PRECONDITION', nextAction: 'Check that this is an RGB_KEY_BG delivery with the figure inside a flat key-colour border; pass --key when auto picks the wrong colour.'})
   const K = found.measured, dom = dominance(K), dK = dom(...K), N = w * h
-  const tol = Math.max(24, 3 * found.noise)
+  const tol = Math.max(BASE_TOLERANCE, 3 * found.noise)
   const d = new Float32Array(N)
   for (let i = 0; i < N; i++) { const o = i * channels; d[i] = dom(data[o], data[o + 1], data[o + 2]) }
-  const borderDominance = borderIndexes(w, h).map(i => d[i]).filter(v => v > dK * 0.5).sort((a, b) => a - b)
+  const pure = i => { const o = i * channels; return (data[o] - K[0]) ** 2 + (data[o + 1] - K[1]) ** 2 + (data[o + 2] - K[2]) ** 2 <= tol * tol }
+  // A collar can fill the bottom edge. Only measured backdrop pixels calibrate avatar key strength.
+  const border = borderIndexes(w, h)
+  const borderDominance = (avatar ? border.filter(pure) : border).map(i => d[i]).filter(v => v > dK * 0.5).sort((a, b) => a - b)
   // Strong key = within the border's own noise of the key; everything weaker keeps a measured alpha.
   const hi = Math.max(0.6 * dK, Math.min(dK - 6, borderDominance[Math.floor(borderDominance.length * 0.02)] - 2)), lo = Math.max(4, 0.015 * dK)
   const strong = i => d[i] >= hi
-  const pure = i => { const o = i * channels; return (data[o] - K[0]) ** 2 + (data[o + 1] - K[1]) ** 2 + (data[o + 2] - K[2]) ** 2 <= tol * tol }
   const neighbours = (i, visit) => {
     const x = i % w, y = (i - x) / w
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
