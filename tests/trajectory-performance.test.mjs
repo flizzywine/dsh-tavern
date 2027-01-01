@@ -37,6 +37,10 @@ import { createGameFootprint } from '../tavern-plugin/lib/domain/game-footprint.
 import { createBackgroundSessionRetirement } from '../tavern-plugin/lib/domain/background-session-retirement.js'
 import { createForegroundSessionReaper } from '../tavern-plugin/lib/domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from '../tavern-plugin/lib/domain/foreground-session-rotation.js'
+import { createForegroundTurnRepair } from '../tavern-plugin/lib/domain/foreground-turn-repair.js'
+import { blockedTurnRepairIds, createTurnRepairInputs, turnRepairAttachment } from '../tavern-plugin/lib/domain/turn-repair-inputs.js'
+import { forkConversationChat } from '../tavern-plugin/lib/domain/conversation-fork.js'
+import { createChatReads } from '../tavern-plugin/lib/domain/chat-reads.js'
 import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
@@ -623,7 +627,7 @@ test('createForegroundSessionReaper 自动卸载非活跃前台长会话，并�
   uninstall()
 })
 
-for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'write notification', 'notification with edit', 'rollback notification',
+for (const failAt of [null, 'repair missing log', 'no reaper', 'index', 'links', 'concurrent edit', 'write notification', 'notification with edit', 'rollback notification',
   'late turn', 'late native turn', 'late saved turn', 'late commit guard', 'two link publication errors',
   'after files guard', 'after SQLite guard', 'after compatible guard', 'after journal guard']) test(`foreground rotation preserves story and leases (${failAt ?? 'success'})`, async t => {
   const native = await loadNativeDshSession()
@@ -664,6 +668,11 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
   const journal = createChatJournalStore({ dataRoot, newConversations: !legacy, conversationFormat: failAt === 'after files guard' ? 2 : 3 })
   const persistence = createChatPersistence({ store: journal, now: () => 1 })
   t.after(() => journal.closeAll())
+  const checkDrafts = [null, 'repair missing log', 'index', 'after journal guard'].includes(failAt)
+  const client = '10000000-0000-4000-8000-000000000001'
+  const file = { attachmentId: 'file-id', name: 'note.txt', bytes: 5 }
+  const image = { attachmentId: 'image-id', mediaType: 'image/png' }
+  const input = (id, state, extra) => ({ sessionId: 'fg-old', id, turn: 21, text: id, state, ...extra })
   await persistence.write({
     id: 'chat-1',
     sessionId: 'fg-old',
@@ -671,6 +680,17 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
     title: '冒险物语',
     cardName: '勇者',
     cardContextRevision: 2,
+    ...(checkDrafts ? { retiredForegroundSessionIds: ['fg-older'], turnRepairInputs: [
+      input('legacy', 'ready'),
+      input('previous-rotation', 'ready', { sessionId: 'fg-older' }),
+      input('with-file', 'ready', { content: [{ type: 'file', attachment: file }] }),
+      input('image-only', 'ready', { text: '', content: [{ type: 'image', attachment: image }] }),
+      input('restored', 'restored', { text: '', content: [{ type: 'file', attachment: { ...file, attachmentId: 'restored-id' } }] }),
+      input('old-claim', 'claimed', { client }),
+      input('interrupted', 'detaching', { content: [{ type: 'file', attachment: { ...file, attachmentId: 'uncertain-id' } }] }),
+      input('pending', 'pending'),
+      input('closed', 'closed')
+    ] } : {}),
     messages: [
       { role: 'assistant', greeting: true, turn: 1, text: '开场', variables: [{ stat_data: { hp: 100 } }] },
       { role: 'user', turn: 21, text: '行动 21' },
@@ -723,7 +743,6 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
       removeChat: async () => {}
     }
   })
-
   const liveSessions = new Map([['fg-old', oldSession]])
   const liveAgents = new Map([['fg-old', { id: 'fg-old', session: oldSession, phase: { kind: 'idle', lastTurn: 21 } }]])
   const evicted = []
@@ -747,7 +766,11 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
     }
   })
 
-  const footprint = createGameFootprint({ dataRoot, sessionsRoot })
+  const nativeDirectory = id => path.join(sessionsRoot, 'proj-1', id)
+  const footprint = createGameFootprint({ dataRoot, sessionsRoot, getSessionPersistence: () => ({
+    stat: async id => ({ header: { id }, location: { kind: 'jsonl', path: path.join(nativeDirectory(id), 'v4.jsonl') } }),
+    reserveDeletion: async id => ({ delete: () => rm(nativeDirectory(id), { recursive: true, force: true }), release() {} })
+  }) })
   const afterGuard = failAt?.startsWith('after ')
   let lateAdmission
   const writes = createChatWrites({
@@ -802,6 +825,11 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
     },
     publish() {}, syncTemplates() {}, queueCompaction() {}
   })
+  const reads = createChatReads({ links: async () => linksDoc, persistence, whole: registry.resolve })
+  const drafts = createTurnRepairInputs({
+    readHeader: reads.header, updateHeader: writes.updateHeader, publish() {}
+  })
+  const draft = (sessionId, action, id) => drafts.draft(sessionId, { action, id, client })
 
   const creationStarted = Promise.withResolvers(), finishCreation = Promise.withResolvers()
   const lateDuringCreate = ['late turn', 'late native turn', 'late saved turn'].includes(failAt)
@@ -854,6 +882,7 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
     const before = await persistence.read('chat-1')
     await assert.rejects(rotation.rotate('fg-old'), /binding write failed/)
     assert.deepEqual(await persistence.read('chat-1'), { ...before, _storageRevision: before._storageRevision + 2 })
+    if (checkDrafts) assert.equal((await draft('fg-old', 'list')).rows.find(row => row.id === 'legacy')?.canRestore, true)
     assert.deepEqual(linksDoc, { 'fg-old': 'chat-1' })
     assert.equal(indexDoc.chats[0].sessionId, 'fg-old')
     assert.equal(disposedNew, 1)
@@ -889,7 +918,20 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
     assert.deepEqual(evicted, [])
     releasedBg.length = 0
   }
-  const result = await rotation.rotate('fg-old', { purgeOld: failAt !== 'no reaper' })
+  let result
+  if (failAt === 'repair missing log') {
+    liveSessions.delete('fg-old')
+    liveAgents.delete('fg-old')
+    const repair = createForegroundTurnRepair({
+      readChat: persistence.read, updateChat: persistence.update,
+      readNativeEvents: async () => { throw Object.assign(new Error('missing'), { code: 'ENOENT' }) },
+      confirmMissingSession: (_id, error) => error.code === 'ENOENT',
+      rotateSession: async (...args) => (result = await rotation.rotate(...args))
+    })
+    assert.equal((await repair.repairChatById('chat-1')).session.rotated, true)
+  } else {
+    result = await rotation.rotate('fg-old', { purgeOld: failAt !== 'no reaper' })
+  }
   if (afterGuard) {
     assert.match((await lateAdmission)?.message ?? '', /正在换轨/)
     assert.equal(sessionScanState(oldSession).lastTurnEnd, 21)
@@ -899,7 +941,37 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
   assert.equal(result.previousSessionId, 'fg-old')
   assert.equal(result.sessionId, 'fg-new')
   assert.equal(result.reservedTurns, lateTurn ? 22 : 21)
-  assert.ok(result.newEventCount < result.previousEventCount)
+  if (failAt !== 'repair missing log') assert.ok(result.newEventCount < result.previousEventCount)
+
+  if (checkDrafts) {
+    const current = await persistence.read('chat-1')
+    assert.deepEqual((await draft('fg-new', 'list')).rows.map(row => [row.id, row.canRestore]), [
+      ['legacy', true], ['previous-rotation', true], ['with-file', true], ['image-only', false], ['restored', false]
+    ])
+    assert.deepEqual([...blockedTurnRepairIds(current, 'fg-new', [{ id: 'legacy' }])], [])
+    assert.deepEqual(turnRepairAttachment(current, 'fg-new', 'file-id', { inputId: 'with-file', name: 'note.txt' }), file)
+    assert.deepEqual(turnRepairAttachment(current, 'fg-new', 'image-id'), image)
+    assert.equal(turnRepairAttachment(current, 'fg-new', 'restored-id')?.name, 'note.txt')
+    assert.equal(turnRepairAttachment(current, 'fg-new', 'uncertain-id'), undefined)
+    assert.equal(turnRepairAttachment(current, 'fg-old', 'file-id'), undefined)
+    const fork = forkConversationChat(current, { chatId: 'fork', sessionId: 'fork-session' })
+    assert.equal(turnRepairAttachment(fork, 'fork-session', 'file-id'), undefined)
+    await draft('fg-new', 'received', 'old-claim')
+    await draft('fg-new', 'release', 'old-claim')
+    assert.deepEqual(await draft('fg-new', 'claim', 'old-claim'), { text: undefined })
+    assert.deepEqual(await draft('fg-new', 'claim', 'with-file'), { text: 'with-file' })
+    assert.deepEqual(await draft('fg-old', 'received', 'with-file'), {})
+    assert.deepEqual(await draft('fg-new', 'claim', 'with-file'), { text: 'with-file' })
+    await draft('fg-new', 'release', 'with-file')
+    assert.deepEqual(await draft('fg-new', 'claim', 'with-file'), { text: 'with-file' })
+    await draft('fg-new', 'received', 'with-file')
+    await draft('fg-new', 'claim', 'legacy')
+    await draft('fg-new', 'received', 'legacy')
+    assert.deepEqual((await draft('fg-new', 'list')).rows.map(row => [row.id, row.text, row.canRestore]), [
+      ['previous-rotation', 'previous-rotation', true], ['with-file', '', false], ['image-only', '', false], ['restored', '', false]
+    ])
+    if (failAt === 'repair missing log') return
+  }
 
   if (failAt === 'no reaper') {
     assert.equal((await registry.resolve('fg-new')).sessionId, 'fg-new')
@@ -923,7 +995,7 @@ for (const failAt of [null, 'no reaper', 'index', 'links', 'concurrent edit', 'w
   assert.equal(savedChat.sessionId, 'fg-new')
   if (failAt === 'late turn' || failAt === 'late saved turn') assert.equal(savedChat.messages.at(-1).text, '晚交的正文')
   if (failAt === 'concurrent edit' || failAt === 'notification with edit') assert.equal(savedChat.title, '并发修改的标题')
-  assert.deepEqual(savedChat.retiredForegroundSessionIds, ['fg-old'])
+  assert.deepEqual(savedChat.retiredForegroundSessionIds, checkDrafts ? ['fg-older', 'fg-old'] : ['fg-old'])
   assert.equal(savedChat.compaction.throughTurn, 10)
   assert.equal(savedChat.rollbackUndo, undefined)
   assert.equal(savedChat.timeline.participants.background.status, failAt === 'notification with edit' ? 'ready' : 'needs-session')

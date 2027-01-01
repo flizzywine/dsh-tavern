@@ -1,7 +1,9 @@
 import { inputKind } from './session-turn-input.js'
 import { sessionEvents } from './session-events.js'
+import { ownedRetiredForegroundSessions } from './game-footprint.js'
 
-const fields = ['sessionId', 'turnRepairInputs']
+export const turnRepairInputFields = ['id', 'sessionId', 'turnRepairInputs',
+  'retiredForegroundSessionIds', 'retiredForegroundOwner', 'forkedFrom', 'importedSave']
 const metadata = { source: 'foreground.turn-repair-input', touchUpdatedAt: false }
 const records = chat => Array.isArray(chat?.turnRepairInputs) ? chat.turnRepairInputs : []
 const attachmentsOf = row => (Array.isArray(row.content) ? row.content : [])
@@ -13,14 +15,27 @@ function canDetach(row) {
   return count > 0 && row.content.filter(part => part.type !== 'text').length === count
 }
 
+function draftScope(chat, sessionId) {
+  const owned = new Set([sessionId, ...ownedRetiredForegroundSessions(chat)])
+  return {
+    ready: row => owned.has(row.sessionId) && row.state === 'ready' && canDetach(row),
+    restored: row => owned.has(row.sessionId) && row.state === 'restored',
+    claimed: row => owned.has(row.sessionId) && row.state === 'claimed' && canDetach(row) &&
+      (row.claimSessionId ?? row.sessionId) === sessionId
+  }
+}
+
 export function turnRepairFileForPreview(chat, sessionId, attachmentId) {
   return turnRepairAttachment(chat, sessionId, attachmentId, { type: 'file' })
 }
 
 export function turnRepairAttachment(chat, sessionId, attachmentId, { type, inputId, name } = {}) {
   if (!attachmentId || chat?.sessionId !== sessionId) return
+  const scope = draftScope(chat, sessionId)
   for (const row of records(chat)) {
-    if (row.sessionId !== sessionId || row.state === 'closed' || (inputId && row.id !== inputId)) continue
+    if (inputId && row.id !== inputId) continue
+    const current = row.sessionId === sessionId && row.state !== 'closed'
+    if (!current && !scope.ready(row) && !scope.restored(row) && !scope.claimed(row)) continue
     const part = attachmentsOf(row).find(block => (!type || block.type === type) &&
       block.attachment.attachmentId === attachmentId && (name === undefined || (block.attachment.name || '') === name))
     if (part) return part.attachment
@@ -61,7 +76,7 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
   const detachingHere = new Set()
   const removedHere = new Set()
   const keyOf = row => JSON.stringify([row.sessionId, row.id])
-  const update = (chatId, fn) => updateHeader(chatId, fields, head => {
+  const update = (chatId, fn) => updateHeader(chatId, turnRepairInputFields, head => {
     const entries = fn(records(head), head)
     return entries ? { turnRepairInputs: entries } : undefined
   }, metadata)
@@ -162,31 +177,35 @@ export function createTurnRepairInputs({ updateHeader, readHeader, withAgent, fl
   }
 
   async function draft(sessionId, { action, id, client }) {
-    const chat = await readHeader(sessionId, fields)
+    const chat = await readHeader(sessionId, turnRepairInputFields)
     if (!chat || chat.sessionId !== sessionId) return {}
     if (typeof client !== 'string' || client.length !== 36) return {}
-    const available = row => row.sessionId === sessionId && canDetach(row) &&
-      (row.state === 'ready' || (row.state === 'claimed' && row.client === client))
     if (action === 'list') {
-      return { rows: records(chat).filter(row => available(row) ||
-        (row.sessionId === sessionId && (row.state === 'restored')))
+      const scope = draftScope(chat, sessionId)
+      const available = row => scope.ready(row) || (scope.claimed(row) && row.client === client)
+      return { rows: records(chat).filter(row => available(row) || scope.restored(row))
         .map(row => ({ id: row.id, text: row.text, attachments: attachmentsOf(row),
           canRestore: available(row) && Boolean(row.text) })) }
     }
     if (!['claim', 'release', 'received'].includes(action) || typeof id !== 'string') return {}
     const saved = await update(chat.id, (rows, head) => {
       if (head.sessionId !== sessionId) return
+      const scope = draftScope(head, sessionId)
       return rows.map(row => {
-        if (row.sessionId !== sessionId || row.id !== id) return row
-        if (action === 'claim' && available(row) && row.text && row.state === 'ready') return { ...row, state: 'claimed', client }
-        if (row.state !== 'claimed' || row.client !== client) return row
-        if (action === 'received') return { ...row, state: attachmentsOf(row).length ? 'restored' : 'closed', text: '', client: '' }
-        if (action === 'release') return { ...row, state: 'ready', client: '' }
+        if (row.id !== id) return row
+        // Keep the native input identity. Only the browser claim belongs to the current track.
+        if (action === 'claim' && scope.ready(row) && row.text) return { ...row, state: 'claimed', client, claimSessionId: sessionId }
+        if (!scope.claimed(row) || row.client !== client) return row
+        const { claimSessionId: _claim, ...released } = row
+        if (action === 'received') return { ...released, state: attachmentsOf(row).length ? 'restored' : 'closed', text: '', client: '' }
+        if (action === 'release') return { ...released, state: 'ready', client: '' }
         return row
       })
     })
     if (action !== 'claim') publish(sessionId)
-    const row = records(saved).find(row => row.sessionId === sessionId && row.id === id && row.state === 'claimed' && row.client === client)
+    if (saved?.sessionId !== sessionId) return {}
+    const scope = draftScope(saved, sessionId)
+    const row = records(saved).find(row => row.id === id && scope.claimed(row) && row.client === client)
     return { text: row?.text }
   }
 
