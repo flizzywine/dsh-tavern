@@ -1501,6 +1501,7 @@ function GalStage(props) {
     const voiceWindow = skipping || backlog || awaiting ? [] : leasing ? [...new Map(pages.slice(page).filter(row => row.voice).map(row => [JSON.stringify([row.voice.owner,row.voice.id]), row.voice])).values()].slice(0, entryGate.visible ? Infinity : 1)
         : stageVoiceWindowFromIndex(sessionId,runtime.textIndex,turn,pages,page,config,entryGate.visible ? Infinity : 1);
     React.useEffect(() => {
+        voicePlayer.prioritize(voiceWindow);
         for (const handle of voiceWindow) void handle.prefetch?.();
         voicePlayer.prioritize(voiceWindow);
     },[sessionId,JSON.stringify(voiceWindow.map(handle=>[handle.owner,handle.id]))]);

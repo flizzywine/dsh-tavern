@@ -280,13 +280,26 @@ function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url),
         while (running < 2 && queue.length) {
             const job = queue.shift();
             if (job.abort.signal.aborted) { job.start(); continue; }
+            job.started = true;
             running++;
             job.start().finally(() => { running--; drain(); });
         }
     }
     function prioritize(key) {
-        const index = queue.findIndex(job => job.key === key);
+        // Cancelled jobs can still be queued when the same line is requested again.
+        const job = pending.get(key);
+        if (!job) return;
+        const index = queue.indexOf(job);
         if (index > 0) queue.unshift(queue.splice(index, 1)[0]);
+    }
+    function releaseUnissued(job) {
+        if (!job || job.started || job.key === current?.requestKey || pending.get(job.key) !== job) return false;
+        const index = queue.indexOf(job);
+        if (index < 0) return false;
+        queue.splice(index, 1);
+        pending.delete(job.key);
+        job.drop();
+        return true;
     }
     let bytes = 0, current = null, ended = null, tail = null, client, unsubscribe, enabled = false, disposed = false, generation = 0;
     const recordingSource = {};
@@ -368,7 +381,7 @@ function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url),
         const key = keyOf(input);
         if (clips.has(key)) { const clip = clips.get(key); remember(key, clip); return Promise.resolve(clip); }
         if (pending.has(key)) return pending.get(key).promise;
-        const abort = new AbortController(), epoch = generation, job = {abort,key};
+        const abort = new AbortController(), epoch = generation, job = {key, abort, started:false};
         const valid = () => { abort.signal.throwIfAborted(); if (epoch !== generation || !available(service)) throw new Error('voice-unavailable'); };
         // Prefetch failures belong to the line even when it never becomes the active player.
         const failed = error => {
@@ -443,12 +456,17 @@ function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url),
             throw error;
         });
         job.promise = new Promise((resolve, reject) => {
+            job.drop = () => {
+                job.dropped = true;
+                abort.abort();
+                reject(Object.assign(new Error('voice-evicted'), { name: 'AbortError' }));
+            };
             job.start = () => run(resolve).then(resolve, error => { if (stream) return; reject(error); });
         }).then(clip => {
             if (failures.delete(key)) emit();
             return clip;
         }, error => {
-            failed(error);
+            if (!job.dropped) failed(error);
             throw error;
         }).finally(() => { if (pending.get(key) === job) pending.delete(key); });
         pending.set(key, job); queue.push(job); drain(); return job.promise;
@@ -470,7 +488,24 @@ function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url),
         setRate(rate) { for (const clip of clips.values()) { clip.audio.preservesPitch = true; clip.audio.playbackRate = rate; } },
         retryIn,
         cancelPrefetch(items = []) { const keep = new Set(items.map(keyOf)); if (current) keep.add(current.requestKey); cancelPending(keep); },
-        prioritize(items = []) { for (const item of [...items].reverse()) prioritize(keyOf(item)); },
+        prioritize(items = []) {
+            const keep = new Set();
+            let missing = 0;
+            for (const item of items) {
+                if (!item) continue;
+                const key = keyOf(item);
+                if (keep.has(key)) continue;
+                keep.add(key);
+                if (!pending.has(key) && !clips.has(key) && canRetry(item)) missing++;
+            }
+            if (missing > 0 && pending.size && activeClient()) {
+                for (let i = queue.length - 1; i >= 0 && pending.size + missing > maxPrefetch; i--) {
+                    const job = queue[i];
+                    if (!keep.has(job.key)) releaseUnissued(job);
+                }
+            }
+            for (const key of [...keep].reverse()) prioritize(key);
+        },
         prefetch(descriptor, input) { const service = activeClient(), key = keyOf(input); return service && canRetry(input) && (pending.size < maxPrefetch || pending.has(key) || clips.has(key)) ? prepare(descriptor,input,service).then(() => true, () => false) : Promise.resolve(false); },
         playRecording(url, input) {
             return player.play({available:true,url}, input, recordingSource);
