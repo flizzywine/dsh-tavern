@@ -5,7 +5,8 @@
  */
 const WORD_BOUNDARY_CHAR = /[A-Za-z0-9_-]/
 const HAN_CHAR = /[\u3400-\u9fff]/
-const WORK_SUFFIX = /(?<=[a-z0-9][ \t])\([a-z0-9'_-]+(?:[ \t]+[a-z0-9'_-]+)+\)/g
+// 单词和多词作品名都必须位于标签末尾，允许 SD 和 NovelAI 的外层权重。
+const WORK_SUFFIX = /(?<=[a-z0-9][ \t])\([a-z0-9'_-]+(?:[ \t]+[a-z0-9'_-]+)*\)(?=(?::[+-]?\d+(?:\.\d+)?\)|::|[)}\]]+)?[ \t]*(?:[,;\r\n]|$))/gi
 
 function prepareNameSearch(source) {
   // Danbooru 标签的作品名里也可能有人名。只排除从后缀内开始的命中，保留完整标签匹配。
