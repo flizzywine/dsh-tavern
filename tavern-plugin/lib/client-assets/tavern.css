@@ -33,7 +33,7 @@ body.dsh-tavern-shell-active { -webkit-tap-highlight-color: transparent; }
   --dsh-ui-surface-raised: var(--dsw-specific-input-major, var(--dsw-alias-bg-layer-1, var(--dsw-alias-bg-base)));
   --dsh-ui-surface-sunken: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base)));
   --dsh-ui-hover: var(--dsw-alias-interactive-bg-hover);
-  --dsh-ui-scrim: color-mix(in srgb, var(--dsh-ui-text) 42%, transparent);
+  --dsh-ui-scrim: var(--dsw-alias-bg-mask-1, rgb(5 9 9 / 0.36));
   --dsh-ui-text: var(--dsw-alias-label-primary);
   --dsh-ui-text-secondary: var(--dsw-alias-label-secondary);
   --dsh-ui-text-muted: var(--dsw-alias-label-tertiary);
@@ -127,11 +127,13 @@ body[data-ds-dark-theme],
 :root[data-theme="dark"] > body,
 [data-dsh-card-stage-scheme="dark"] {
   --dsh-ui-error: var(--dsw-alias-state-error-primary, #f87171);
+  --dsh-ui-scrim: var(--dsw-alias-bg-mask-1, rgb(0 0 0 / 0.58));
 }
 
 body[data-dsh-card-stage-scheme="light"],
 [data-dsh-card-stage-scheme="light"] {
   --dsh-ui-error: var(--dsw-alias-state-error-primary, #c64545);
+  --dsh-ui-scrim: var(--dsw-alias-bg-mask-1, rgb(5 9 9 / 0.36));
 }
 
 /* 纸上剧场的四套书页颜色也供独立试读页构建使用。只在阅读容器切换配色，道具继承同一张纸的颜色。 */
@@ -524,9 +526,9 @@ section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: var(--dsh
 /* Top-level immediate transition cover: covers the old session before the host
    leaves settling and mounts conversation.chat.flow. */
 .dsh-tavern-story-switch-cover {
-  position: fixed; inset: 0; z-index: var(--dsh-z-story-switch); min-height: 0;
+  position: fixed; inset: 0; z-index: var(--fk-z-story-cover, var(--dsh-z-story-switch, 950)); min-height: 0;
   padding: var(--fork-safe-top, 0px) 16px var(--fork-safe-bottom, 0px);
-  background: var(--dsw-alias-bg-base, var(--dsh-ui-bg, #faf9f5));
+  background: var(--dsw-alias-bg-base, var(--dsh-ui-bg, Canvas));
   pointer-events: auto; overflow: hidden; animation: none;
 }
 .dsh-tavern-story-switch-cover[data-story-held] {
@@ -5194,17 +5196,19 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active { overflow: hidden; }
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"],
   html.dsh-tavern-viewport-pinned body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"] {
-    position: fixed !important; top: var(--dsh-vv-top, 0px) !important;
+    --dsh-frame-top: var(--dsh-vv-top, 0px);
+    --dsh-frame-height: var(--dsh-shell-height, 100dvh);
+    position: fixed !important; top: var(--dsh-frame-top) !important;
     bottom: auto !important; left: 0; right: 0;
     /* 布局视口自己会跟着键盘变短时用 100%（同帧跟随，事件漏了也不会卡住）；
        键盘浮在页面之上才是 --dsh-vv-height 的像素锁。 */
-    width: 100%; height: var(--dsh-shell-height, 100dvh) !important;
+    width: 100%; height: var(--dsh-frame-height) !important;
     min-height: 0 !important; box-sizing: border-box;
   }
   /* 独立气泡编辑浮层打开期间，锁定底层聊天外壳不随软键盘缩放；仅浮层自身适配可视区。 */
   html.dsh-tavern-viewport-pinned.dsh-tavern-body-edit-open body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"] {
-    top: 0 !important;
-    height: 100% !important;
+    --dsh-frame-top: 0px;
+    --dsh-frame-height: 100%;
   }
   /* 固定定位的外壳自成层叠上下文：better-sidebar 的底部工作台挂在 body 上（fixed, z 25），会盖住外壳里的整屏右栏、手机抽屉和宿主设置。
      这些整屏层打开时把外壳整体抬到工作台之上。 */
@@ -9092,7 +9096,7 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   align-items: center;
   padding: max(8px, var(--dsh-safe-top, 0px)) max(8px, var(--dsh-safe-right, 0px)) max(8px, var(--dsh-safe-bottom, 0px)) max(8px, var(--dsh-safe-left, 0px));
   box-sizing: border-box;
-  background: rgba(5, 9, 9, 0.36);
+  background: var(--dsh-ui-scrim);
   overscroll-behavior: contain;
 }
 .dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet {
@@ -9104,7 +9108,7 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
   flex-direction: column;
   overflow: hidden;
   border-radius: 20px;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.24);
+  box-shadow: var(--dsw-elevation-prominent, var(--dsw-shadow-lv2, 0 8px 32px rgb(0 0 0 / 0.24)));
 }
 .dsh-body-edit-backdrop .dsh-body-edit-sheet > .dsh-tavern-question-head {
   flex: none;
@@ -9131,7 +9135,7 @@ html[data-dsh-thermal="light"] [data-dsh-reveal-anchor="true"] {
 .dsh-body-edit-backdrop .dsh-tavern-question.fork-body-edit.dsh-body-edit-sheet .dsh-tavern-regen-input {
   field-sizing: fixed !important;
   resize: none;
-  font-size: 16px;
+  font-size: var(--fork-fs-touch-input, 16px);
   line-height: 1.65;
   min-height: 140px;
   flex: 1 1 auto;
