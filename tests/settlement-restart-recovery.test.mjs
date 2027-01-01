@@ -11,6 +11,8 @@ import { registerSettlementPart } from '../tavern-plugin/packages/dsh-tavern-sta
 import { registerAutoFigureObserver } from '../tavern-plugin/packages/dsh-tavern-stage/lib/story-observer.js'
 import { installTavernBridge } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/tavern-bridge.js'
 import { createMvuSettlementResume } from '../tavern-plugin/lib/domain/mvu-settlement-resume.js'
+import { createSettlementProgressGuard } from '../tavern-plugin/lib/domain/settlement-progress-guard.js'
+import { createPlayHandlers } from '../tavern-plugin/lib/rpc/play.js'
 import {applyJsonChanges} from '../tavern-plugin/lib/domain/json-mutation.js'
 import { createSettlementJobs } from '../tavern-plugin/lib/domain/settlement-jobs.js'
 import { createStoryEvents } from '../tavern-plugin/lib/domain/story-events.js'
@@ -21,6 +23,9 @@ import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/taver
 import { createTavernScriptDispatch } from '../tavern-plugin/lib/domain/tavern-script-dispatch.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { createBackgroundTaskCoordinator } from '../tavern-plugin/lib/domain/background-task-coordinator.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
@@ -628,6 +633,95 @@ for (const mvu of [false, true]) test(`移除姿势总结后忽略旧开关，MV
   assert.equal(saved.posture, '此前的姿势')
   assert.equal(saved.backgroundTasks.posture, true)
 })
+
+for (const interruption of ['player stop', 'stale commit limit', 'legacy save', 'late queued delivery']) {
+  test(`interrupted deferred MVU waits for an explicit retry after ${interruption}`, async t => {
+    const h = await harness({ beginRunning: false })
+    const { sandbox, store, timeline, tasks } = h
+    t.after(() => { h.reconciler.dispose(); sandbox.settlementJobs.dispose() })
+    sandbox.backgroundAgentRunner.cancel = () => {}
+    sandbox.pluginApi.stopTasks = () => {}
+    const play = createPlayHandlers(sandbox)
+    const oldSubmission = { operations: [{ op: 'replace', path: '/stat_data/hp', value: 1 }] }
+    const deferredReceipt = { version: 1, status: 'pending', deferredReason: 'runtime-not-ready',
+      summary: 'MVU 执行器尚未就绪', changes: [] }
+    let modelRuns = 0
+    sandbox.mvuSettlement.settleVariables = async input => {
+      modelRuns++
+      if (modelRuns === 1) {
+        await input.onSubmission(oldSubmission)
+        if (interruption === 'late queued delivery') {
+          const before = h.get(), after = structuredClone(before)
+          after.messages[1].variables[0].stat_data.hp = 1
+          await input.onPrepared({ submission: oldSubmission, receipt: { status: 'updated', changes: [] },
+            effect: createMvuSettlementEffect({ ...input, before, after }) })
+        }
+        return { submission: oldSubmission, receipt: deferredReceipt }
+      }
+      assert.equal(input.currentVariables.stat_data.hp, 10)
+      const before = h.get(), after = structuredClone(before)
+      const variables = after.messages[1].variables[0] = { stat_data: { hp: 9 } }
+      return { receipt: { status: 'updated', changes: [] }, variables, effect: createMvuSettlementEffect({ ...input, before, after }) }
+    }
+    sandbox.mvuSettlement.resumeVariables = () => assert.fail('cancelled proposal must never be replayed')
+    await sandbox.queueSettlement('chat')
+    const waiting = h.get()
+    const { operationId } = tasks.activity(waiting)
+    const oldDelivery = waiting.messages[1].mvu.delivery
+    assert.equal(tasks.operation(waiting, oldDelivery.operationId).status, 'deferred')
+    assert.equal(waiting.messages[1].mvu.receipt.status, 'pending')
+
+    if (interruption === 'stale commit limit') {
+      const retryStale = createSettlementProgressGuard({ backgroundTasks: tasks })
+      assert.equal(await retryStale(waiting), true)
+      assert.equal(await retryStale(waiting), true)
+      assert.equal(await retryStale(waiting), false)
+    } else {
+      await play.stopBackground({ sessionId: 'session', operationId })
+    }
+    const stopped = h.get()
+    assert.equal(tasks.activity(stopped).phase, 'failed')
+    assert.equal(tasks.operation(stopped, oldDelivery.operationId).status, 'interrupted')
+    assert.equal(await h.reconciler.wake('session'), false)
+    assert.equal(modelRuns, 1)
+    assert.equal(sandbox.mvuReceiptsOf(stopped).find(row => row.turn === 2).receipt.status, 'interrupted')
+
+    if (interruption === 'legacy save') {
+      // Old hosts wrote a failed timeline while leaving the wait receipt and an
+      // ambiguous processed checkpoint. Reload after the Helper lifecycle moves on.
+      stopped.messages[1].mvu = waiting.messages[1].mvu
+      delete stopped.messages[1].mvu.delivery.proposalStage
+      stopped.tavernHelperLifecycleRevision = 1
+      const directory = await mkdtemp(join(tmpdir(), 'legacy-mvu-'))
+      t.after(() => rm(directory, { recursive: true, force: true }))
+      const savePath = join(directory, 'chat.json')
+      await writeFile(savePath, JSON.stringify(stopped))
+      await store.writeChat(JSON.parse(await readFile(savePath, 'utf8')))
+    }
+    const reloadedTasks = sandbox.backgroundTasks = createBackgroundTaskCoordinator({ timeline, store })
+    await reloadedTasks.recover(h.get())
+    assert.equal(await h.reconciler.wake('session'), false)
+    const stale = timeline.complete({ chat: h.get(), operationId: oldDelivery.operationId,
+      basedOn: tasks.operation(waiting, oldDelivery.operationId).basedOn, outcome: { status: 'success' },
+      apply: () => assert.fail('interrupted operation cannot commit') })
+    assert.equal(stale.value.status, 'stale')
+
+    if (interruption === 'late queued delivery') {
+      assert.ok(oldDelivery.prepared)
+      await sandbox.queueSettlement('chat')
+      assert.equal(h.get().messages[1].variables[0].stat_data.hp, 10)
+      assert.match(h.get().settleError, /任务已中断/)
+    }
+    await play.retrySettlement({ sessionId: 'session', turn: 2 })
+    await sandbox.settlementJobs.pending('chat')
+    const saved = h.get()
+    assert.equal(modelRuns, 2)
+    assert.equal(saved.messages[1].mvu.receipt.status, 'updated')
+    assert.equal(saved.messages[1].variables[0].stat_data.hp, 9)
+    assert.equal(saved.messages[1].text, waiting.messages[1].text)
+    assert.equal(await h.reconciler.wake('session'), false)
+  })
+}
 
 test('旧版安全挂起任务离线时保留提交，不丢弃为失败', async () => {
   const run = await harness()

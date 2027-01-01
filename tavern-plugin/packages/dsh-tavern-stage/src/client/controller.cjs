@@ -995,7 +995,8 @@ function GalStage(props) {
     React.useEffect(() => { setPicturePaused(false); }, [auto, insertPageKey]);
     // the page that has just closed fades out for leaveMs over the stage (not when skipping or with reduced motion)
     const lastPicture = React.useRef(null), [leavingPicture, setLeavingPicture] = React.useState(null);
-    React.useEffect(() => {
+    // Mount the fading page before paint so the menu cannot flash between the two pages.
+    React.useLayoutEffect(() => {
         if (insertPicture) { lastPicture.current = insertPicture; setLeavingPicture(null); return; }
         const gone = lastPicture.current; lastPicture.current = null;
         if (!gone || skipping || reading.reducedMotion === true) return;
@@ -1321,7 +1322,7 @@ function GalStage(props) {
     // (the source widgets read the story: a lease does not move a phone's lines)
     const sourceWidget = useWidgetStage({ sessionId, leaseCast, gameLease:leasing && !readerPanel && !leaseView.borrow ? leaseView.lease : null, skinKey:drawnSkin?.id || '', chatId:props.data?.chatId, config, actors:pack.state?.actors, placeKey:props.data && props.data.cardPath, source:runtime.source, turn, pages:storyPages, page:storyPage, card, record:receivedDirection, phoneSettings, phoneCall:typeof phoneModCall === 'object' && phoneModCall ? phoneModCall : null,
         widgets:[...(pack.widgets || []),...performanceLayer.widgets.map(widget=>({...widget,performance:true}))], assetRevision:accepted.presentationRevision,
-        mode:presenting, skipping, rootRef, enabled:true, film, revealed:typed && lastCard && !current?.pending,
+        mode:presenting, auto, skipping, rootRef, enabled:true, film, revealed:typed && lastCard && !current?.pending,
         // A settled history page's mod one-shots (HISTORY_DWELL): the phone sounds its line's incoming tone once more.
         replays:stageHistoryModPlays(runtime),
         historyVoice:line=>stageVoiceHandle(sessionId,line.voice,config,line.anchor?.paragraphId),
@@ -1500,6 +1501,7 @@ function GalStage(props) {
     const voiceWindow = skipping || backlog || awaiting ? [] : leasing ? [...new Map(pages.slice(page).filter(row => row.voice).map(row => [JSON.stringify([row.voice.owner,row.voice.id]), row.voice])).values()].slice(0, entryGate.visible ? Infinity : 1)
         : stageVoiceWindowFromIndex(sessionId,runtime.textIndex,turn,pages,page,config,entryGate.visible ? Infinity : 1);
     React.useEffect(() => {
+        voicePlayer.prioritize(voiceWindow);
         for (const handle of voiceWindow) void handle.prefetch?.();
         voicePlayer.prioritize(voiceWindow);
     },[sessionId,JSON.stringify(voiceWindow.map(handle=>[handle.owner,handle.id]))]);
@@ -1960,7 +1962,7 @@ function GalStage(props) {
     const faceSnap = skipping || !forwardReading;
     const calmMotion = reading.reducedMotion === true;
     const handoff = useGalFaceHandoff(sessionId + ":" + boxPageKey, { facing, shown: Boolean(face && (face.src || face.glyph)), moves: faceMode !== "off", snap: faceSnap || !!accepted.cg || cg.visible, calm: calmMotion, typed });
-    const historyRolls=stageViews.playback.usePlayback({sessionId,runtime,reading,auto,skipping,hidden,
+    const historyRolls=stageViews.playback.usePlayback({sessionId,runtime,reading,auto,skipping,hidden,sourceWidget,
         overlay:backlog||configOpen||galleryOpen||pageOpen||menuOpen||leaseOverlay||!!insert,typed,current,atEnd,awaiting,sceneHolding,
         line:{turn,page,card,inputCard,transitioning,subtitles,inputSubtitles,lastCard,voice,audioBusy,voiceEnded,heldMs:handoff.heldMs,film,pageCount:pages.length,rollPlace:Boolean(readerPlace && (readerPlace.first || readerPlace.end))},
         performance:{replayable:performanceKinds.replayable,holds:[...modPerformances.holds,{remainingMs:cg.holdMs()}],holdKey:cg.holdTick,blocking:takeover.busy||!!title,dialogueHeld,busy:presentationBusy}},

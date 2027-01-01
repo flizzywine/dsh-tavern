@@ -2311,6 +2311,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 }
 /* The dialogue and choices remain mounted behind the full-screen illustration. */
 .fork-gal-stage.is-picture > :is(.fork-gal-box, .fork-gal-choices) { visibility: hidden; }
+/* Both the drawn menu and the standard entry stay out of hit testing through the insert's fade-out. */
+.fork-gal-stage:has(> .fork-gal-picture-page) :is(.fork-stage-skin-button, .fork-gal-menu-fold, .fork-gal-menu-toggle)[data-action="menu"] { visibility: hidden; }
 .fork-gal-picture-fill { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(28px) brightness(.5); }
 .fork-gal-picture-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 /* One shared shade for the title and icons; there is no separate background on the controls. */

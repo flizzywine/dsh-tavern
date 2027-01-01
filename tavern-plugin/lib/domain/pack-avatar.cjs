@@ -24,6 +24,29 @@ const PACK_AVATAR_DEFAULT_CROP = Object.freeze({x:0.3,y:0,w:0.4,h:0.21});
 function packSpriteCrop(outfit, stateId) {
     return outfit?.sprite?.avatarCrop?.[stateId] || outfit?.avatarCrop || outfit?.sprite?.avatarCropAuto?.[stateId] || null;
 }
+// Still portraits may frame a different region without changing stage sizing or bubble avatars.
+function packPortraitCrop(outfit, stateId, hash) {
+    const crops = outfit?.extensions?.['dsh.portrait-crops'];
+    const bound = crops && Object.hasOwn(crops, stateId) ? crops[stateId] : null;
+    if (typeof hash === 'string' && hash && bound?.media === hash) {
+        const crop = bound.crop;
+        if (Array.isArray(crop)) {
+            // Compact crops store canvas fractions in ten-thousandths.
+            const [x, y, w, h] = crop;
+            if (crop.length === 4 && [x, y, w, h].every(Number.isInteger) &&
+                x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 10000 && y + h <= 10000) {
+                return {x:x / 10000, y:y / 10000, w:w / 10000, h:h / 10000};
+            }
+        } else if (crop && typeof crop === 'object') {
+            const {x, y, w, h} = crop;
+            if ([x, y, w, h].every(Number.isFinite) &&
+                x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= 1 && y + h <= 1) {
+                return {x, y, w, h};
+            }
+        }
+    }
+    return packSpriteCrop(outfit, stateId) || PACK_AVATAR_DEFAULT_CROP;
+}
 // The head (hair → chin, canvas fractions) inside a crop, which frames the head with a short neck below. The cast faces
 // and the stage's head-normalised sizing (packFigureAnatomy) read the same box.
 function packCropHead(crop) {
@@ -109,4 +132,4 @@ function selectFigureAvatar(figure, sprites = {}, {outfitKey,emotion,imageSelect
     }
     return null;
 }
-if (typeof window === 'undefined' && typeof module !== 'undefined') module.exports = {DEFAULT_AVATAR_CROP:PACK_AVATAR_DEFAULT_CROP,packSpriteCrop,packCropHead,selectPackAvatar,selectFigureAvatar,packAvatarState,packAppearance};
+if (typeof window === 'undefined' && typeof module !== 'undefined') module.exports = {DEFAULT_AVATAR_CROP:PACK_AVATAR_DEFAULT_CROP,packSpriteCrop,packPortraitCrop,packCropHead,selectPackAvatar,selectFigureAvatar,packAvatarState,packAppearance};

@@ -672,11 +672,100 @@ function bubblePublicationType() {
     return bubblePublicationMemo || (bubblePublicationMemo = React.memo(BubbleSafePublication, bubblePublicationEqual));
 }
 
+// The phone layout marker is managed by the top bar and can change after the transcript mounts.
+function watchPhoneBubbleHeights(root) {
+    if (!root || typeof watchStoryPhoneLayout !== "function") return;
+    if (!root.closest('[data-slot="conversation.view"] .dsh-tavern-story-floor[data-story-row]:not([data-story-held])')) return;
+    let measurements;
+    const unsubscribe = watchStoryPhoneLayout(root, phone => {
+        if (phone) {
+            if (!measurements) measurements = measurePhoneBubbles(root);
+        } else if (measurements) {
+            measurements.stop();
+            measurements = null;
+            for (const node of root.children) node.style.removeProperty("contain-intrinsic-height");
+        }
+    }, records => measurements?.edits(records));
+    return () => {
+        unsubscribe();
+        measurements?.stop();
+        measurements = null;
+    };
+}
+
+// Measure off-screen bubbles once on mobile so switching from the uniform content-visibility
+// placeholder to real height does not yank the reading position while scrolling back.
+function measurePhoneBubbles(root) {
+    const view = root.ownerDocument.defaultView;
+    const layout = () => {
+        const style = view.getComputedStyle(root);
+        return [style.width, style.fontSize, style.fontFamily, style.lineHeight, style.letterSpacing].join("|");
+    };
+    let previous, frame = 0, stopped = false;
+    function measure(nodes, all) {
+        if (stopped || !nodes.length) return;
+        for (const node of nodes) {
+            node.style.contentVisibility = "visible";
+            node.style.contain = "content";
+        }
+        const heights = nodes.map(node => node.getBoundingClientRect().height);
+        if (all) previous = layout();
+        nodes.forEach((node, i) => {
+            // Prefix with `auto` so async image, font, or disclosure height changes update the remembered height;
+            // layout() changes still force a fresh measurement below.
+            if (heights[i] > 0) node.style.containIntrinsicHeight = "auto " + heights[i] + "px";
+            node.style.removeProperty("contain");
+            node.style.removeProperty("content-visibility");
+        });
+    }
+    function refresh() {
+        frame = 0;
+        if (stopped) return;
+        measure(Array.from(root.children), true);
+    }
+    refresh();
+    const sizes = typeof view?.ResizeObserver === "function"
+        ? new view.ResizeObserver(() => {
+            if (!stopped && !frame && layout() !== previous) frame = view.requestAnimationFrame(refresh);
+        })
+        : null;
+    sizes?.observe(root);
+    // Re-measure only direct element children affected by streaming appends or single-paragraph edits.
+    function edits(records) {
+        if (stopped) return;
+        const dirty = new Set();
+        for (const record of records) {
+            if (record.target === root) {
+                for (const node of record.addedNodes) if (node.nodeType === 1 && node.parentNode === root) dirty.add(node);
+            } else {
+                let node = record.target;
+                while (node && node.parentNode !== root) node = node.parentNode;
+                if (node && node.nodeType === 1) dirty.add(node);
+            }
+        }
+        if (dirty.size && !frame) measure(Array.from(dirty));
+    }
+    function stop() {
+        if (stopped) return;
+        stopped = true;
+        sizes?.disconnect();
+        if (frame) view.cancelAnimationFrame(frame);
+        frame = 0;
+    }
+    return { edits, stop };
+}
+
 function BubbleMarkdown({ props, markdownProps, has, enter, segments, base, config, speakerColors, voice, turn }) {
     const h = React.createElement;
+    const bubbleWatchCleanup = React.useRef(null);
+    const bubbleRef = React.useCallback(function (node) {
+        bubbleWatchCleanup.current?.();
+        bubbleWatchCleanup.current = null;
+        if (node) bubbleWatchCleanup.current = watchPhoneBubbleHeights(node) || null;
+    }, []);
     if (!has && !enter) return h(TavernColoredMarkdown, Object.assign({}, markdownProps, { text: bubbleProseText(markdownProps.text, markdownProps.streaming) }));
     const paragraphs = galParagraphs([{ segments }], base);
-    return h("div", { className: "fork-bubbles" }, segments.map(function (segment, index) {
+    return h("div", { className: "fork-bubbles", ref: bubbleRef }, segments.map(function (segment, index) {
         if (segment.kind === "markdown") {
             if (!enter) return h(TavernColoredMarkdown, Object.assign({}, markdownProps, { key: "m" + index, text: bubbleProseText(segment.text, markdownProps.streaming) }));
             const units = paragraphs.filter(unit => unit.index === index);

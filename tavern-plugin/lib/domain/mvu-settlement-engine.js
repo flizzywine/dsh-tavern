@@ -57,6 +57,9 @@ export function createMvuSettlementEngine(deps) {
   async function run({ snapshot, taskRun, card, signal, trace, backgroundTasksSettings, mvuTarget }) {
     const { mvuSettlement, mvuUpdateRules, backgroundModelSelection, tavernScriptDispatch } = deps
     const { pendingSubmission, delivery } = mvuTarget.message.mvu
+    if (delivery && snapshot.timeline?.operations?.[delivery.operationId]?.status === 'interrupted') {
+      throw new Error('MVU 任务已中断，请重试本轮变量结算')
+    }
     if (delivery && (delivery.branchId !== taskRun.basedOn.branchId || delivery.revision !== taskRun.basedOn.revision
       || delivery.lifecycleRevision !== Number(snapshot.tavernHelperLifecycleRevision || 0) || delivery.swipeId !== mvuTarget.swipeId)) throw new Error('MVU 任务目标已过期，旧任务未执行')
     if (!delivery?.prepared && pendingSubmission && !canReplayPendingSubmission(snapshot, mvuTarget.message.mvu)) {
@@ -341,7 +344,10 @@ export function createMvuSettlementEngine(deps) {
   function prepareRetry({ chat, target, guidance, activity }) {
     if (!(chat.mvu && chat.mvu.enabled === true && chat.mvu.owner === 'official')) return 'none'
     if (!target.message.mvu) throw new Error('当前最新正文没有可重试的变量结算')
-    if (target.message.mvu.receipt?.status === 'pending') {
+    // A stopped delivery can still have a persisted wait receipt. The timeline
+    // is terminal, so an explicit retry plans again from the current baseline.
+    const interrupted = activity.phase === 'failed' && activity.role === 'settlement' && activity.reason === 'interrupted'
+    if (target.message.mvu.receipt?.status === 'pending' && !interrupted) {
       if (str(guidance).trim()) throw new Error('等待中的任务只能重新投递，不能追加指导意见重新生成变量计划')
       if (!target.message.mvu.pendingSubmission && !target.message.mvu.delivery?.prepared) throw new Error('当前任务尚未保存可重新投递的变量操作，请等待或停止后台任务')
       if (activity.phase !== 'pending') throw new Error('等待中的结算状态已经变化，请刷新后重试')

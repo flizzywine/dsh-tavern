@@ -88,7 +88,11 @@
                 if (seat) slideContents(seat, 40);
             }
             const CLICK_IGNORE = 'button, a, input, textarea, select, label, summary, [contenteditable], [role="button"], [role="link"], [role="menu"], [role="dialog"], [data-composer-seat], img, video, audio, iframe';
-            const SWIPE_IGNORE = 'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [data-composer-seat], [data-mobile-nav], iframe';
+            const SWIPE_IGNORE = 'input, textarea, select, [contenteditable], [role="menu"], [role="dialog"], [data-composer-seat], [data-mobile-nav]:not([data-mobile-nav="frame"]), iframe';
+            const isIgnoredSwipeTarget = (target, scroll) => {
+                const ignored = target?.closest?.(SWIPE_IGNORE);
+                return !!(ignored && scroll.contains(ignored));
+            };
             const isEditing = () => !!doc.activeElement?.matches("[data-composer-seat] :is([contenteditable], textarea, input)");
             // 滑动收起工具栏，轻点正文任意非交互位置唤回；编辑输入时忽略正文手势以免误收输入栏。
             let editing = false;
@@ -113,7 +117,7 @@
                 if (!wake.hidden || editing || isEditing() || event.touches.length !== 1 || doc.getSelection()?.isCollapsed === false) return;
                 const target = event.target;
                 const scroll = target?.closest?.("[data-conversation-scroll]");
-                if (!scroll || target.closest(SWIPE_IGNORE)) return;
+                if (!scroll || isIgnoredSwipeTarget(target, scroll)) return;
                 const t = event.touches[0];
                 gesture = { x: t.clientX, y: t.clientY, scroll, scrollTop: scroll.scrollTop };
             }
@@ -157,7 +161,8 @@
             function onWheel(event) {
                 if (!wake.hidden || isEditing() || doc.getSelection()?.isCollapsed === false) return;
                 const target = event.target;
-                if (!target?.closest?.("[data-conversation-scroll]") || target.closest(SWIPE_IGNORE)) return;
+                const scroll = target?.closest?.("[data-conversation-scroll]");
+                if (!scroll || isIgnoredSwipeTarget(target, scroll)) return;
                 if (Math.abs(event.deltaY) >= 8 && Math.abs(event.deltaY) > Math.abs(event.deltaX)) hideFromScroll(false);
             }
             function onClick(event) {

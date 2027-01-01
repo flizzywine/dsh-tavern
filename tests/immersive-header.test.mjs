@@ -123,17 +123,18 @@ test('移动全屏滑动收起工具栏，轻点正文任意位置滑回并保�
       article { height:2300px; position:relative } [data-composer-seat] { position:sticky; bottom:0; height:90px }
       [data-slot], [data-chain-overlay-fallback] { display:contents }
     </style>
-    <main data-phase="active">
+    <div data-mobile-nav="frame"><main data-phase="active">
       <header><div data-slot><button class="dsh-tavern-play-fullscreen">全屏</button></div></header>
       <div data-conversation-scroll>
         <article><button style="margin-top:650px">复制</button>
           <button id="edit" style="position:absolute;top:1186px;right:20px" onclick="this.textContent='已点'">编辑</button>
         </article>
+        <div data-mobile-nav="chat-jump" style="position:fixed;right:12px;bottom:140px;width:40px;height:40px"><button type="button" style="width:100%;height:100%">跳底</button></div>
         <div data-composer-seat><div data-slot><div data-chain-overlay-fallback>
           <div id="stack"><textarea>保留这份草稿</textarea></div>
         </div></div></div>
       </div>
-    </main>`)
+    </main></div>`)
   await page.evaluate(source => {
     // 模拟不提供原生全屏 API 的 WebView 和会抢先收键盘的宿主。
     document.documentElement.requestFullscreen = document.documentElement.webkitRequestFullscreen = undefined
@@ -205,13 +206,16 @@ test('移动全屏滑动收起工具栏，轻点正文任意位置滑回并保�
   })
   assert.equal(await header.isVisible(), true)
   await scroll.evaluate(el => { el.scrollTop -= 60 })
-  // 横向滑动与输入框内纵向滑动不应收起工具栏。
+  // 横向滑动、输入框内纵向滑动与浮动移动导航控件上的滑动不应收起工具栏。
   await touchSwipe(page, 300, 380, 120, 382)
   assert.equal(await header.isVisible(), true)
   const inputBox = await input.boundingBox()
   await touchSwipe(page, inputBox.x + 40, inputBox.y + 45, inputBox.x + 40, inputBox.y + 10)
   assert.equal(await header.isVisible(), true)
-  // 在正文纵向触摸滑动即可收起工具栏，且不再重复显示提示。
+  const jumpBox = await page.locator('[data-mobile-nav="chat-jump"]').boundingBox()
+  await touchSwipe(page, jumpBox.x + 20, jumpBox.y + 30, jumpBox.x + 20, jumpBox.y - 10)
+  assert.equal(await header.isVisible(), true)
+  // 在 [data-mobile-nav="frame"] 内的正文纵向触摸滑动即可收起工具栏，且不再重复显示提示。
   await touchSwipe(page, 180, 520, 180, 360)
   assert.equal(await input.isVisible(), false)
   assert.equal(await wake.getAttribute('data-hint'), null)

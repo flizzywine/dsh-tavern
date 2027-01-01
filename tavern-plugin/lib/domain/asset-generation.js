@@ -2,8 +2,8 @@ import {figureDefaultEmotion,matchBubbleMood,GEN_RECORDS} from '../../packages/d
 import {createHash, randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {checkPurchaseConfirmation} from './image-billing-confirmation.js'
-import {cropAssetBackground, checkAssetImage, sliceAssetAvatarSheet, alignAssetSprite, checkSpriteCutout, decodeAssetRgba, encodeAssetRgba} from './asset-image-processing.js'
-import {matteKey} from '../../packages/dsh-asset-library/lib/pack-v2/key-matte.js'
+import {cropAssetBackground, checkAssetImage, sliceAssetAvatarSheet, validAvatarCutout, alignAssetSprite, checkSpriteCutout, decodeAssetRgba, encodeAssetRgba} from './asset-image-processing.js'
+import {matteAvatarKey, matteKey} from '../../packages/dsh-asset-library/lib/pack-v2/key-matte.js'
 import {assetSheetEmotionIds} from './asset-generation-emotions.js'
 import {imageCost, addCost} from './asset-generation-cost.js'
 import spriteEmotions from '../../shared/sprite-emotions.cjs'
@@ -53,11 +53,41 @@ export function keyedPrompt(prompt, key) {
   const line = 'Background: one flat solid ' + key + ' colour filling the whole canvas, with no shadow, gradient, floor or texture. The character is fully opaque, drawn in its own colours, clearly distinct from that key colour.'
   return BACKGROUND_LINE.test(prompt) ? prompt.replace(BACKGROUND_LINE, line) : prompt + '\n' + line
 }
+// A redraw reuses a frozen template. Match its literal instructions, including the
+// previous wording, rather than looking for arbitrary lines in the user's text.
+function keyedAvatarRedraw(base, template, key) {
+  const [header, fields] = template.split('\n\n')
+  const block = template.split('\n\n').find(part => BACKGROUND_LINE.test(part))
+  const parts = base.split('\n\n')
+  const oldHeader = header.replace('on one canvas.', 'on one transparent canvas.')
+    .replace('framing and background exactly', 'framing and transparent background exactly')
+  const oldBlock = block?.replace('unused final cells filled with the same background.', 'unused final cells transparent.')
+  // Recognize a complete header adjoining the field labels. A quoted line in the
+  // notes, appearance or guidance is never a header. Ambiguous layouts stay intact.
+  const headers = [], backgrounds = []
+  for (const [i,part] of parts.entries()) {
+    if (part === block || part === oldBlock) backgrounds.push(i)
+    if (!fields || !parts[i+1]?.startsWith(fields.split('{{')[0])) continue
+    for (const layout of [header,oldHeader]) {
+      const lines = layout.split('\n'), actual = part.split('\n')
+      if (actual.length === lines.length && lines.every((line,j) => line.includes('{{') ? actual[j].startsWith(line.split('{{')[0]) : actual[j] === line)) {
+        headers.push(i); break
+      }
+    }
+  }
+  if (!block || headers.length !== 1 || backgrounds.length !== 1 || backgrounds[0] <= headers[0]) return base + keyedPrompt('',key)
+  const lines = header.split('\n')
+  parts[headers[0]] = parts[headers[0]].split('\n').map((line,j) => lines[j].includes('{{') ? line : lines[j]).join('\n')
+  parts[backgrounds[0]] = keyedPrompt(block,key)
+  return parts.join('\n\n')
+}
 // A keyed picture made transparent; one whose border is not the flat key (or that is transparent already) stays as it came.
-function matteCandidate(png, key) {
+function matteCandidate(png, key, avatar = false) {
   const {width, height, data} = decodeAssetRgba(png)
-  try { return encodeAssetRgba({width, height, data:matteKey(data, width, height, 4, {key}).data}) }
-  catch (error) { if (error.code === 'PRECONDITION') return png; throw error }
+  try {
+    const result = avatar ? matteAvatarKey(data, width, height, key) : matteKey(data, width, height, 4, {key})
+    return encodeAssetRgba({width, height, data:result.data})
+  } catch (error) { if (error.code === 'PRECONDITION') return png; throw error }
 }
 // The deterministic checks of a received picture. A picture that should be transparent and has a background (its border
 // mostly opaque, checkSpriteCutout) reads hasTransparency:false with one NO_TRANSPARENCY warning that says why and what to do.
@@ -67,12 +97,15 @@ export function pictureChecks(png, kind, {sheet = false, keyed = false, trusted 
   const checks = checkAssetImage(png, kind, {sheet})
   if (!['sprite','avatar'].includes(kind) || checks.hasTransparency === undefined) return checks
   const cutout = checks.hasTransparency && checkSpriteCutout(png)
-  if (cutout?.valid) return checks
+  if (cutout && (kind === 'avatar' ? validAvatarCutout(cutout,keyed) : cutout.valid)) return checks
   const what = cutout?.haze ? '画布边上有一层半透明的雾（生图渠道没把透明底画干净），放上舞台会看得到' : '生图渠道没有画出透明底，这张图带着背景'
   return {...checks, hasTransparency:false, warnings:[...checks.warnings.filter(w => w.code !== 'NO_TRANSPARENCY'), {code:'NO_TRANSPARENCY', severity:'warning', message:keyed
     ? '自动抠图没成功：生图渠道没有把人物画在纯色底上，这张图还带着背景。可以重画；经常这样的话，在 设置 → 配图 换一个能画透明底的模型（如 OpenAI 的 gpt-image）'
     : trusted ? what + '。重画一张即可'
     : what + '。重画即可：这个模型以后会先把人物画在纯色底上，再自动抠成透明'}]}
+}
+function requireAvatarCutout(checks) {
+  assert(checks.hasTransparency && checks.visiblePixels, 'AVATAR_BACKGROUND', '头像没有透明底或没有可见人物，不能采用。请重画，或下载原图处理后单独导入')
 }
 function text(value = '', max = 4000) {
   assert(typeof value === 'string' && value.length <= max, 'INVALID_ARGUMENT', '文本过长或格式错误')
@@ -283,14 +316,14 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       assert(coverImageType(data), 'INVALID_ARGUMENT', '生图渠道返回的不是 PNG、JPEG 或 WebP 图片')
       data = await coverImageAsPng(data)
       const key = plan.output.key
-      if (key) data = matteCandidate(data, key)
+      if (key) data = matteCandidate(data, key, job.target.kind === 'avatar')
       const result = {data, mediaType:'image/png'}
       const candidate = inspectImage(result.data, result.mediaType, 20 * 1024 ** 2)
       candidate.checks = pictureChecks(result.data,job.target.kind === 'avatar-sheet' ? 'avatar' : job.target.kind,{sheet:job.target.kind === 'avatar-sheet', keyed:!!key, trusted:!!plan.provider.transparent})
       if (!key && plan.output.background === 'transparent' && candidate.checks.hasTransparency === false) await noteOpaque(plan.provider.model)
       if (job.target.kind === 'avatar-sheet') {
         try {
-          const checks = {}, slices = sliceAssetAvatarSheet(result.data,job.target.emotionIds,{checks})
+          const checks = {}, slices = sliceAssetAvatarSheet(result.data,job.target.emotionIds,{checks,checkCutout:true,keyed:!!key})
           candidate.slices = Object.fromEntries(Object.entries(slices).map(([id,bytes]) => [id,{checks:checks[id],hash:hash(bytes)}]))
         }
         catch { candidate.checks.warnings.push({code:'SHEET_UNSLICEABLE',severity:'warning',message:'网格尺寸或编码不支持自动切片，请人工导入'}) }
@@ -429,7 +462,8 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       if (!preview && source.presets) assert(source.presets().some(item => item.id === style), 'INVALID_ARGUMENT', '这个画风不在了：配图插件里找不到「' + style + '」，请另选一个画风')
       const values = assetPromptValues({kind:target.kind,backgroundStyle:ownBackground,figure:ctx.figure,outfit:ctx.outfit,
         emotions:ctx.emotions,emotion:ctx.emotion,userPrompt,references:refs})
-      let prompt = composeAssetPrompt(await readTemplate(target.kind), values)
+      const template = await readTemplate(target.kind)
+      let prompt = composeAssetPrompt(template, values)
       let basePrompt = prompt, backgroundName = [...(userPrompt.split(/[\n，。；！？、,.;!?]/).map(s => s.trim()).find(Boolean) || '')].slice(0,16).join('') || '新背景'
       if (input.redrawOf) {
         const original = find(input.redrawOf), note = text(input.note,1000)
@@ -448,7 +482,9 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
           for (const hash of ownBackground?.references || []) await packImage(hash, BACKGROUND_STYLE_REFERENCE_ROLE, 'background-style')
           basePrompt = composeAssetPrompt(await readTemplate(target.kind), assetPromptValues({kind:target.kind,backgroundStyle:ownBackground,userPrompt:original.userPrompt || userPrompt,references:refs}))
         }
-        prompt = basePrompt + '\n' + (await readTemplate('redraw-note')).replace('<note>',note)
+        let correction = await readTemplate('redraw-note')
+        if (['avatar','avatar-sheet'].includes(target.kind)) correction = correction.replace('framing and transparency', 'framing and background')
+        prompt = basePrompt + '\n' + correction.replace('<note>', () => note)
         if (input.useCandidateReference === true) {
           assert(original.status === 'candidate', 'ASSET_UNAVAILABLE', '请在丢弃原候选之前准备重画参考')
           const bytes = await store.readBytes(path(original.jobId))
@@ -466,7 +502,14 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       if (preview) return clone({preview:true,target,expectedRevision:pack.revision,prompt,promptBytes:Buffer.byteLength(prompt),style:{id:style,use},references:refs,output})
       await readKept()
       const key = output.background === 'transparent' ? await keyFor(status, prompt) : null
-      if (key) { prompt = keyedPrompt(prompt, key); output.background = 'opaque'; output.key = key }
+      if (key) {
+        if (['avatar','avatar-sheet'].includes(target.kind)) {
+          prompt = input.redrawOf
+            ? keyedAvatarRedraw(basePrompt, template, key) + prompt.slice(basePrompt.length)
+            : composeAssetPrompt(keyedPrompt(template, key), values)
+        } else prompt = keyedPrompt(prompt, key)
+        output.background = 'opaque'; output.key = key
+      }
       const planId = randomUUID(), provider = {label:source.label, model:status.model, ...(status.transparent === true ? {transparent:true} : {})}
       const view = {defaults:ASSET_PRODUCTION_DEFAULTS,planId,target,expectedRevision:pack.revision,prompt,promptBytes:Buffer.byteLength(prompt),style:{id:style,use},references:refs,provider,output,consentToken:randomUUID(),expiresAt:now() + planTtlMs,imageCount:count}
       const confirmations = uncertain(target).map(job => job.jobId)
@@ -595,7 +638,12 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       assert(bytes, 'ASSET_UNAVAILABLE', '候选文件未保存')
       if (emotionId) {
         assert(job.target.kind === 'avatar-sheet' && job.target.emotionIds.includes(emotionId), 'INVALID_ARGUMENT', '未知 sheet 差分槽')
-        bytes = sliceAssetAvatarSheet(bytes,job.target.emotionIds)[emotionId]
+        const checks = {}
+        bytes = sliceAssetAvatarSheet(bytes,job.target.emotionIds,{checks,checkCutout:forImport && !!job.output,keyed:!!job.output?.key})[emotionId]
+        if (forImport) requireAvatarCutout(checks[emotionId])
+      } else if (forImport && job.target.kind === 'avatar') {
+        // Saved candidates without a generation plan retain their original alpha checks.
+        requireAvatarCutout(job.output ? pictureChecks(bytes,'avatar',{keyed:!!job.output.key}) : checkAssetImage(bytes,'avatar'))
       }
       if (forImport && job.target.kind === 'sprite') {
         // a 立绘 with a background cannot go on the stage; its candidate's check says why and what to do (pictureChecks).

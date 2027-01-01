@@ -507,6 +507,8 @@ final class NativeStoryReader extends FrameLayout {
                 slots.clear();
             }
         }
+        boolean refreshSettings = floor != null && controls != null && controls.showingSettings()
+                && !floor.optString("readingSummary").equals(data.optString("readingSummary"));
         floor = data;
         request = data.getInt("request");
         original = false;
@@ -515,6 +517,7 @@ final class NativeStoryReader extends FrameLayout {
         heading = BookPaper.heading(n);
         running = n > 0 ? "第 " + n + " 楼" : "最新";
         setVisibility(covered ? GONE : VISIBLE);
+        if (refreshSettings) controls.settings(false);
         schedule();
     }
 
