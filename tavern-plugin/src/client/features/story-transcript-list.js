@@ -382,15 +382,19 @@ function createTavernStoryRowWindow(notify) {
 			if (height && width) liveSizes.set(row, { height, width })
 		}
 	}
-	// Handle image load or pending-placeholder updates synchronously so the next ResizeObserver pass
-	// shares the updated height and does not compensate twice.
+	// Handle image load or pending-placeholder updates synchronously by collecting all outstanding
+	// row-height changes in the current layout pass so simultaneous resizes never misclassify a row.
 	function onMediaSize(event) {
 		if (!liveSizes.size || (event.type === 'load' && event.target.tagName !== 'IMG')) return
 		const row = event.target.closest('[data-story-row]')
 		if (!liveSizes.has(row)) return
-		const rect = row.getBoundingClientRect()
-		const change = recordLiveSize(row, rect.height, rect.width)
-		if (change) compensateChanges([change])
+		const changes = []
+		for (const candidate of liveSizes.keys()) {
+			const rect = candidate.getBoundingClientRect()
+			const change = recordLiveSize(candidate, rect.height, rect.width)
+			if (change) changes.push(change)
+		}
+		if (changes.length) compensateChanges(changes)
 	}
 	function onResize(entries) {
 		const first = measured.size === 0
