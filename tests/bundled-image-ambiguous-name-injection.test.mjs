@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { imagePluginFixture, IMAGE_PNG, imageJson } from './fixtures/image-plugin-runtime.mjs'
 import { expandRosterCalls, injectDefinitions } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/index.js'
 import { containsNameToken, resolveNameTokenMatches } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/name-match.js'
+import { compileJob } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-compiler.js'
+import { selectPlannerContext } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/planner-context.js'
 
 const person = (id, name, match, face, extra = {}) => ({ id, name, match, enabled: true, traits: { face }, ...extra })
 const run = (text, characters, style = 'natural') => injectDefinitions(text, { characters }, {}, { style, raw: text })
@@ -28,6 +30,39 @@ test('work titles and hyphenated names preserve full tags and independent name o
   const prompt = tag + ', (Takagi:1.2), ang-xiao'
   const matches = resolveNameTokenMatches(prompt, ['sanae', tag, 'jouzu', 'takagi', 'xiao', 'ang-xiao'])
   assert.deepEqual(matches.map(({ start, end }) => prompt.slice(start, end)), [tag, 'Takagi', 'ang-xiao'])
+})
+
+test('case and single-word work suffixes do not select title names in character, planner or LoRA matching', () => {
+  const titleCharacter = person('title', 'Takagi', 'Takagi', 'long brown hair', {
+    comfyLoras: [{ workflowId: 'test', name: 'takagi.safetensors' }]
+  })
+  const workflow = {
+    id: 'test',
+    prompt: {
+      model: { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: 'base' } },
+      text: { class_type: 'CLIPTextEncode', inputs: { clip: ['model', 1], text: '' } },
+      sampler: { class_type: 'KSampler', inputs: { model: ['model', 0], positive: ['text', 0] } }
+    },
+    bindings: { positive: [{ node: 'text', input: 'text' }], seed: [], loras: [] }
+  }
+  for (const tag of ['Sanae (The Takagi Story)', 'sanae (takagi)', 'SANAE (TAKAGI)']) {
+    const tagged = person('support', 'Sanae', tag.toLowerCase(), 'short black hair')
+    const definitions = { characters: [tagged, titleCharacter] }
+    const prompt = 'solo, ' + tag
+    const duo = prompt + ', Takagi stands at the door.'
+    assert.equal(containsNameToken(prompt, 'takagi'), false, tag)
+    assert.deepEqual(resolveNameTokenMatches(duo, [tag.toLowerCase(), 'Takagi'])
+      .map(({ start, end }) => duo.slice(start, end)), [tag, 'Takagi'])
+    assert.deepEqual(run(prompt, definitions.characters, 'tags').hits, ['Sanae'])
+    assert.deepEqual(selectPlannerContext({ text: prompt, definitions }).definitions.characters.map(c => c.name), ['Sanae'])
+    const compile = (rawTag) => compileJob({
+      workflow, params: { tag: rawTag, rawTag, seed: 1 }, config: { promptMode: 'tags' }, definitions
+    })
+    assert.deepEqual(compile(prompt).loras, [])
+    assert.deepEqual(compile(duo).loras.map(lora => lora.name), ['takagi.safetensors'])
+  }
+  assert.equal(containsNameToken('Sanae (Takagi) walks through the door.', 'Takagi'), true)
+  assert.equal(containsNameToken('solo, (Takagi:1.2)', 'Takagi'), true)
 })
 
 test('a name shared by two different people injects neither look', () => {
