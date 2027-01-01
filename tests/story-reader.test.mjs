@@ -61,10 +61,18 @@ async function setup(t) {
     source('inline-fragment.js'),
     source('../../lib/domain/plugin-text-segments.js').split('export {')[0],
     slice('features/plugin-extensions.js', 'function TavernPluginMediaItem', 'function TavernPluginActionButtons'),
+    slice('features/plugin-extensions.js', 'function createTavernUiExtensions', 'const tavernUiExtensions = createTavernUiExtensions()'),
     `const bindTavernFontZoom=()=>()=>{},installTavernTextColors=()=>({dispose(){}}),findTavernQuoteRanges=()=>[];
-    const tavernUiExtensions=window.tavernUiExtensions={markers:()=>window.markers || [],service:{openPanel:(panelId,gameId)=>window.onOpenPanel?.(panelId,gameId)}};
-    const useTavernUiExtensions=()=>{};
-    const tavernPluginAllowed=()=>true,tavernPluginBoundary=()=>React.Fragment;
+    const DshUi=null, tavernUiExtensions=createTavernUiExtensions();
+    tavernUiExtensions.markers=()=>window.markers || [];
+    tavernUiExtensions.attachHost({betterSidebar:{registerTab(){return ()=>{}}}});
+    tavernUiExtensions.attachPanelOpener((id,gameId)=>window.onOpenPanel?.(id,gameId));
+    const useTavernCardPluginScopes=()=>{};
+    const useTavernUiExtensions=()=>React.useSyncExternalStore(tavernUiExtensions.subscribe,tavernUiExtensions.getSnapshot);
+    const tavernPluginAllowed=(owner,gameId)=>window.pluginAllowed?.(owner,gameId) ?? true,tavernPluginBoundary=()=>React.Fragment;
+    window.installTheater=()=>tavernUiExtensions.service.registerPanel.call({
+      ctx:{fiber:{name:"dsh-tavern-paper-theater"}}
+    },{id:"paper-theater",title:"纸上剧场",render:()=>null});
     const useTavernPluginMedia=(_,turn)=>({items:turn===1 ? window.images || [] : []});
     const tavernPluginMediaUrl=(_,item)=>item.attachment;
     const openSceneImagePreview=url=>window.preview=url;
@@ -194,17 +202,35 @@ test('只有本机主文档端口确认后才提供阅读入口，断开时撤�
   assert.deepEqual(messages, ['ready', 'close'])
 })
 
-test('原生阅读器收到 paperTheaterOpen 时关闭阅读器并打开纸上剧场内置插件面板', browser, async t => {
+test('原生阅读器 Aa 始终跟随独立纸上剧场面板注册与当前对局可用性', browser, async t => {
   const page = await setup(t)
-  const opened = await page.evaluate(async () => {
-    const calls = []
-    window.onOpenPanel = (panelId, gameId) => { calls.push({ panelId, gameId }); return Promise.resolve(true) }
-    send('paperTheaterOpen')
-    await new Promise(r => setTimeout(r, 30))
-    return calls
+  await page.evaluate(() => {
+    window.panelCalls = []
+    window.onOpenPanel = (panelId, gameId) => { panelCalls.push({ panelId, gameId }); return true }
   })
+  // BookControls displays the Aa row only for a non-empty readingSummary.
+  assert.ok(await page.evaluate(() => !floor.readingSummary))
+  await page.evaluate(() => send('paperTheaterOpen'))
+  assert.deepEqual(await page.evaluate(() => panelCalls), [])
+  assert.ok(await page.locator('.dsh-reader').isVisible())
+  await page.evaluate(() => { window.uninstallTheater = installTheater() })
+  await page.waitForFunction(() => Boolean(floor.readingSummary))
+  await page.evaluate(() => uninstallTheater())
+  await page.waitForFunction(() => !floor.readingSummary)
+  await page.evaluate(() => send('readingSettings'))
+  assert.deepEqual(await page.evaluate(() => panelCalls), [])
+  await page.evaluate(() => {
+    window.pluginAllowed = (_, gameId) => gameId === 'current-game'
+    installTheater()
+  })
+  assert.ok(await page.evaluate(() => !floor.readingSummary))
+  await page.evaluate(() => render({ sessionId: 'current-game' }))
+  await page.waitForFunction(() => Boolean(floor.readingSummary))
+  await page.evaluate(() => send('paperTheaterOpen'))
   await page.locator('.dsh-reader').waitFor({ state: 'detached' })
-  assert.deepEqual(opened, [{ panelId: 'tavern-plugin:dsh-tavern-paper-theater:paper-theater', gameId: 'demo' }])
+  assert.deepEqual(await page.evaluate(() => panelCalls), [
+    { panelId: 'tavern-plugin:dsh-tavern-paper-theater:paper-theater', gameId: 'current-game' }
+  ])
 })
 
 test('正文只发给原生分页器，保存旧格式位置，忽略上一楼迟到的排版', browser, async t => {

@@ -772,7 +772,7 @@
 								return surface ? React.createElement(React.Suspense, { key: gameId, fallback: null },
 									React.createElement("div", { key: surface.key, "data-plugin-draft": "", style: { display: "contents" } }, content)) : content;
 							} }) : null;
-						panels.set(tabId, { owner, title, render, capabilities, stage, stageSize, stageReader, roundAction, registration: version });
+						panels.set(tabId, { owner, title, render, capabilities, sidebar, stage, stageSize, stageReader, roundAction, registration: version });
 						changed();
 						return function () { if (typeof dispose === "function") dispose(); panels.delete(tabId); changed(); };
 					}, "tavernUi.registerPanel()");
@@ -1358,6 +1358,11 @@
 				service: service,
 				attachHost: function (ctx) { host = ctx; },
 				attachPanelOpener: function (fn) { panelOpener = typeof fn === "function" ? fn : null; },
+				sidebarPanelAvailable: function (tabId, sessionId) {
+					const panel = panels.get(tabId);
+					return !!(panel?.sidebar && sessionId && tavernPluginAllowed(panel.owner, sessionId)
+						&& (panelOpener || typeof host?.betterSidebar?.openTab === "function"));
+				},
 				stagePanel: function (sessionId, plugin, id) {
 					const panel = panels.get("tavern-plugin:" + plugin + ":" + id);
 					const scopes = tavernCardPluginScopes.get();
