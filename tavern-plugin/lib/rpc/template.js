@@ -305,16 +305,21 @@ export function createTemplateHandlers(deps) {
       // hidden tab stays lazy and only wakes the server runtime when this game
       // actually has active/pending script or MVU work (avoiding cold-boot idle
       // spin when merely browsing history).
-      if (deps.serverScripts && args?.foreground === true && !isServer) {
+      const serverScripts = deps.serverScripts
+      if (serverScripts && args?.foreground === true && !isServer) {
         if (args?.pageActive === true) {
           pagesInFront.set(sessionId, (deps.now || Date.now)())
         } else if (!deps.pageInFront?.(sessionId)) {
-          const dispatchBusy = deps.tavernScriptDispatch?.status?.(sessionId)?.busy === true
-          const needed = dispatchBusy || await Promise.resolve(deps.serverScriptsNeeded?.(sessionId)).catch(() => false)
-          if (needed) deps.serverScripts.demand(sessionId, args?.pageVisible === true ? { priority: 1 } : undefined)
-          if (!dispatchBusy && (args?.pageVisible === false || args?.pageVisible === true)) {
-            tavernScriptHostAdapter.releaseRuntime(sessionId, runtimeId)
-            return { active: false, ready: false, event: null, ...(args?.pageVisible === true ? { serverManaged: true } : {}) }
+          const needed = deps.tavernScriptDispatch?.status?.(sessionId)?.busy === true
+            || await Promise.resolve(deps.serverScriptsNeeded?.(sessionId)).catch(() => false)
+          if (!deps.pageInFront?.(sessionId)) {
+            const delegated = !needed || serverScripts.demand(sessionId, args?.pageVisible === true ? { priority: 1 } : undefined)
+            // A script can claim an event while the host is checking the save.
+            // Leave an in-flight event with its current owner.
+            if (delegated && deps.tavernScriptDispatch?.status?.(sessionId)?.busy !== true && typeof args?.pageVisible === 'boolean') {
+              tavernScriptHostAdapter.releaseRuntime(sessionId, runtimeId)
+              return { active: false, ready: false, event: null, ...(args.pageVisible ? { serverManaged: true } : {}) }
+            }
           }
         }
       }

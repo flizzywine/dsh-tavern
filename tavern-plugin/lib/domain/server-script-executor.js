@@ -295,35 +295,37 @@ export function createServerScriptExecutor({
     const queued = pendingStarts.get(id)
     if (queued) queued.demandedAt = now()
   }
+  // Report whether this session has a worker or a reserved startup slot.
   function demand(sessionId, options) {
     const id = String(sessionId || '')
-    if (!id) return
+    if (!id) return false
     const priority = Number(options?.priority) || 0
     const existing = records.get(id)
-    if (existing) { existing.demandedAt = now(); return }
+    if (existing) { existing.demandedAt = now(); return true }
     // A host that cannot run the headless runtime keeps the page path: after
     // repeated failures stop trying instead of respawning on every claim.
-    if (disabled || now() < (retryAfter.get(id) || 0)) return
+    if (disabled || now() < (retryAfter.get(id) || 0)) return false
     const queued = pendingStarts.get(id)
     if (queued) {
       queued.demandedAt = now()
       if (priority > queued.priority) queued.priority = priority
       drainStartQueue()
-      return
+      return true
     }
     // At capacity, leave this game to its page (or let it wait for a slot):
     // evicting would let retained pages of other games restart theirs in a loop.
-    if (records.size >= resolvedMaxSessions) return
+    if (records.size >= resolvedMaxSessions) return false
     if (records.size + pendingStarts.size >= resolvedMaxSessions) {
       let lowestId = '', lowest = null
       for (const [pendingId, entry] of pendingStarts) {
         if (entry.priority < priority && (!lowest || entry.priority < lowest.priority)) { lowestId = pendingId; lowest = entry }
       }
-      if (!lowestId) return
+      if (!lowestId) return false
       pendingStarts.delete(lowestId)
     }
     pendingStarts.set(id, { priority, demandedAt: now() })
     drainStartQueue()
+    return true
   }
   return Object.freeze({
     demand, touch, stop,

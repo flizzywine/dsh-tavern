@@ -26,7 +26,7 @@ class FakeChild extends EventEmitter {
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-function harness({lingerMs = 50, reapIntervalMs = 5, busy = () => false, handle} = {}){
+function harness({lingerMs = 50, reapIntervalMs = 5, busy = () => false, handle, maxSessions} = {}){
   const children = []
   let clock = 0
   const executor = createServerScriptExecutor({
@@ -35,6 +35,7 @@ function harness({lingerMs = 50, reapIntervalMs = 5, busy = () => false, handle}
     busy,
     lingerMs,
     reapIntervalMs,
+    maxSessions,
     spawn: () => { const child = new FakeChild(); children.push(child); return child },
     logger: { log(){}, warn(){}, error(){} },
     now: () => clock
@@ -585,6 +586,7 @@ test('桌面隐藏标签页冷启动与空闲轮询不拉起也不续命服务�
   const pagesInFront = new Map()
   const pageInFront = id => clock - (pagesInFront.get(String(id || '')) || 0) < 25_000
   let busySessions = new Set()
+  let lookupWork = id => busySessions.has(id)
   const serverScripts = createServerScriptExecutor({
     handle: async (_req, res) => { res.end('{"ok":true}') },
     subscribeSignals: () => () => {},
@@ -608,7 +610,7 @@ test('桌面隐藏标签页冷启动与空闲轮询不拉起也不续命服务�
     pagesInFront,
     pageInFront,
     tavernScriptDispatch: dispatch,
-    serverScriptsNeeded: id => busySessions.has(id),
+    serverScriptsNeeded: id => lookupWork(id),
     get serverScripts() { return serverScripts },
     tavernScriptHostAdapter: {
       claimWork: (sessionId, runtimeId, ready, err, baseline) => dispatch.claimWithContext(sessionId, runtimeId, ready, err, baseline),
@@ -690,7 +692,104 @@ test('桌面隐藏标签页冷启动与空闲轮询不拉起也不续命服务�
   await handlers.claimTavernScriptWork({ sessionId: 'mobile-s', runtimeId: 'phone-1', ready: false, foreground: true, pageActive: false, pageVisible: true })
   await delay(25)
   assert.equal(serverScripts.has('mobile-s'), false, '移动端空闲轮询不应阻止 reaper 回收服务端运行时')
+
+  // A new event can arrive while a hidden page's claim is checking whether to yield.
+  const page = { sessionId: 'tab-a', runtimeId: 'page-a', ready: true, foreground: true }
+  await handlers.claimTavernScriptWork({ ...page, pageActive: true, pageVisible: true })
+  clock += 26_000
+  let finishLookup
+  lookupWork = () => new Promise(resolve => { finishLookup = resolve })
+  const hiddenClaim = handlers.claimTavernScriptWork({ ...page, pageActive: false, pageVisible: false })
+  const lateEvent = dispatch.dispatch('tab-a', 'MESSAGE_RECEIVED', [3])
+  finishLookup(false)
+  const lateOffer = await hiddenClaim
+  assert.equal(lateOffer.event.name, 'MESSAGE_RECEIVED')
+  assert.equal(dispatch.start('tab-a', lateOffer.event.id, lateOffer.leaseToken, 'page-a').started, true)
+  assert.equal(dispatch.complete('tab-a', lateOffer.event.id, [3], 'page-a', lateOffer.leaseToken), true)
+  assert.equal((await lateEvent).handled, true)
+  assert.equal(children.length, 2)
 })
+
+for (const unavailable of ['cooldown', 'capacity', 'circuit breaker']) {
+  for (const pageVisible of [true, false]) {
+    test(`page retains script ownership at ${unavailable} (visible: ${pageVisible})`, async t => {
+      const { executor, children, advance } = harness({ maxSessions: 1, lingerMs: 600_000 })
+      t.after(() => executor.dispose())
+      let clock = 100_000
+      let needed = false
+      const pagesInFront = new Map()
+      const sessionId = 'game', runtimeId = 'page'
+      const pageInFront = id => clock - (pagesInFront.get(id) || 0) < 25_000
+      const dispatch = createTavernScriptDispatch({
+        now: () => clock,
+        priority: (id, session) => Number(id.startsWith('server-') !== pageInFront(session))
+      })
+      const adapter = createTavernScriptHostAdapter({ resolveChat: async () => null, writeChat: async () => {},
+        readCard: async () => ({}), worldBooks: {}, scriptDispatch: dispatch })
+      const handlers = createTemplateHandlers({ now: () => clock, pagesInFront, pageInFront,
+        tavernScriptDispatch: dispatch, tavernScriptHostAdapter: adapter, serverScripts: executor,
+        serverScriptsNeeded: () => needed })
+      const claim = (id = runtimeId, pageActive = false) => handlers.claimTavernScriptWork({
+        sessionId, runtimeId: id, ready: true, foreground: true, pageVisible, pageActive
+      })
+      if (!pageVisible) {
+        assert.equal((await claim(runtimeId, true)).active, true)
+        clock += 26_000
+      }
+      assert.equal((await claim()).active, false)
+      assert.equal(children.length, 0)
+
+      if (unavailable === 'capacity') executor.demand('occupant')
+      else {
+        const failures = unavailable === 'cooldown' ? [sessionId] : ['a', 'b', 'c']
+        for (const id of failures) {
+          executor.demand(id)
+          children.at(-1).emit('message', { type: 'failed', error: 'simulated boot failure' })
+        }
+      }
+      const before = children.length
+      needed = true
+      const fallback = await claim()
+      assert.equal(fallback.active, true)
+      assert.equal(fallback.serverManaged, undefined)
+      assert.equal(children.length, before)
+
+      const event = dispatch.dispatch(sessionId, 'MESSAGE_RECEIVED', [1])
+      const offer = await claim()
+      assert.equal(offer.event.name, 'MESSAGE_RECEIVED')
+      const lease = { sessionId, runtimeId, eventId: offer.event.id, leaseToken: offer.leaseToken }
+      assert.equal((await handlers.startTavernScriptWork(lease)).started, true)
+
+      if (unavailable === 'capacity') executor.stop('occupant')
+      if (unavailable === 'cooldown') advance(300_000)
+      // Even if headless capacity returns now, the in-flight page event stays on its lease.
+      assert.equal((await claim()).active, true)
+      assert.equal((await claim('server-game')).event, null)
+      assert.equal((await handlers.completeTavernHelperEvent({ ...lease, args: [1] })).completed, true)
+      assert.equal((await event).handled, true)
+      assert.equal((await handlers.completeTavernHelperEvent(lease)).completed, true)
+      assert.equal((await handlers.startTavernScriptWork(lease)).started, false)
+
+      if (unavailable === 'circuit breaker') {
+        assert.equal((await claim()).active, true)
+        assert.equal(children.length, before)
+        return
+      }
+      const delegated = await claim()
+      assert.equal(delegated.active, false)
+      assert.equal(delegated.serverManaged, pageVisible ? true : undefined)
+      assert.equal(children.length, before + 1)
+      assert.equal((await claim('server-game')).active, true)
+      const next = dispatch.dispatch(sessionId, 'MESSAGE_RECEIVED', [2])
+      assert.equal((await claim()).event, null)
+      const serverOffer = await claim('server-game')
+      const serverLease = { sessionId, runtimeId: 'server-game', eventId: serverOffer.event.id, leaseToken: serverOffer.leaseToken }
+      assert.equal((await handlers.startTavernScriptWork(serverLease)).started, true)
+      assert.equal((await handlers.completeTavernHelperEvent(serverLease)).completed, true)
+      assert.equal((await next).handled, true)
+    })
+  }
+}
 
 test('isServerScriptSessionBusy 仅对脚本/MVU 相关工作返回 true，忽略标题/润色/候选等无关后台任务', async () => {
   const base = {
