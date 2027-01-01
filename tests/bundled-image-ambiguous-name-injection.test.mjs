@@ -32,6 +32,15 @@ test('work titles and hyphenated names preserve full tags and independent name o
   assert.deepEqual(matches.map(({ start, end }) => prompt.slice(start, end)), [tag, 'Takagi', 'ang-xiao'])
 })
 
+test('a full name in a mid-sentence parenthesis still selects the character', () => {
+  const raw = 'Her friend (Mary Jane) walks through the door.'
+  const mary = person('mary', 'Mary Jane', 'Mary Jane', 'red hair')
+  assert.equal(containsNameToken(raw, mary.name), true)
+  assert.deepEqual(run(raw, [mary]).hits, [mary.name])
+  const context = selectPlannerContext({ text: raw, definitions: { characters: [mary] } })
+  assert.deepEqual(context.definitions.characters.map(c => c.name), [mary.name])
+})
+
 test('case and single-word work suffixes do not select title names in character, planner or LoRA matching', () => {
   const titleCharacter = person('title', 'Takagi', 'Takagi', 'long brown hair', {
     comfyLoras: [{ workflowId: 'test', name: 'takagi.safetensors' }]
@@ -45,10 +54,17 @@ test('case and single-word work suffixes do not select title names in character,
     },
     bindings: { positive: [{ node: 'text', input: 'text' }], seed: [], loras: [] }
   }
-  for (const tag of ['Sanae (The Takagi Story)', 'sanae (takagi)', 'SANAE (TAKAGI)']) {
+  for (const [tag, prefix = '', suffix = ''] of [
+    ['Sanae (The Takagi Story)'],
+    ['sanae (takagi)'],
+    ['SANAE (TAKAGI)'],
+    ['Sanae (Takagi)', '(', ':1.2)'],
+    ['Sanae (The Takagi Story)', '1.2::', '::'],
+    ['Sanae (Takagi)', '{', '}']
+  ]) {
     const tagged = person('support', 'Sanae', tag.toLowerCase(), 'short black hair')
     const definitions = { characters: [tagged, titleCharacter] }
-    const prompt = 'solo, ' + tag
+    const prompt = 'solo, ' + prefix + tag + suffix
     const duo = prompt + ', Takagi stands at the door.'
     assert.equal(containsNameToken(prompt, 'takagi'), false, tag)
     assert.deepEqual(resolveNameTokenMatches(duo, [tag.toLowerCase(), 'Takagi'])
