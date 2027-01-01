@@ -174,17 +174,23 @@ function GalNarrationLines(props) {
                         range.setEnd(node, startsAt[idx + 1]);
                         return Math.round(range.getBoundingClientRect().top);
                     };
-                    let cursor = 0;
-                    while (cursor < curList.length) {
-                        const y = rowY(cursor);
-                        let lo = cursor, hi = curList.length - 1;
-                        while (lo < hi) {
-                            const mid = (lo + hi + 1) >> 1;
-                            if (rowY(mid) === y) lo = mid;
-                            else hi = mid - 1;
+                    // Fast path: single-line text avoids the binary-search forced-reflow loop on mobile WebKit.
+                    const firstY = rowY(0);
+                    if (curList.length === 1 || (!curText.includes("\n") && rowY(curList.length - 1) === firstY)) {
+                        result.push(curText);
+                    } else {
+                        let cursor = 0;
+                        while (cursor < curList.length) {
+                            const y = cursor === 0 ? firstY : rowY(cursor);
+                            let lo = cursor, hi = curList.length - 1;
+                            while (lo < hi) {
+                                const mid = (lo + hi + 1) >> 1;
+                                if (rowY(mid) === y) lo = mid;
+                                else hi = mid - 1;
+                            }
+                            result.push(curText.slice(startsAt[cursor], startsAt[lo + 1]));
+                            cursor = lo + 1;
                         }
-                        result.push(curText.slice(startsAt[cursor], startsAt[lo + 1]));
-                        cursor = lo + 1;
                     }
                 }
             } finally { entry.words.data = ''; }
