@@ -2487,3 +2487,19 @@
 			const desktop = typeof useTavernDesktopUi === "function" && useTavernDesktopUi();
 			return React.createElement(desktop ? TavernDesktopCardGrid : TavernCardGrid, { key: props.place, input: input });
 		}
+		function tavernPluginTabAllowed(tabId, sessionId) {
+			if (typeof tabId !== "string" || !tabId.startsWith("tavern-plugin:")) return true;
+			const owner = (typeof tavernUiExtensions !== "undefined" && tavernUiExtensions?.panelOwner?.(tabId)) || tabId.split(":", 2)[1];
+			if (!owner) return true;
+			const scopes = tavernCardPluginScopes.get(owner);
+			// Keep global tabs visible while bindings load; only confirmed card tabs need a game.
+			if (!Array.isArray(scopes?.[owner])) return true;
+			return Boolean(sessionId && tavernPluginAllowed(owner, sessionId));
+		}
+		function useTavernSessionCardPath(sessionId) {
+			const subscribe = React.useCallback(notify => {
+				if (!sessionId || !liveTavernView?.subscribe) return () => {};
+				return liveTavernView.subscribe(sessionId, notify, [["card"]], { deferLoad: true });
+			}, [sessionId]);
+			return React.useSyncExternalStore(subscribe, () => sessionId && liveTavernView?.getSnapshot(sessionId)?.view?.card?.path || "");
+		}

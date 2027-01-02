@@ -53,6 +53,7 @@ export async function openTavernSettings(t, { settings, respond, ttsCall, curren
       else if (method === 'listInterfaceSkins') result = { active: null, skins: [] }
       else if (method === 'getSpeechRecognitionConfig') result = { revision: 1, services: [], external: [], kinds: [] }
       else if (method === 'getSpeechSettings') result = { enabled: false, provider: 'browser', providers: [{ id: 'browser', label: '浏览器朗读', browser: true, key: false, fields: [], voices: [], voice: '', narratorVoice: '' }] }
+      else if (method === 'cardPluginScopes') result = { scopes: {} }
       else throw new Error('Unexpected settings request: ' + method)
     }
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, ...result }) })
