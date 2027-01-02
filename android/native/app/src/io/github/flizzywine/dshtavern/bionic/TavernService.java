@@ -893,6 +893,14 @@ public final class TavernService extends Service {
         }
     }
 
+    private static final String V8_HEAP_HINT = "内存不足（V8 堆达上限）";
+
+    private static final class RescueHeapExhaustedException extends IOException {
+        RescueHeapExhaustedException(String output) {
+            super(V8_HEAP_HINT + "：" + output);
+        }
+    }
+
     private static boolean isRescueLimitError(String message) {
         if (message == null) return false;
         return message.contains("请取消一部分板块后分两次导出")
@@ -928,6 +936,7 @@ public final class TavernService extends Service {
             dir.mkdirs();
 
             String primaryError = null;
+            boolean heapExhausted = false;
             if (!rawOnly) {
                 File out = new File(dir, "DSH酒馆救援备份-" + stamp + ".dshtransfer");
                 File script = new File(root, "src/tavern-plugin/lib/rescue-export.mjs");
@@ -980,7 +989,8 @@ public final class TavernService extends Service {
                     } catch (Throwable t) {
                         primaryError = t.getMessage() != null ? t.getMessage() : String.valueOf(t);
                         notes.add("标准导出失败：" + primaryError);
-                        if (isRescueLimitError(primaryError)) {
+                        heapExhausted = t instanceof RescueHeapExhaustedException;
+                        if (!heapExhausted && isRescueLimitError(primaryError)) {
                             deleteTree(dir);
                             finishRescue(false, false, null, null,
                                     "标准导出未完成：" + primaryError + "\n\n请重新点「救援存档」，减少勾选的板块或条目、分批导出，或取消勾选「含对话配图」。",
@@ -1011,7 +1021,8 @@ public final class TavernService extends Service {
             notes.add("兜底原始打包成功：" + rawZip.getName() + "（" + packed + " 个文件，" + formatBytes(rawZip.length()) + "）");
             String summary = (rawOnly
                     ? "已用兜底模式把 "
-                    : "酒馆程序或数据损坏导致标准导出失败（" + primaryError + "），已自动改用兜底模式把 ")
+                    : (heapExhausted ? V8_HEAP_HINT + "导致标准导出失败"
+                            : "酒馆程序或数据损坏导致标准导出失败（" + primaryError + "）") + "，已自动改用兜底模式把 ")
                     + packed + " 个用户原始文件打成 ZIP（" + formatBytes(rawZip.length()) + "）。\n\n"
                     + "· 该文件不能直接从酒馆「导入」页导入，可用于手动恢复或排查。\n"
                     + "· 包含本机配置（含 cordis.patch.yml 等），可能含 API key，请妥善保管，不要发给他人。";
@@ -1052,6 +1063,7 @@ public final class TavernService extends Service {
         pb.redirectErrorStream(true);
         Process p = pb.start();
         JSONObject result = null;
+        boolean heapExhausted = false;
         StringBuilder other = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -1068,13 +1080,18 @@ public final class TavernService extends Service {
                 }
                 if (line.startsWith("RESULT ")) {
                     result = new JSONObject(line.substring(7));
-                } else if (other.length() < 4000) {
-                    other.append(line).append('\n');
+                } else {
+                    if (!heapExhausted) heapExhausted = V8_HEAP_HINT.equals(extractFatalHint(line));
+                    if (other.length() < 4000) other.append(line).append('\n');
                 }
             }
         }
         p.waitFor();
-        if (result == null) throw new IOException("救援脚本没有返回结果：" + other.toString().trim());
+        if (result == null) {
+            String output = other.toString().trim();
+            if (heapExhausted) throw new RescueHeapExhaustedException(output);
+            throw new IOException("救援脚本没有返回结果：" + output);
+        }
         if ("error".equals(result.optString("kind"))) throw new IOException(result.optString("error", "未知错误"));
         return result;
     }
@@ -1450,7 +1467,7 @@ public final class TavernService extends Service {
     static String extractFatalHint(String line) {
         if (line == null) return null;
         if (line.contains("JavaScript heap out of memory") || line.contains("Reached heap limit")
-                || line.contains("Ineffective mark-compacts near heap limit")) return "内存不足（V8 堆达上限）";
+                || line.contains("Ineffective mark-compacts near heap limit")) return V8_HEAP_HINT;
         int fatal = line.indexOf("FATAL ERROR:");
         if (fatal >= 0) return truncateHint(line.substring(fatal + "FATAL ERROR:".length()).trim());
         for (String marker : new String[]{"Scudo ERROR", "FORTIFY:", "Fatal error in", "Check failed:"}) {
