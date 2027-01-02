@@ -89,13 +89,13 @@ export function createConversationHandlers(deps) {
       return { games }
     },
     async prepareDeleteChats(args) {
-      return await deleteChats(args && args.chatIds, true)
+      return await deleteChats(args && args.chatIds, true, { targets: args && args.targets })
     },
     async deleteChats(args) {
-      return await deleteChats(args && args.chatIds)
+      return await deleteChats(args && args.chatIds, false, { targets: args && args.targets })
     },
     async deleteChat(args) {
-      return await deleteChat(args && args.chatId)
+      return await deleteChat(args && args.chatId, { expectedSessionId: args && args.sessionId })
     },
     async prepareConversationFork(args) {
       return await conversationForks.prepare(args ?? {})

@@ -821,7 +821,7 @@
 			}, [history, historyGroupState, historyManagerOpen]);
 			const unavailableSessionsHandler = React.useRef(null);
 			React.useEffect(function () {
-				function onUnavailable(event) { if (unavailableSessionsHandler.current) unavailableSessionsHandler.current(event.detail?.sessionIds || []); }
+				function onUnavailable(event) { if (unavailableSessionsHandler.current) unavailableSessionsHandler.current(event.detail?.sessionIds || [], event.detail?.reboundSessions); }
 				window.addEventListener("dsh-tavern-sessions-unavailable", onUnavailable);
 				return function () { window.removeEventListener("dsh-tavern-sessions-unavailable", onUnavailable); };
 			}, []);
@@ -840,7 +840,7 @@
 					const removed = outcome.removed;
 					setSelectedChats(failures.map(function (result) { return result.chatId; }));
 					setDeleteNotice((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + removed.length + (globalThis.__dshTavernT?.("common.6ee50f2d") ?? " 个") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.a7fc2af8", { p0: failures.length }) : ("，" + failures.length + " 个失败，可重试")) : ""));
-					await leaveUnavailableConversation(outcome.unavailableSessionIds, true);
+					await leaveUnavailableConversation(outcome.unavailableSessionIds, true, outcome.reboundSessions);
 					if (failures.length) setError(failures.map(function (result) { const item = items.find(function (item) { return item.chatId === result.chatId; }); return (item && (item.title || item.cardName) || result.chatId) + "：" + result.error; }).join("\n"));
 					// Deleting a chat never touches cards, so reload only the history list.
 					await refresh(["sessions"]);
@@ -2241,7 +2241,7 @@
 			}
 			async function removeChat(item) {
 				const outcome = await deleteTavernChats([item], props.archiveSession);
-				await leaveUnavailableConversation(outcome.unavailableSessionIds, true);
+				await leaveUnavailableConversation(outcome.unavailableSessionIds, true, outcome.reboundSessions);
 				if (outcome.failures.length) throw new Error(outcome.failures[0].error);
 			}
 			async function deleteConversation(item, currentTitle) {
@@ -2383,11 +2383,19 @@
 			const groupedActiveHistory = React.useMemo(function () {
 				return uiMode === "play" ? groupTavernHistory(orderedActiveHistory, summaries, historyOrder) : [];
 			}, [uiMode, orderedActiveHistory, summaries, historyOrder]);
-			async function leaveUnavailableConversation(sessionIds, showPicker) {
+			async function leaveUnavailableConversation(sessionIds, showPicker, reboundSessions) {
 				// A deletion can take long enough for the host to switch views on its own.
 				const openSession = tavernMainSessionId(props.sessions);
-				if (!sessionIds.includes(openSession || current)) return;
+				const activeSession = openSession || current;
+				if (!sessionIds.includes(activeSession)) return;
 				if (openSession) props.sessions.clear();
+				const reboundSessionId = reboundSessions && typeof reboundSessions === "object" && Object.prototype.hasOwnProperty.call(reboundSessions, activeSession)
+					? reboundSessions[activeSession]
+					: "";
+				if (typeof reboundSessionId === "string" && reboundSessionId && !sessionIds.includes(reboundSessionId)) {
+					await openSessionWhenReady(reboundSessionId);
+					return;
+				}
 				const removing = tavernChatRemovals.getSnapshot();
 				const next = activeHistory.find(item => !sessionIds.includes(item.sessionId) && !removing.has(item.chatId));
 				if (next) await openSessionWhenReady(next.sessionId);
@@ -2396,8 +2404,8 @@
 				if (showPicker && (typeof activePluginMode === "undefined" || !activePluginMode)) openPicker();
 				}
 			}
-			unavailableSessionsHandler.current = function (sessionIds) {
-				void leaveUnavailableConversation(sessionIds, true).catch(err => setError(String(err && err.message || err)));
+			unavailableSessionsHandler.current = function (sessionIds, reboundSessions) {
+				void leaveUnavailableConversation(sessionIds, true, reboundSessions).catch(err => setError(String(err && err.message || err)));
 			};
 			// The host writes a reply (or a workbench task) through the native chat, so `sessionStatus` knows a
 			// conversation is generating. The Tavern sidebar replaced the host's session tree, so this row is the

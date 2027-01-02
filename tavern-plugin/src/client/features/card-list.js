@@ -88,9 +88,21 @@
 		}
 		async function archiveAndDeleteTavernChats(items, archiveSession, call) {
 			const failures = [];
-			if (!items.length) return { removed: [], failures, unavailableSessionIds: [] };
-			const prepared = await call("prepareDeleteChats", { chatIds: items.map(item => item.chatId) });
+			const reboundSessions = {};
+			function recordReboundSessions(sourceItems, results) {
+				for (const result of results || []) {
+					if (!result || result.ok !== false || result.reason !== "binding-mismatch" || typeof result.currentSessionId !== "string" || !result.currentSessionId) continue;
+					const item = sourceItems.find(entry => entry.chatId === result.chatId);
+					if (item && item.sessionId && item.sessionId !== result.currentSessionId) reboundSessions[item.sessionId] = result.currentSessionId;
+				}
+			}
+			if (!items.length) return { removed: [], failures, unavailableSessionIds: [], reboundSessions };
+			const prepared = await call("prepareDeleteChats", {
+				chatIds: items.map(item => item.chatId),
+				targets: items.map(item => ({ chatId: item.chatId, sessionId: item.sessionId || "" }))
+			});
 			failures.push(...prepared.results.filter(result => !result.ok));
+			recordReboundSessions(items, prepared.results);
 			const eligible = items.filter(item => prepared.results.some(result => result.chatId === item.chatId && result.ok));
 			const archived = new Set();
 			let next = 0;
@@ -114,15 +126,19 @@
 			await Promise.all(Array.from({ length: Math.min(ARCHIVE_CONCURRENCY, eligible.length) }, archiveSome));
 			const ready = eligible.filter(item => archived.has(item.chatId));
 			const unavailableSessionIds = ready.map(item => item.sessionId);
-			if (!ready.length) return { removed: [], failures, unavailableSessionIds };
+			if (!ready.length) return { removed: [], failures, unavailableSessionIds, reboundSessions };
 			const chatIds = ready.map(item => item.chatId);
 			try {
-				const deleted = await call("deleteChats", { chatIds });
+				const deleted = await call("deleteChats", {
+					chatIds,
+					targets: ready.map(item => ({ chatId: item.chatId, sessionId: item.sessionId || "" }))
+				});
 				failures.push(...deleted.results.filter(result => !result.ok));
-				return { removed: deleted.results.filter(result => result.ok).map(result => result.chatId), failures, unavailableSessionIds };
+				recordReboundSessions(ready, deleted.results);
+				return { removed: deleted.results.filter(result => result.ok).map(result => result.chatId), failures, unavailableSessionIds, reboundSessions };
 			} catch (error) {
 				failures.push(...chatIds.map(chatId => ({ chatId, error: String(error && error.message || error) })));
-				return { removed: [], failures, unavailableSessionIds };
+				return { removed: [], failures, unavailableSessionIds, reboundSessions };
 			}
 		}
 
@@ -147,16 +163,21 @@
 		async function removeTavernCardChats(chats, results, archiveSession, call = rpc) {
 			const deletedPaths = new Set(results.filter(item => item.ok).map(item => tavernCardPathKey(item.path)));
 			const items = chats.filter(entry => deletedPaths.has(tavernCardPathKey(entry.cardPath)));
-			if (!items.length) return { notice: "", sessionIds: [] };
+			if (!items.length) return { notice: "", sessionIds: [], failedCount: 0, reboundSessions: {} };
 			let outcome;
 			try { outcome = await deleteTavernChats(items, archiveSession, call); }
-			catch (error) { return { notice: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.fd54aaf6", { p0: String(error && error.message || error) }) : ("游玩记录删除失败：" + String(error && error.message || error))), sessionIds: [] }; }
-			return { notice: (globalThis.__dshTavernT?.("cardList.9082f574") ?? "游玩记录删除 ") + outcome.removed.length + (globalThis.__dshTavernT?.("common.6ee50f2d") ?? " 个") + (outcome.failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.54c3b94d", { p0: outcome.failures.length }) : ("，" + outcome.failures.length + " 个失败，可在左侧历史中重试")) : ""), sessionIds: outcome.unavailableSessionIds };
+			catch (error) { return { notice: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.fd54aaf6", { p0: String(error && error.message || error) }) : ("游玩记录删除失败：" + String(error && error.message || error))), sessionIds: [], failedCount: items.length, reboundSessions: {} }; }
+			return { notice: (globalThis.__dshTavernT?.("cardList.9082f574") ?? "游玩记录删除 ") + outcome.removed.length + (globalThis.__dshTavernT?.("common.6ee50f2d") ?? " 个") + (outcome.failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.54c3b94d", { p0: outcome.failures.length }) : ("，" + outcome.failures.length + " 个失败，可在左侧历史中重试")) : ""), sessionIds: outcome.unavailableSessionIds, failedCount: outcome.failures.length, reboundSessions: outcome.reboundSessions || {} };
 		}
 
 		// An archived session leaves the active history even if its save could not be deleted.
-		function announceTavernSessionsUnavailable(sessionIds) {
-			if (sessionIds.length) window.dispatchEvent(new CustomEvent("dsh-tavern-sessions-unavailable", { detail: { sessionIds } }));
+		function announceTavernSessionsUnavailable(sessionIds, reboundSessions) {
+			if (sessionIds.length) {
+				const detail = reboundSessions && typeof reboundSessions === "object" && Object.keys(reboundSessions).length
+					? { sessionIds, reboundSessions }
+					: { sessionIds };
+				window.dispatchEvent(new CustomEvent("dsh-tavern-sessions-unavailable", { detail }));
+			}
 		}
 
 		// @include card-organization.js
@@ -185,7 +206,7 @@
 					const failed = results.filter(item => !item.ok);
 					const chatRemoval = await removeTavernCardChats(chats, results, archiveSession);
 					const chatNotice = chatRemoval.notice;
-					announceTavernSessionsUnavailable(chatRemoval.sessionIds);
+					announceTavernSessionsUnavailable(chatRemoval.sessionIds, chatRemoval.reboundSessions);
 					setPaths(failed.map(item => item.path));
 					setNotice((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + (results.length - failed.length) + (globalThis.__dshTavernT?.("common.972cc4b6") ?? " 张") + (failed.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.650374f5", { p0: failed.length, p1: failed.map(item => item.name + "：" + item.error).join("；") }) : ("，" + failed.length + " 张失败，可重试：" + failed.map(item => item.name + "：" + item.error).join("；"))) : "。") + (chatNotice ? " " + chatNotice + "。" : ""));
 					await refresh();

@@ -4,12 +4,13 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, native = false, interactiveSessions = false, missingNativeSession, activeArchiveSessionIds = [] } = {}) {
+async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, autoOpenStatusPanel = true, current = '', backfillPreviews = () => ({}), viewport, native = false, interactiveSessions = false, missingNativeSession, activeArchiveSessionIds = [], extraSessions = [], rebindOnDelete = null } = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', ...(viewport ? { viewport } : {}) })
   page.setDefaultTimeout(5000)
   const errors = [], deleteCalls = [], favoriteCalls = []
+  let listSessionCalls = 0
   let finishDeletion = null
   async function releaseDeletion() {
     while (!finishDeletion) await new Promise(resolve => setTimeout(resolve, 20))
@@ -26,8 +27,8 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
     const url = route.request().url()
     if (!url.includes('/api/dsh-tavern/')) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
     const method = new URL(url).pathname.split('/').at(-1)
-    if (method === 'getTavernSettings') return route.fulfill({ json: { ok: true, settings: { recentReplyFirst } } })
-    if (method === 'listSessions') return route.fulfill({ json: { ok: true, sessions: history } })
+    if (method === 'getTavernSettings') return route.fulfill({ json: { ok: true, settings: { recentReplyFirst, autoOpenStatusPanel } } })
+    if (method === 'listSessions') { listSessionCalls += 1; return route.fulfill({ json: { ok: true, sessions: history } }) }
     if (method === 'loadSessionPreviews') {
       const previews = backfillPreviews(route.request().postDataJSON().chatIds)
       updatePreviews(previews)
@@ -52,8 +53,21 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       if (method === 'prepareDeleteChats') return route.fulfill({ json: { ok: true, results } })
       // Removing a long save takes a while; the archive step has already happened by now.
       return new Promise(resolve => { finishDeletion = resolve }).then(() => {
-        history = history.filter(item => !args.chatIds.includes(item.chatId))
-        return route.fulfill({ json: { ok: true, results } })
+        const finalResults = args.chatIds.map(chatId => {
+          const reboundTo = rebindOnDelete && rebindOnDelete[chatId]
+          if (reboundTo) {
+            return { chatId, ok: false, reason: 'binding-mismatch', currentSessionId: reboundTo, error: '对话前台会话已变更，已取消删除' }
+          }
+          return { chatId, ok: true }
+        })
+        const deletedIds = new Set(finalResults.filter(item => item.ok).map(item => item.chatId))
+        history = history
+          .filter(item => !deletedIds.has(item.chatId))
+          .map(item => {
+            const reboundTo = rebindOnDelete && rebindOnDelete[item.chatId]
+            return reboundTo ? { ...item, sessionId: reboundTo } : item
+          })
+        return route.fulfill({ json: { ok: true, results: finalResults } })
       })
     }
     return route.fulfill({ json: { ok: true } })
@@ -83,10 +97,13 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: 'window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};' })
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
-  await page.evaluate(({ archived, current, initialHistory, interactiveSessions, missingNativeSession, activeArchiveSessionIds }) => {
+  await page.evaluate(({ archived, current, initialHistory, interactiveSessions, missingNativeSession, activeArchiveSessionIds, extraSessions }) => {
     const slots = {}, listeners = new Set(), sessionListeners = new Set()
     const byId = interactiveSessions
-      ? Object.fromEntries(initialHistory.map(item => [item.sessionId, { id: item.sessionId, blank: false, title: item.title || item.cardName || '' }]))
+      ? Object.fromEntries([
+        ...initialHistory.map(item => [item.sessionId, { id: item.sessionId, blank: false, title: item.title || item.cardName || '' }]),
+        ...extraSessions.map(item => [item.id, { blank: false, title: '', ...item }]),
+      ])
       : {}
     let sessionState = { current, byId }
     function setCurrentSession(nextId) {
@@ -158,8 +175,8 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       useWorkspaces: select => select(React.useSyncExternalStore(subscribe, () => workspace)),
       renderSlot: () => null,
     }))
-  }, { archived, current, initialHistory, interactiveSessions, missingNativeSession, activeArchiveSessionIds })
-  return { page, errors, deleteCalls, favoriteCalls, releaseDeletion, updatePreviews }
+  }, { archived, current, initialHistory, interactiveSessions, missingNativeSession, activeArchiveSessionIds, extraSessions })
+  return { page, errors, deleteCalls, favoriteCalls, releaseDeletion, updatePreviews, getListSessionCalls: () => listSessionCalls }
 }
 
 async function chooseHistoryStatus(page, manager, status) {
@@ -374,10 +391,10 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
   assert.equal(await archiveToggle.count(), 0)
   await releaseDeletion()
   assert.deepEqual(deleteCalls, [
-    { method: 'prepareDeleteChats', args: { chatIds: ['chat-archived'] } },
-    { method: 'deleteChats', args: { chatIds: ['chat-archived'] } },
-    { method: 'prepareDeleteChats', args: { chatIds: ['chat-active'] } },
-    { method: 'deleteChats', args: { chatIds: ['chat-active'] } },
+    { method: 'prepareDeleteChats', args: { chatIds: ['chat-archived'], targets: [{ chatId: 'chat-archived', sessionId: 'archived' }] } },
+    { method: 'deleteChats', args: { chatIds: ['chat-archived'], targets: [{ chatId: 'chat-archived', sessionId: 'archived' }] } },
+    { method: 'prepareDeleteChats', args: { chatIds: ['chat-active'], targets: [{ chatId: 'chat-active', sessionId: 'active' }] } },
+    { method: 'deleteChats', args: { chatIds: ['chat-active'], targets: [{ chatId: 'chat-active', sessionId: 'active' }] } },
   ])
   assert.deepEqual(errors, [])
 })
@@ -954,5 +971,94 @@ test('归档运行中会话遇 workspace/session-active 弹确认框：取消保
     ['archiveSession', 'active-run', { stopActivity: true }],
   ])
   assert.deepEqual(deleteCalls, [])
+  assert.deepEqual(errors, [])
+})
+
+test('删除当前存档遇 workspace/session-active 重试后返回 binding-mismatch：保留存档、切到新会话、刷新绑定并提示错误', async t => {
+  const { page, errors, deleteCalls, releaseDeletion, getListSessionCalls } = await mountSidebar(t, {
+    interactiveSessions: true,
+    autoOpenStatusPanel: false,
+    current: 'session-old',
+    activeArchiveSessionIds: ['session-old'],
+    archived: [],
+    extraSessions: [{ id: 'session-new', blank: false, title: '换绑存档' }],
+    rebindOnDelete: { 'chat-1': 'session-new' },
+    initialHistory: [
+      { sessionId: 'session-old', chatId: 'chat-1', mode: 'story', cardPath: 'a.png', cardName: '测试卡', title: '换绑存档', createdAt: 2000 },
+      { sessionId: 'session-other', chatId: 'chat-2', mode: 'story', cardPath: 'b.png', cardName: '另一张卡', title: '其他存档', createdAt: 1000 },
+    ],
+  })
+  const row = title => page.locator('.dsh-tavern-side-row').filter({ hasText: title })
+  await row('换绑存档').waitFor()
+  const listCallsBefore = getListSessionCalls()
+
+  await row('换绑存档').hover()
+  await row('换绑存档').getByRole('button', { name: '对话操作' }).click()
+  await page.getByRole('menu', { name: '对话操作' }).getByRole('menuitem', { name: '彻底删除', exact: true }).click()
+  const confirm = page.getByRole('dialog', { name: '确认操作' })
+  await confirm.getByRole('button', { name: '彻底删除', exact: true }).click()
+  await releaseDeletion()
+
+  await page.waitForFunction(() => window.__sidebarTestState.current === 'session-new')
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.dsh-tavern-side-row[data-native-session="session-new"]')
+    return Boolean(el && el.textContent.includes('换绑存档'))
+  })
+  await page.locator('.dsh-tavern-dock-error[role="alert"]').filter({ hasText: '对话前台会话已变更，已取消删除' }).waitFor()
+  assert.equal(await page.getByRole('dialog', { name: '选择人物卡开始游玩' }).count(), 0)
+  await page.getByRole('button', { name: /^另一张卡/ }).click()
+  await row('其他存档').waitFor()
+  assert.ok(getListSessionCalls() > listCallsBefore)
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.workspaceCalls), [
+    ['archiveSession', 'session-old'],
+    ['archiveSession', 'session-old', { stopActivity: true }],
+  ])
+  assert.deepEqual(deleteCalls, [
+    { method: 'prepareDeleteChats', args: { chatIds: ['chat-1'], targets: [{ chatId: 'chat-1', sessionId: 'session-old' }] } },
+    { method: 'deleteChats', args: { chatIds: ['chat-1'], targets: [{ chatId: 'chat-1', sessionId: 'session-old' }] } },
+  ])
+  assert.deepEqual(errors, [])
+})
+
+test('会话管理批量删除遇 binding-mismatch：保留存档并刷新新绑定，切到新会话并保持选中可重试', async t => {
+  const { page, errors, deleteCalls, releaseDeletion, getListSessionCalls } = await mountSidebar(t, {
+    interactiveSessions: true,
+    autoOpenStatusPanel: false,
+    current: 'session-old',
+    activeArchiveSessionIds: ['session-old'],
+    archived: [],
+    extraSessions: [{ id: 'session-new', blank: false, title: '换绑存档' }],
+    rebindOnDelete: { 'chat-1': 'session-new' },
+    initialHistory: [
+      { sessionId: 'session-old', chatId: 'chat-1', mode: 'story', cardPath: 'a.png', cardName: '测试卡', title: '换绑存档', createdAt: 2000 },
+      { sessionId: 'session-other', chatId: 'chat-2', mode: 'story', cardPath: 'b.png', cardName: '另一张卡', title: '其他存档', createdAt: 1000 },
+    ],
+  })
+  await page.locator('.dsh-tavern-side-row').filter({ hasText: '换绑存档' }).waitFor()
+  const listCallsBefore = getListSessionCalls()
+  await page.locator('.dsh-tavern-history-heading').getByRole('button', { name: '管理', exact: true }).click()
+  const manager = page.getByRole('dialog', { name: '会话管理' })
+  await manager.waitFor()
+  const rowInManager = manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: '换绑存档' })
+  const checkbox = rowInManager.getByRole('checkbox', { name: '选择对话：换绑存档' })
+  await checkbox.check()
+  await manager.getByRole('button', { name: '彻底删除（1）', exact: true }).click()
+  await page.getByRole('dialog', { name: '确认操作' }).getByRole('button', { name: '彻底删除', exact: true }).click()
+  await releaseDeletion()
+
+  await page.waitForFunction(() => window.__sidebarTestState.current === 'session-new')
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.dsh-tavern-side-row[data-native-session="session-new"]')
+    return Boolean(el && el.textContent.includes('换绑存档'))
+  })
+  await manager.getByRole('status').filter({ hasText: '已删除 0 个，1 个失败，可重试' }).waitFor()
+  await page.locator('.dsh-tavern-dock-error[role="alert"]').filter({ hasText: '对话前台会话已变更，已取消删除' }).waitFor()
+  assert.equal(await rowInManager.count(), 1)
+  assert.equal(await checkbox.isChecked(), true)
+  assert.ok(getListSessionCalls() > listCallsBefore)
+  assert.deepEqual(deleteCalls, [
+    { method: 'prepareDeleteChats', args: { chatIds: ['chat-1'], targets: [{ chatId: 'chat-1', sessionId: 'session-old' }] } },
+    { method: 'deleteChats', args: { chatIds: ['chat-1'], targets: [{ chatId: 'chat-1', sessionId: 'session-old' }] } },
+  ])
   assert.deepEqual(errors, [])
 })

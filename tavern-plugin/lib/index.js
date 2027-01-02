@@ -153,7 +153,7 @@ import { createScriptLibrary } from './domain/script-library.js'
 import { sessionEvents } from './domain/session-events.js'
 import { setAgentResolver } from './domain/agent-lookup.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { acquireHostSession, holdHostSessionTurns, readHostSessionEvents, waitForHostSessionRelease, withHostAgent } from './host/sessions.js'
+import { acquireHostSession, holdHostSessionStop, holdHostSessionTurns, readHostSessionEvents, releaseHostSessions, withHostAgent } from './host/sessions.js'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createBackgroundAgentRunner, executeBackgroundCompaction } from './background-agent-runner.js'
@@ -1091,7 +1091,7 @@ export async function apply(ctx, config) {
       readBackgroundConfig: chatPersistence.readBackgroundConfig,
       readSceneImageState: chatPersistence.readSceneImageState,
       writeChat: rawWriteChat,
-      removeChat: async function (chatId) { await chatPersistence.remove(chatId) }
+      removeChat: async function (chatId, options) { return await chatPersistence.remove(chatId, options) }
     }
   })
   conversationDeletion = createConversationDeletionWorkflow({
@@ -1110,14 +1110,24 @@ export async function apply(ctx, config) {
         pluginApi?.stopTasks?.(sessionId)
       },
       async releaseSessions(sessionIds, options) {
-        let releaseError
+        const releaseStop = holdHostSessionStop(sessionHost, sessionIds)
         try {
-          await backgroundAgentRunner.releaseSessions(sessionIds, options)
-        } catch (error) {
-          releaseError = error
+          const settled = await Promise.allSettled([
+            backgroundAgentRunner.releaseSessions(sessionIds, options),
+            releaseHostSessions(sessionHost, sessionIds, { holdUntil: options?.holdUntil }),
+          ])
+          const skipFinalSweep = settled[1].status === 'rejected' && settled[1].reason?.code === 'ETIMEDOUT'
+          const finalSweep = skipFinalSweep ? [] : await Promise.allSettled([
+            releaseHostSessions(sessionHost, sessionIds),
+          ])
+          const failures = [...settled, ...finalSweep]
+            .filter(result => result.status === 'rejected')
+            .map(result => result.reason)
+          if (failures.length === 1) throw failures[0]
+          if (failures.length > 1) throw new AggregateError(failures, '释放已停止会话的句柄失败')
+        } finally {
+          releaseStop()
         }
-        await waitForHostSessionRelease(sessionHost, sessionIds)
-        if (releaseError) throw releaseError
       },
       cataloguedChildrenOf: ids => backgroundAgentRunner.cataloguedChildrenOf(ids),
       forgetNativeChildren: ids => backgroundAgentRunner.forgetNativeChildren(ids),

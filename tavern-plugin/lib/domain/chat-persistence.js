@@ -160,7 +160,21 @@ export function createChatPersistence(options = {}) {
   const records = store || (data && typeof data.readJson === 'function' && typeof data.updateJson === 'function' && typeof data.remove === 'function' ? {
     async read(chatId) { return await data.readJson(relative(chatId)) },
     async update(chatId, updater) { return await data.updateJson(relative(chatId), updater) },
-    async remove(chatId) { await data.remove(relative(chatId)) },
+    async remove(chatId, options) {
+      if (options?.expectedSessionId || options?.beforeRemove) {
+        return await data.remove(relative(chatId), {
+          beforeRemove: async decoded => {
+            const expected = typeof options?.expectedSessionId === 'string' ? options.expectedSessionId.trim() : ''
+            if (expected && decoded && String(decoded.sessionId || '') !== expected) {
+              return { cancel: true, result: { deleted: false, reason: 'binding-mismatch', currentSessionId: String(decoded.sessionId || '') } }
+            }
+            await options?.beforeRemove?.()
+            return { cancel: false }
+          }
+        })
+      }
+      await data.remove(relative(chatId))
+    },
     async version(chatId) { return typeof data.version === 'function' ? await data.version(relative(chatId)) : '' }
   } : null)
   if (records === null || typeof records.read !== 'function' || typeof records.update !== 'function' || typeof records.remove !== 'function') {
@@ -420,9 +434,11 @@ export function createChatPersistence(options = {}) {
       ...(metadata.touchUpdatedAt===false?[]:[{op:'set',path:['updatedAt'],value:now()}])],metadata)
   }
 
-  async function remove(chatId) {
+  async function remove(chatId, options) {
+    const result = await records.remove(chatId, options)
+    if (result?.deleted === false) return result
     baselines.forEach(function (entry, key) { if (key.startsWith(String(chatId) + ':')) { baselineBytes -= entry.bytes; baselines.delete(key) } })
-    await records.remove(chatId)
+    return result ?? { deleted: true }
   }
 
   const writersSince = (chatId, revision) => records.writersSince?.(chatId, revision) ?? []

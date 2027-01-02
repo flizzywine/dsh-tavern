@@ -132,8 +132,18 @@ export function createProfileDataStore(options) {
       }
       return finalValue
     },
-    async remove(relativePath) {
+    async remove(relativePath, options) {
       const target = resolveSafePath(dataRoot, relativePath)
+      if (typeof options?.beforeRemove === 'function') {
+        return await files.remove(target, {
+          beforeRemove: async raw => {
+            const decoded = decodeJson(raw, target === settingsFile)
+            const gate = await options.beforeRemove(decoded)
+            if (!gate?.cancel) evictJson(target)
+            return gate
+          }
+        })
+      }
       evictJson(target)
       await files.remove(target)
     },
