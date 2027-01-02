@@ -27,14 +27,15 @@ function useTimerDock(docked) {
     const ref = React.useRef(null);
     React.useLayoutEffect(() => {
         const layer = ref.current, stage = layer?.parentElement;
-        if (!docked || !layer || !stage) return;
+        const slots = docked && stage?.querySelector(':scope > .fork-gal-hud-slots');
+        if (!slots) return;
         let frame = 0, timer = null, observedPlate = null, active = true;
         const size = new ResizeObserver(() => schedule()), moves = new MutationObserver(() => schedule());
         const measure = () => {
             frame = 0;
             if (!active) return;
-            const next = [...stage.children].find(node => node.classList.contains("fork-timer")) || null;
-            if (next !== timer) { moves.disconnect(); moves.observe(stage, { childList: true }); if (next) moves.observe(next, { attributes: true }); timer = next; }
+            const next = slots.querySelector(':scope > .fork-timer');
+            if (next !== timer) { moves.disconnect(); moves.observe(slots, { childList: true }); if (next) moves.observe(next, { attributes: true }); timer = next; }
             const plate = timer?.querySelector(".fork-timer-plate, .fork-timer-pill");
             if (plate !== observedPlate) {
                 if (observedPlate) size.unobserve(observedPlate);
@@ -50,7 +51,7 @@ function useTimerDock(docked) {
         };
         const schedule = () => { if (active && !frame) frame = forkForeground.requestAnimationFrame(measure); };
         size.observe(stage);
-        moves.observe(stage, { childList: true });
+        moves.observe(slots, { childList: true });
         measure();
         return () => { active = false; size.disconnect(); moves.disconnect(); if (frame) forkForeground.cancelAnimationFrame(frame); layer.removeAttribute("data-timer-dock"); layer.style.removeProperty("--dock-x"); layer.style.removeProperty("--dock-y"); };
     }, [docked]);
