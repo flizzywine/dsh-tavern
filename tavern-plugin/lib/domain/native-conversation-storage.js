@@ -8,7 +8,7 @@ import {createBufferedJsonRecords} from './buffered-json-records.js'
 import path from 'node:path'
 import {createConversationPageStore,recordBlock} from './conversation-page-store.js'
 import {createConversationState} from './conversation-state.js'
-import {createIncrementalJsonState,createDecodedJsonCache} from './incremental-json-state.js'
+import {createIncrementalJsonState,createDecodedJsonCache,historyReadScope} from './incremental-json-state.js'
 import {diffJson,applyJsonChangesShared} from './json-mutation.js'
 import {validMessageUid,legacyMessageUid,ensureMessageUid} from './message-uid.js'
 import {isMobileRuntime, mobileScaled} from './mobile-runtime.js'
@@ -209,7 +209,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    pending.catch(()=>{if(blocks.get(ref)===pending)blocks.delete(ref)})
    return pending
   }:ref=>pages.readRecord(id,ref,{shared:true})
-  return createIncrementalJsonState({decodedCache,shareSubtrees:true,detach:!shared,
+  return createIncrementalJsonState({decodedCache:historyReadScope()?.cache??decodedCache,shareSubtrees:true,detach:!shared,
    read,write:value=>pages.writeRecord(id,value)})
  }
  async function head(id,snapshotId){
@@ -240,8 +240,13 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
     return view&&(revision===Infinity||view.state.chatRevision===revision)?view:null
    }catch(error){if(error.code==='ENOENT')return null;throw error}
   }
-  let view=await head(id)
+  // Only historical lookups within a single export share an index snapshot.
+  // The live head and the final save consistency check always read from disk.
+  const scope=revision!==Infinity?historyReadScope():undefined
+  const known=scope?.heads.get(pages)
+  let view=known?.id===id?known.view:await head(id)
   if(!view)return null
+  if(scope&&known?.id!==id)scope.heads.set(pages,{id,view})
   if(revision!==Infinity&&revision<view.metadata.settings?.legacyInitialRevision)return null
   if(revision!==Infinity&&revision!==view.state.chatRevision){
    const ref=(await pages.readEntries(id,['chat-revision:'+revision],{snapshotId:view.snapshotCursor.snapshotId}))['chat-revision:'+revision]

@@ -4,9 +4,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import { setImmediate } from 'node:timers/promises'
 import { sceneSaveKeyMap } from './scene-save.js'
 import { collectSaveReferences } from './scene-worldbook.js'
-import { GAME_SAVE_LIMITS, openGameSave, sessionTitleOf } from './game-save.js'
+import { GAME_SAVE_LIMITS, openGameSave, withGameSaveFile, sessionTitleOf } from './game-save.js'
 import { assertImportableSave, assertSaveState, createGameSaveImportContent } from './game-save-import-content.js'
-import { beginRelaxedSync, endRelaxedSync, relaxedSyncPending } from './conversation-page-store.js'
+import { withNewChatImport, beginRelaxedSync, endRelaxedSync, relaxedSyncPending } from './conversation-page-store.js'
 const str = value => value == null ? '' : String(value)
 
 /** Own import admission, publication and compensating cleanup. A game is published only after all restores succeed. */
@@ -17,11 +17,17 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
   const importingGameSaves = new Set()
   async function importGameSave(args, { file, archive, restoreSnapshots } = {}) {
     if (!file && !archive && (typeof args?.fileB64 !== 'string' || !args.fileB64)) throw new Error('请选择 .dshsave 存档文件')
-    if (file && (await stat(file)).size > GAME_SAVE_LIMITS.maxArchiveBytes) {
+    const size = file ? (await stat(file)).size : 0
+    if (size > GAME_SAVE_LIMITS.maxArchiveBytes) {
       throw new Error('存档文件超过 ' + GAME_SAVE_LIMITS.maxArchiveBytes / 1024 ** 2 + ' MiB')
     }
+    // Small archives are faster to inflate in one pass than to open hundreds
+    // of tiny revision streams. Larger uploads must not hold all media in RAM.
+    if (size > 32 * 1024 * 1024) return withGameSaveFile(file, tavernVersion, save => restoreGame(save, args, restoreSnapshots))
     const bytes = file ? await readFile(file) : archive ?? Buffer.from(args.fileB64, 'base64')
-    const save = openGameSave(bytes, { tavernVersion })
+    return restoreGame(openGameSave(bytes, { tavernVersion }), args, restoreSnapshots)
+  }
+  async function restoreGame(save, args, restoreSnapshots) {
     assertImportableSave(save)
     if (!save.card?.archive && !save.card?.payload && !save.chat.cardDefinitionSnapshot && !await readCard(str(save.chat.cardPath)).catch(() => undefined)) throw new Error('存档包里没有人物卡，本机也没有这张卡，无法导入')
     const sourceChatId = str(save.chat.id), sourceSessionId = str(save.session.header?.id || save.chat.sessionId)
@@ -65,7 +71,8 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
       const replacedRefs = new Map()
       for (const attachment of save.scene?.attachments || []) {
         if (!attachment.data) continue
-        try { replacedRefs.set(attachment.attachmentId, await getAttachments().saveImage({ data: new Uint8Array(attachment.data), mediaType: attachment.mediaType, name: 'imported-save' })) }
+        const data = typeof attachment.data === 'function' ? await attachment.data() : attachment.data
+        try { replacedRefs.set(attachment.attachmentId, await getAttachments().saveImage({ data, mediaType: attachment.mediaType, name: 'imported-save' })) }
         catch { /* An unreadable picture stays a dangling reference, like a deleted file. */ }
       }
       const content = createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs, keyMap, pluginKeys })
@@ -82,26 +89,28 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         await endRelaxedSync()
       }
       try {
-        // A save that came without its preset snapshot re-freezes it from the preset it points
-        // at: the bundle installed that preset just before these games.
-        // 只要最新进度时这些存档点不写：一局 7 份快照就是 7 倍写盘，还带来几千个块。
-        for (const { revision, state } of latestOnly ? [] : save.readRevisions()) {
-          await restore(state)
-          const historyState = await rawWriteChat(adoptConfiguration(await restorePresetSnapshot(prepare(state, revision))), { source: 'game-save.import.history' })
+        await withNewChatImport(path.join(dataRoot, 'chats', chatId), async () => {
+          // A save that came without its preset snapshot re-freezes it from the preset it points
+          // at: the bundle installed that preset just before these games.
+          // 只要最新进度时这些存档点不写：一局 7 份快照就是 7 倍写盘，还带来几千个块。
+          for (const { revision, state } of latestOnly ? [] : save.readRevisions()) {
+            await restore(state)
+            const historyState = await rawWriteChat(adoptConfiguration(await restorePresetSnapshot(prepare(state, revision))), { source: 'game-save.import.history' })
+            written = true
+            content.recordRevision(revision, historyState._storageRevision)
+          }
+          markStage('revisions')
+          if (latestOnly) stageMs.skippedRevisions = save.manifest.contents.revisions.length
+          // An older save enters with this install's configuration adopted, so no later
+          // reader migrates (and re-revisions) the game after it is published.
+          const current = adoptConfiguration(await restorePresetSnapshot(prepare(save.chat)))
+          current.title = (sessionTitleOf(save.session.events) || str(save.chat.title) || str(save.chat.cardName) || '游戏') + '（导入）'
+          current.lastOpenedAt = Date.now()
+          current.importedSave = { sourceChatId, exportedAt: save.manifest.exportedAt, tavernVersion: save.manifest.tavernVersion }
+          saved = await rawWriteChat(current, { source: 'game-save.import',
+            ...(save.world ? { worldSelection: { selected: renameJson(save.world) } } : {}) })
           written = true
-          content.recordRevision(revision, historyState._storageRevision)
-        }
-        markStage('revisions')
-        if (latestOnly) stageMs.skippedRevisions = save.manifest.contents.revisions.length
-        // An older save enters with this install's configuration adopted, so no later
-        // reader migrates (and re-revisions) the game after it is published.
-        const current = adoptConfiguration(await restorePresetSnapshot(prepare(save.chat)))
-        current.title = (sessionTitleOf(save.session.events) || str(save.chat.title) || str(save.chat.cardName) || '游戏') + '（导入）'
-        current.lastOpenedAt = Date.now()
-        current.importedSave = { sourceChatId, exportedAt: save.manifest.exportedAt, tavernVersion: save.manifest.tavernVersion }
-        saved = await rawWriteChat(current, { source: 'game-save.import',
-          ...(save.world ? { worldSelection: { selected: renameJson(save.world) } } : {}) })
-        written = true
+        })
         markStage('current')
         // 5. Native session: same events and sequence numbers under the new id and this install's cwd.
         const events = renameJson(save.session.events)
@@ -137,10 +146,11 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
           const files = new Map(), store = getAttachments()
           for (const attachment of save.plugins.attachments) {
             if (!attachment.data || !store) continue
+            const data = typeof attachment.data === 'function' ? await attachment.data() : attachment.data
             try {
               files.set(attachment.attachmentId, attachment.mediaType
-                ? await store.saveImage({ data: new Uint8Array(attachment.data), mediaType: attachment.mediaType, name: 'imported-save' })
-                : await store.saveFile({ data: new Uint8Array(attachment.data), name: attachment.name || 'file' }))
+                ? await store.saveImage({ data, mediaType: attachment.mediaType, name: 'imported-save' })
+                : await store.saveFile({ data, name: attachment.name || 'file' }))
             } catch { /* The item that needs it is left out. */ }
           }
           await pluginApi.importGame({ targetChatId: chatId, targetSessionId: sessionId, keyMap: content.pluginKeys, data: save.plugins.data, media: save.plugins.media,

@@ -273,6 +273,8 @@ export async function createRescueTransferCatalog(options = {}) {
     now: Date.now,
     logger: silentLogger,
     backgroundSnapshots: false,
+    // Reuse SQLite handles between consecutive rollback reads in offline rescue.
+    keepOpenMs: 500,
     newConversations: false,
     migrateLegacy: false
   })

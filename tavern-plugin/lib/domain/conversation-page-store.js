@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, open, opendir, readFile, readdir, rename, rm, link, stat, unlink, utimes } from 'node:fs/promises'
@@ -10,6 +11,19 @@ import { createConversationReadLanes, conversationReadLane } from './conversatio
 import { createConversationSqliteBackend, SQLITE_FORMAT } from './conversation-sqlite-store.js'
 import { isMobileRuntime } from './mobile-runtime.js'
 import { registerWeakMemoryTrimmer } from './memory-budget.js'
+
+// The format marker of a new, unpublished SQLite chat is constant. Reuse
+// only that choice while restoring its history. Heads still come from SQLite.
+const activeImport = new AsyncLocalStorage()
+export async function withNewChatImport(dir, work) {
+  const scope = { dir: path.resolve(dir), sqlite: false }
+  try { return await activeImport.run(scope, work) }
+  finally { scope.dir = null }
+}
+function importingSqlite(dir) {
+  const scope = activeImport.getStore()
+  return scope?.dir === dir && scope.sqlite
+}
 
 const readMetrics = channel('dsh.chat.read')
 
@@ -293,6 +307,10 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
   }
 
   async function detectBackend(dir, allowMissingHead = false) {
+    if (importingSqlite(dir)) {
+      sqlite.setSessionBackend(dir, 'sqlite')
+      return { backend: 'sqlite', pointer: null }
+    }
     const sessionBackend = sqlite.getSessionBackend(dir)
     if (sessionBackend && allowMissingHead) return { backend: sessionBackend, pointer: null }
     const bytes = await promotion.read(path.join(dir, 'head.json'))
@@ -493,6 +511,12 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
   }
 
   async function current(dir, id, read) {
+    if (importingSqlite(dir)) {
+      const headId = sqlite.getHeadId(dir)
+      if (!headId) return undefined
+      read.setBackend?.('sqlite')
+      return { head: validateHead(await read(headId, 'head'), id), headId }
+    }
     const started = performance.now()
     let lane
     const bytes = await scheduleRead(dispatched => { lane = dispatched; return promotion.read(path.join(dir, 'head.json')) }).promise
@@ -509,6 +533,10 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
 
   async function readHeadId(id) {
     const dir = directory(id)
+    if (importingSqlite(dir)) {
+      sqlite.setSessionBackend(dir, 'sqlite')
+      return sqlite.getHeadId(dir)
+    }
     return sqlite.withSession(dir, async () => {
       const bytes = await scheduleRead(() => promotion.read(path.join(dir, 'head.json'))).promise
       if (bytes === undefined) return undefined
@@ -610,6 +638,8 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
       assertCurrent?.()
       return JSON.stringify(backend === 'sqlite' ? { format: SQLITE_FORMAT, engine: 'sqlite' } : { format: POINTER_FORMAT, headId })
     }))
+    const scope = activeImport.getStore()
+    if (scope?.dir === dir && sqlite.hasDatabase(dir)) scope.sqlite = true
     return result
   }
 

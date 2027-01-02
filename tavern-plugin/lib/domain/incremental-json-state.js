@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import {copyJsonTree} from './copy-json-tree.js'
 import {createHash} from 'node:crypto'
 import {conversationReadLane,createConversationReadContext} from './conversation-read-lanes.js'
@@ -111,6 +112,19 @@ function estimateJsonBytes(value) {
   total += key.length * 2 + 8 + estimateJsonBytes(value[key])
  }
  return total
+}
+
+// A rollback walk repeatedly visits the same content-addressed message roots.
+// Keep the temporary working set out of the foreground decoder's LRU.
+const historyDecoder = new AsyncLocalStorage()
+export async function withHistoryReads(work) {
+ const scope = { cache: createDecodedJsonCache(40 * 1024 * 1024), heads: new Map() }
+ try { return await historyDecoder.run(scope, work) }
+ finally { scope.cache.clear(); scope.heads.clear(); scope.done = true }
+}
+export function historyReadScope() {
+ const scope = historyDecoder.getStore()
+ return scope?.done ? undefined : scope
 }
 
 export function createDecodedJsonCache(maxBytes = 0) {

@@ -132,18 +132,40 @@ function endHeader(count, directoryBytes, offset) {
 /** Sequential ZIP writer. The sink keeps only the encoded entries, in memory or on disk. */
 export function createZipWriter(write, { label = 'ZIP', maxArchiveBytes = MAX_ARCHIVE_BYTES,
   maxExpandedBytes = MAX_EXPANDED_BYTES, maxEntries = MAX_ENTRIES, oversized = () => '',
-  shouldCompress = () => true, onEntry } = {}) {
+  shouldCompress = () => true, onEntry, deferLarge = false } = {}) {
   const central = []
+  // Save entries are addressed by name. Compress large packs while the next
+  // revision is read, but never interleave writes to the sequential sink.
+  const pending = []
+  let pendingBytes = 0
+  async function flushOne() {
+    const { name, data, compressed } = pending.shift()
+    pendingBytes -= data.length
+    await append(name, data, await compressed)
+  }
   let offset = 0, expandedBytes = 0, directoryBytes = 0, entries = 0
 
   async function addEntry(entryPath, content) {
-    if (entries >= maxEntries || entries >= 0xfffe) throw new Error(label + '文件数量过多，无法生成可导入的压缩包')
+    if (entries + pending.length >= maxEntries || entries + pending.length >= 0xfffe) throw new Error(label + '文件数量过多，无法生成可导入的压缩包')
     const name = Buffer.from(entryPath)
     const data = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8')
     expandedBytes += data.length
     onEntry?.(entryPath, data.length)
     if (expandedBytes > maxExpandedBytes) throw new Error(label + '解压后 ' + mb(expandedBytes) + '，超过 ' + mb(maxExpandedBytes) + oversized())
-    const compressed = data.length && shouldCompress(entryPath) ? await deflateRaw(data, { level: 6 }) : data
+    if (!data.length || !shouldCompress(entryPath, data)) return append(name, data, data)
+    const options = data.length >= 512 * 1024 ? { level: 6, chunkSize: 256 * 1024, memLevel: 9 } : { level: 6 }
+    if (deferLarge && data.length >= 512 * 1024 && data.length <= 8 * 1024 * 1024) {
+      while (pending.length >= 3 || pendingBytes + data.length > 24 * 1024 * 1024) await flushOne()
+      const compressed = deflateRaw(data, options)
+      compressed.catch(() => {}) // flushOne propagates failures unless the export was abandoned.
+      pending.push({ name, data, compressed })
+      pendingBytes += data.length
+      return
+    }
+    return append(name, data, await deflateRaw(data, options))
+  }
+
+  async function append(name, data, compressed) {
     const payload = compressed.length < data.length ? compressed : data
     const nextOffset = offset + 30 + name.length + payload.length
     const total = nextOffset + directoryBytes + 46 + name.length + 22
@@ -159,6 +181,7 @@ export function createZipWriter(write, { label = 'ZIP', maxArchiveBytes = MAX_AR
   }
 
   async function finalize() {
+    while (pending.length) await flushOne()
     await write([...central, endHeader(entries, directoryBytes, offset)])
     return { bytes: offset + directoryBytes + 22, entries, expandedBytes }
   }

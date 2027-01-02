@@ -63,7 +63,14 @@ export function createGameSaveImportContent(save, {
     if (typeof value.attachmentId === 'string' && replacedRefs.has(value.attachmentId)) {
       return JSON.parse(rename(JSON.stringify({ ...value, ...replacedRefs.get(value.attachmentId) })))
     }
-    return Object.fromEntries(Object.entries(value).map(([key, child]) => [rename(key), renameJson(child)]))
+    const result = {}
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue
+      const name = rename(key), child = renameJson(value[key])
+      if (name === '__proto__') Object.defineProperty(result, name, { value: child, writable: true, enumerable: true, configurable: true })
+      else result[name] = child
+    }
+    return result
   }
   const background = { role: 'background', lifetime: 'chat', status: 'needs-session', sessionId: '', boundary: null }
   const revisionMap = new Map()

@@ -1,3 +1,4 @@
+import { withHistoryReads } from './incremental-json-state.js'
 import { createHash } from 'node:crypto'
 import { createGameSaveBuilder, iterateSaveRevisions, sessionTitleOf } from './game-save.js'
 import { compressSaveImage } from './save-image-compression.js'
@@ -55,17 +56,19 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
         // The source install's document pool is not part of the transfer.
         return { ...next, runtimePresetSnapshot: await hydratePreset(preset) }
       }
-      const save = createGameSaveBuilder(chat)
+      const save = createGameSaveBuilder(chat, undefined, options.sink)
       const digests = options.images !== false ? new Set() : null
       if (digests) collectSaveWorldbookDigests(chat, digests)
-      await save.addCurrent(await forExport(chat))
+      await save.addCurrent(await forExport(chat), session)
       let revisions = 0
-      for await (const { revision, state } of iterateSaveRevisions(chat, readChatRevision)) {
-        const exported = await forExport(state)
-        if (digests) collectSaveWorldbookDigests(exported, digests)
-        await save.addRevision(revision, exported)
-        revisions++
-      }
+      await withHistoryReads(async () => {
+        for await (const { revision, state } of iterateSaveRevisions(chat, readChatRevision)) {
+          const exported = await forExport(state)
+          if (digests) collectSaveWorldbookDigests(exported, digests)
+          await save.addRevision(revision, exported)
+          revisions++
+        }
+      })
       let script = null
       if ((chat.mode || 'story') === 'script') {
         const scriptPath = await fileResources.scriptForCard(chat.cardPath)
@@ -82,27 +85,30 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
       }
       const attachments = []
       for (const ref of media.values()) {
+        let attachment
         try {
           const image = await getAttachments().readImage(ref)
-          attachments.push(await compressSaveImage({ attachmentId: ref.attachmentId, mediaType: ref.mediaType, data: Buffer.from(image.data) }))
+          attachment = await compressSaveImage({ attachmentId: ref.attachmentId, mediaType: ref.mediaType, data: Buffer.from(image.data) })
           await new Promise(resolve => setImmediate(resolve))
         }
-        catch { /* A missing picture must not block the save; the game keeps its reference. */ }
+        catch { continue } // Keep the dangling reference if the image is missing.
+        attachments.push(await save.addAttachment('scene', attachments.length, attachment))
       }
       if (scene) scene.attachments = attachments
       else if (attachments.length) scene = { files: [], worldbooks: [], attachments }
-      const plugins = await pluginSaveContents(chat)
+      const plugins = await pluginSaveContents(chat, save)
       const world = worldSnapshot ? { position: worldSnapshot.position, swipe: worldSnapshot.swipe,
         messageUid: worldSnapshot.messageUid, world: worldSnapshot.world } : null
-      const buffer = await save.finalize({ world, session, script, scene, plugins, tavernVersion, exportedAt: Date.now() })
+      const buffer = await save.finalize({ world, script, scene, plugins, tavernVersion, exportedAt: Date.now() })
       const name = (sessionTitleOf(session.events) || str(chat.title) || str(chat.cardName) || 'game').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60)
       const filename = name + '.dshsave'
+      if (options.sink) return { filename, bytes: buffer.bytes, revisions, images: attachments.length }
       if (options.format === 'buffer') return { filename, buffer, bytes: buffer.length, revisions, images: attachments.length }
       return { filename, base64: buffer.toString('base64'), bytes: buffer.length, revisions, images: attachments.length }
     })
   }
   // Plugin data and media of the story line shown now, with the files the media point at.
-  async function pluginSaveContents(chat) {
+  async function pluginSaveContents(chat, save) {
     let state = null
     try { state = await exportPluginData(chat.id) } catch (error) {
       if (requirePluginData) throw error
@@ -120,16 +126,18 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
     for (const ref of (media?.items || []).flatMap(item => [item.attachment, ...(item.history || []).map(entry => entry.attachment)])) {
       if (!ref || seen.has(ref.attachmentId) || !store) continue
       seen.add(ref.attachmentId)
+      let data
       try {
-        let data
         if (ref.mediaType) data = Buffer.from((await store.readImage(ref)).data)
         else {
           const chunks = []
           for await (const chunk of store.readFileStream(ref)) chunks.push(Buffer.from(chunk))
           data = Buffer.concat(chunks)
         }
-        attachments.push({ attachmentId: ref.attachmentId, mediaType: ref.mediaType, name: ref.name, data })
-      } catch { /* A missing file must not block the save; its item is left out on import. */ }
+      } catch { continue }
+      attachments.push(await save.addAttachment('plugins', attachments.length, {
+        attachmentId: ref.attachmentId, mediaType: ref.mediaType, name: ref.name, data
+      }))
     }
     return { data: state.data, media, attachments }
   }

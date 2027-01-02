@@ -1,11 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
 import { assertGameSaveExportable, createGameSaveSnapshot } from '../tavern-plugin/lib/domain/game-save-snapshot.js'
-import { readGameSave } from '../tavern-plugin/lib/domain/game-save.js'
+import { createGameSaveBuilder, readGameSave, withGameSaveFile } from '../tavern-plugin/lib/domain/game-save.js'
 import { createTransferCatalog } from '../tavern-plugin/lib/domain/transfer-catalog.js'
 import { createTransferChats } from '../tavern-plugin/lib/domain/transfer-chats.js'
 import { sha256 } from '../tavern-plugin/lib/domain/transfer-bundle.js'
@@ -190,4 +191,48 @@ test('导出存档只挡正在运行的前台生成或后台结算，不被历�
   assert.throws(() => assertGameSaveExportable({ ...stale, mode: 'card' }), /只有游玩对话可以导出存档/)
   assert.throws(() => assertGameSaveExportable(stale, { agentRunning: true }), /当前正文仍在生成，请等待完成后再导出/)
   assert.throws(() => assertGameSaveExportable(stale, { settlementRunning: true }), /当前轮次正在状态结算，请等待完成后再导出/)
+})
+
+test('下载文件通过快照复检后才发布，复检失败不留下令牌或半包', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'save-staging-'))
+  const transferExports = createTransferExportStore({ root })
+  t.after(async () => { transferExports.close(); await rm(root, { recursive: true, force: true }) })
+  const { exporter } = fixture({ mutate: true })
+  const handler = createConversationHandlers({ exportGameSave: exporter, transferExports })
+  await assert.rejects(handler.exportGameSave({ sessionId: 'session-a', delivery: 'url' }), /导出期间游戏发生变化/)
+  assert.deepEqual(await readdir(root), [])
+})
+
+test('并行压缩保留消息就地修改、回退分支、会话和按需读取的二进制附件', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'save-media-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const text = '长局正文'.repeat(160000)
+  const chat = { id: 'chat-a', sessionId: 'session-a', messages: [{ role: 'assistant', text, swipes: [text, '候选'] }] }
+  const session = { header: { id: chat.sessionId }, events: [{ type: 'turn/end', seq: 0, text }] }
+  const writer = createGameSaveBuilder(chat)
+  await writer.addCurrent(chat, session)
+  chat.messages[0].swipes[1] = '修改'
+  await writer.addRevision(3, chat)
+  await writer.addRevision(2, chat)
+  chat.messages.length = 0
+  await writer.addRevision(1, chat)
+  const bytes = createHash('shake256', { outputLength: 600000 }).update('binary').digest()
+  const attachment = await writer.addAttachment('plugins', 0, { attachmentId: 'p', data: bytes })
+  assert.equal(attachment.data, undefined)
+  const buffer = await writer.finalize({ plugins: { data: {}, media: {}, attachments: [attachment] } })
+  const save = readGameSave(buffer)
+  assert.equal(save.chat.messages[0].swipes[1], '候选')
+  assert.deepEqual(save.revisions.map(item => item.state.messages[0]?.swipes[1]), [undefined, '修改', '修改'])
+  assert.deepEqual(save.session, session)
+  assert.deepEqual(save.plugins.attachments[0].data, bytes)
+  const file = path.join(root, 'save.dshsave')
+  await writeFile(file, buffer)
+  await withGameSaveFile(file, undefined, async opened => {
+    assert.equal(typeof opened.plugins.attachments[0].data, 'function')
+    assert.deepEqual(await opened.plugins.attachments[0].data(), bytes)
+    assert.deepEqual([...opened.readRevisions()], save.revisions)
+  })
+  buffer[buffer.indexOf(bytes)] ^= 1
+  await writeFile(file, buffer)
+  await assert.rejects(withGameSaveFile(file, undefined, opened => opened.plugins.attachments[0].data()), /校验和/)
 })

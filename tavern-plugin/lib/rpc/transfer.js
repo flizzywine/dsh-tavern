@@ -224,8 +224,7 @@ export function createTransferHandlers(deps) {
       try {
         staging = await transferExports?.stage()
         const file = staging?.file
-        // Preserve the RPC's compression policy, including around the download threshold.
-        if (file) writer = await createTransferBundleWriter(file, { skipPrecompressed: false })
+        if (file) writer = await createTransferBundleWriter(file)
         const collected = await catalog.collect(selection, {
           images: args && args.includeImages !== false,
           onProgress: exportId ? step => report(step) : null,

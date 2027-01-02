@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto'
+import { deflateRawSync } from 'node:zlib'
+import { copyJsonTree } from './copy-json-tree.js'
+import { openZipFile } from './zip-file.js'
 import { createZipWriter, readZipEntries, writeZipEntries } from './zip-entries.js'
 import { checkpointCompletionRevisions } from './story-checkpoint-revisions.js'
 
@@ -64,10 +67,18 @@ function packValue(value, nodes, root = false) {
   if (Array.isArray(value)) json = '[' + value.map(item => packValue(item, nodes) ?? 'null').join(',') + ']'
   else if (value && typeof value === 'object' && typeof value.toJSON !== 'function') {
     const parts = []
-    for (const [key, item] of Object.entries(value)) { const packed = packValue(item, nodes); if (packed !== undefined) parts.push(JSON.stringify(key) + ':' + packed) }
+    for (const [key, item] of Object.entries(value)) {
+      const packed = root && key === 'messages' && Array.isArray(item) && nodes.messages
+        ? nodes.messages(item) : packValue(item, nodes)
+      if (packed !== undefined) parts.push(JSON.stringify(key) + ':' + packed)
+    }
     json = '{' + parts.join(',') + '}'
   } else return JSON.stringify(value)
-  if (root || json.length < NODE_MIN_CHARS) return json
+  return root ? json : packNode(json, nodes)
+}
+
+function packNode(json, nodes) {
+  if (json.length < NODE_MIN_CHARS) return json
   const id = sha(json)
   nodes.set(id, json)
   return '{"$dshSaveNode":"' + id + '"}'
@@ -136,14 +147,45 @@ export function buildGameSave(input, limits = GAME_SAVE_LIMITS) {
 
 const revisionPath = revision => 'chat/revisions/' + revision + '.json'
 
-/** Only each newly discovered node's hash survives compression of its pack. */
-export function createGameSaveBuilder(chat, limits = GAME_SAVE_LIMITS) {
+// Keep key order as well as values: a different JSON encoding must never
+// inherit the previous revision's content hash.
+function sameJson(left, right) {
+  if (left === right) return true
+  if (!left || !right || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) !== Array.isArray(right)) return false
+  const keys = Object.keys(left), other = Object.keys(right)
+  return keys.length === other.length && keys.every((key, i) => key === other[i] && sameJson(left[key], right[key]))
+}
+
+// Many media formats are already compressed. Sample three regions before
+// spending a full deflate pass on a large opaque attachment.
+function shouldCompress(path, data) {
+  if (data.length < 256 * 1024 || !path.endsWith('.bin')) return true
+  const size = 4096
+  const sample = Buffer.concat([data.subarray(0, size), data.subarray(data.length >>> 1, (data.length >>> 1) + size), data.subarray(-size)])
+  return deflateRawSync(sample, { level: 1 }).length < sample.length
+}
+
+/** Reuse unchanged packed messages from one revision, never the full history. */
+export function createGameSaveBuilder(chat, limits = GAME_SAVE_LIMITS, sink) {
   const chunks = [], totals = new Map(), seen = new Set(), pending = new Map(), revisions = []
-  const zip = createZipWriter(parts => { for (const part of parts) chunks.push(part) }, {
-    label: '存档包', ...limits, oversized: () => describeSize(totals),
+  const zip = createZipWriter(sink ?? (parts => { for (const part of parts) chunks.push(part) }), {
+    label: '存档包', deferLarge: true, shouldCompress, ...limits, oversized: () => describeSize(totals),
     onEntry: (entry, bytes) => countSize(totals, entry, bytes),
   })
+  const baseline = []
   const nodes = {
+    messages(messages) {
+      const packed = messages.map((message, index) => {
+        const known = baseline[index]
+        if (known && sameJson(known.message, message)) return known.packed
+        const text = packValue(message, nodes) ?? 'null'
+        baseline[index] = { message: copyJsonTree(message), packed: text }
+        return text
+      })
+      baseline.length = messages.length
+      return packNode('[' + packed.join(',') + ']', nodes)
+    },
     set(id, json) {
       if (seen.has(id)) return
       seen.add(id)
@@ -160,7 +202,14 @@ export function createGameSaveBuilder(chat, limits = GAME_SAVE_LIMITS) {
     pending.clear()
   }
   return {
-    async addCurrent(state) { await addState('chat/current.json', state) },
+    async addCurrent(state, session) {
+      await addState('chat/current.json', state)
+      if (session) await zip.addEntry('session/foreground.json', JSON.stringify(session))
+    },
+    async addAttachment(group, index, { data, ...metadata }) {
+      await zip.addEntry(group + '/attachments/' + index + '.bin', data)
+      return metadata
+    },
     async addRevision(revision, state) {
       await addState(revisionPath(revision), state)
       revisions.push(revision)
@@ -171,14 +220,14 @@ export function createGameSaveBuilder(chat, limits = GAME_SAVE_LIMITS) {
       for (const file of saveResources(input)) await zip.addEntry(file.path, file.content)
       await zip.addEntry('manifest.json', saveManifest(chat, input, revisions.sort((a, b) => a - b)).content)
       const { bytes } = await zip.finalize()
-      return Buffer.concat(chunks, bytes)
+      return sink ? { bytes } : Buffer.concat(chunks, bytes)
     },
   }
 }
 
 function* saveResources(input) {
   const json = (path, value) => ({ path, content: JSON.stringify(value) })
-  yield json('session/foreground.json', input.session)
+  if (input.session) yield json('session/foreground.json', input.session)
   if (input.card?.payload) yield json('card/payload.json', input.card.payload)
   if (input.card?.archive) yield { path: 'card/card.dshcard', content: input.card.archive }
   if (input.script) yield json('script/script.json', input.script)
@@ -186,7 +235,7 @@ function* saveResources(input) {
   if (scene) {
     for (const file of scene.files) yield { path: 'scene/files/' + safeSegment(file.path), content: file.content }
     for (const book of scene.worldbooks) yield { path: 'scene/worldbooks/' + safeSegment(book.digest) + '.json', content: book.content }
-    for (const [index, attachment] of scene.attachments.entries()) yield { path: 'scene/attachments/' + index + '.bin', content: attachment.data }
+    for (const [index, attachment] of scene.attachments.entries()) if (attachment.data) yield { path: 'scene/attachments/' + index + '.bin', content: attachment.data }
     yield json('scene/attachments.json', scene.attachments.map((attachment, index) => ({ attachmentId: attachment.attachmentId, mediaType: attachment.mediaType, file: 'scene/attachments/' + index + '.bin' })))
   }
   // Plugin data and media stay with the files they point at.
@@ -194,7 +243,7 @@ function* saveResources(input) {
   if (plugins) {
     yield json('plugins/data.json', plugins.data ?? null)
     yield json('plugins/media.json', plugins.media ?? null)
-    for (const [index, attachment] of plugins.attachments.entries()) yield { path: 'plugins/attachments/' + index + '.bin', content: attachment.data }
+    for (const [index, attachment] of plugins.attachments.entries()) if (attachment.data) yield { path: 'plugins/attachments/' + index + '.bin', content: attachment.data }
     yield json('plugins/attachments.json', plugins.attachments.map((attachment, index) => ({ attachmentId: attachment.attachmentId,
       ...(attachment.mediaType ? { mediaType: attachment.mediaType } : {}), ...(attachment.name ? { name: attachment.name } : {}), file: 'plugins/attachments/' + index + '.bin' })))
   }
@@ -227,7 +276,24 @@ export function readGameSave(buffer, options) {
 
 /** Replay the packed history without retaining expanded states between passes. */
 export function openGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS } = {}) {
-  const files = readZipEntries(buffer, { label: '存档包', ...limits })
+  return decodeGameSave(readZipEntries(buffer, { label: '存档包', ...limits }), tavernVersion)
+}
+
+// For large uploads keep binary attachments on disk until their turn to be
+// restored. No zip handle escapes the import, even on preflight failure.
+export async function withGameSaveFile(file, tavernVersion, restore) {
+  const zip = await openZipFile(file, { label: '存档包', ...GAME_SAVE_LIMITS, maxEntries: 10000 })
+  try {
+    const files = new Map()
+    for (const [path, entry] of zip.entries) {
+      const read = () => zip.readBuffer(entry, GAME_SAVE_LIMITS.maxExpandedBytes)
+      files.set(path, /^(scene|plugins)\/attachments\/\d+\.bin$/.test(path) ? read : await read())
+    }
+    return await restore(decodeGameSave(files, tavernVersion))
+  } finally { await zip.close() }
+}
+
+function decodeGameSave(files, tavernVersion) {
   const text = path => { const data = files.get(path); if (!data) throw new Error('存档包缺少 ' + path); return data.toString('utf8') }
   const parse = (value, path) => { try { return JSON.parse(value) } catch { throw new Error('存档包已损坏：' + path + ' 无法读取') } }
   const manifest = parse(text('manifest.json'), 'manifest.json')

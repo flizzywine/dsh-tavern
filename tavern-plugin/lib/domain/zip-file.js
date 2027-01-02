@@ -146,6 +146,19 @@ export async function openZipFile(file, { label = 'ZIP', allowEncrypted = false,
       if (entry.size > limit) fail(label, entry.path + ' 超过 ' + Math.round(limit / 1048576) + ' MB')
       const bytes = Buffer.allocUnsafe(entry.size)
       let position = 0
+      // Stored media already has the requested representation. Fill the
+      // destination directly while preserving the stream reader's checks.
+      if (entry.method === 0 && !entry.encrypted) {
+        const { start } = await dataRange(entry)
+        if (entry.compressedSize !== entry.size) fail(label, '解压长度不一致 ' + entry.path)
+        while (position < bytes.length) {
+          const { bytesRead } = await handle.read(bytes, position, bytes.length - position, start + position)
+          if (!bytesRead) fail(label, '解压长度不一致 ' + entry.path)
+          position += bytesRead
+        }
+        if (crcUpdate(0, bytes) !== entry.crc) fail(label, '校验和不一致 ' + entry.path)
+        return bytes
+      }
       for await (const chunk of await stream(entry)) position += chunk.copy(bytes, position)
       return bytes
     }

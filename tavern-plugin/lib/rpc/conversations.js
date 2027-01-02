@@ -1,3 +1,29 @@
+import { open } from 'node:fs/promises'
+
+async function stageSave(exportGameSave, args, store) {
+  const staging = await store.stage()
+  try {
+    const handle = await open(staging.file, 'wx')
+    let exported
+    try {
+      const sink = async parts => {
+        // A large central directory can exceed the platform's writev limit.
+        for (let i = 0; i < parts.length; i += 256) {
+          const batch = parts.slice(i, i + 256)
+          const { bytesWritten } = await handle.writev(batch)
+          const expected = batch.reduce((sum, part) => sum + part.length, 0)
+          if (bytesWritten < expected) await handle.writeFile(Buffer.concat(batch, expected).subarray(bytesWritten))
+        }
+      }
+      exported = await exportGameSave(args.sessionId, { images: args.images !== false, format: 'buffer', sink })
+    } finally { await handle.close() }
+    const stored = exported.buffer || exported.base64
+      ? await store.put(exported.buffer ?? Buffer.from(exported.base64, 'base64'), exported.filename)
+      : await store.putFile(staging.file, exported.filename)
+    return { exported, stored }
+  } finally { await staging.cleanup() }
+}
+
 // Save list, rename, delete, fork, import and export requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createConversationHandlers(deps) {
@@ -101,9 +127,7 @@ export function createConversationHandlers(deps) {
     },
     async exportGameSave(args) {
       if (args?.delivery === 'url' && deps.transferExports) {
-        const exported = await exportGameSave(args && args.sessionId, { images: args && args.images !== false, format: 'buffer' })
-        const buffer = Buffer.isBuffer(exported?.buffer) ? exported.buffer : Buffer.from(str(exported?.base64), 'base64')
-        const stored = await deps.transferExports.put(buffer, exported.filename)
+        const { exported, stored } = await stageSave(exportGameSave, args, deps.transferExports)
         return {
           filename: exported.filename,
           downloadUrl: '/api/dsh-tavern/transfer-export/' + encodeURIComponent(exported.filename) + '?token=' + stored.token,
