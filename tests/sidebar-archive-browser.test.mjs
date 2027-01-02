@@ -4,7 +4,7 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, native = false, interactiveSessions = false } = {}) {
+async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, native = false, interactiveSessions = false, missingNativeSession } = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', ...(viewport ? { viewport } : {}) })
@@ -83,7 +83,7 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: 'window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};' })
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
-  await page.evaluate(({ archived, current, initialHistory, interactiveSessions }) => {
+  await page.evaluate(({ archived, current, initialHistory, interactiveSessions, missingNativeSession }) => {
     const slots = {}, listeners = new Set(), sessionListeners = new Set()
     const byId = interactiveSessions
       ? Object.fromEntries(initialHistory.map(item => [item.sessionId, { id: item.sessionId, blank: false, title: item.title || item.cardName || '' }]))
@@ -127,7 +127,10 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       },
       layout: { toggleSidebar() { toggleCalls.push('toggle') } },
       workspaces: {
-        async archiveSession(id) { setArchived([...new Set([...workspace.archivedSessionIds, id])]) },
+        async archiveSession(id) {
+          if (id === missingNativeSession) throw Object.assign(new Error('原生会话已删除'), { rpcError: { code: 'session/not-found' } })
+          setArchived([...new Set([...workspace.archivedSessionIds, id])])
+        },
         async unarchiveSession(id) { setArchived(workspace.archivedSessionIds.filter(item => item !== id)) },
       },
       tavernSessionSignals: { subscribe(sessionId, kind, notify) {
@@ -145,7 +148,7 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       useWorkspaces: select => select(React.useSyncExternalStore(subscribe, () => workspace)),
       renderSlot: () => null,
     }))
-  }, { archived, current, initialHistory, interactiveSessions })
+  }, { archived, current, initialHistory, interactiveSessions, missingNativeSession })
   return { page, errors, deleteCalls, favoriteCalls, releaseDeletion, updatePreviews }
 }
 
@@ -328,8 +331,11 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
   await titleEditor.press('Escape')
   await chooseManagerAction(page, archivedCard, '彻底删除')
   const confirmation = page.getByRole('dialog', { name: '确认操作' })
+  await confirmation.getByText('彻底删除对话“旧归档”？', { exact: true }).waitFor()
+  await confirmation.getByText('将永久删除所选对话的酒馆存档、插件数据和媒体。', { exact: false }).waitFor()
   assert.equal(await selectArchived.isChecked(), false)
   await confirmation.getByRole('button', { name: '取消', exact: true }).click()
+  assert.deepEqual(deleteCalls, [])
   await selectArchived.check()
   await manager.getByRole('button', { name: '关闭', exact: true }).click()
   await manager.waitFor({ state: 'detached' })
@@ -792,6 +798,7 @@ test('窄屏删除当前存档后保持左侧边栏打开，手动选择存档�
     viewport: { width: 390, height: 844 },
     interactiveSessions: true,
     current: 'session-1',
+    missingNativeSession: 'session-1',
     archived: [],
     initialHistory: [
       { sessionId: 'session-1', chatId: 'chat-1', mode: 'story', cardPath: 'a.png', cardName: '测试卡', title: '存档一', createdAt: 2000 },

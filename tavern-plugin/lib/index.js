@@ -1108,9 +1108,11 @@ export async function apply(ctx, config) {
         void presentationObservers.cancelled(sessionId)
         pluginApi?.stopTasks?.(sessionId)
       },
-      async releaseSessions(sessionIds) {
-        await backgroundAgentRunner.releaseSessions(sessionIds)
+      async releaseSessions(sessionIds, options) {
+        return await backgroundAgentRunner.releaseSessions(sessionIds, options)
       },
+      cataloguedChildrenOf: ids => backgroundAgentRunner.cataloguedChildrenOf(ids),
+      forgetNativeChildren: ids => backgroundAgentRunner.forgetNativeChildren(ids),
       async release(sessionId) {
         await apiDiagnostics.forget(sessionId)
         await backgroundAgentRunner.releaseFor(sessionId)
@@ -4065,12 +4067,8 @@ export async function apply(ctx, config) {
     })
   }
 
-  // Native session stop & permanent deletion (DSH 0.4.1-alpha.2+):
-  // - `workspace/session-stop` runs before native deletion reserves write locks AND during
-  //   `archiveSession(..., { stopActivity: true })`; cancel background work and release held
-  //   handles without deleting Tavern data.
-  // - `workspace/session-deleted` runs only after permanent deletion succeeds; clean up the
-  //   Tavern game when its active foreground session was removed.
+  // Native stop releases handles for archive and deletion. The deleted event
+  // can finish the native tree only. Tavern's own controls delete the save.
   ctx.on('workspace/session-stop', async payload => {
     await conversationDeletion.handleWorkspaceSessionStop(payload)
   })

@@ -7,6 +7,7 @@ import { maximumBackgroundTokens, traceError } from './background-agent-task.js'
 import { createBackgroundRunLedger } from './background-run-ledger.js'
 import { memberOf, pluginMember } from './domain/background-members.js'
 import { applyAgentModelSelection } from './domain/session-model-selection.js'
+import { BackgroundSessionStop } from './domain/background-progress.js'
 
 const BACKGROUND_PROVIDER = 'dsh-tavern-background-tools-v4'
 const STALE_BACKGROUND_PROVIDERS = new Set([
@@ -98,22 +99,44 @@ export function createBackgroundAgentSessions(options, task) {
   const requestSessions = new Map()
   const residentHandles = new Map()
   // Children already listed in their parent's subagent catalog, checked once per process.
-  const catalogued = new Set()
+  const catalogued = new Map()
 
   function isStopping(id) {
     return id !== '' && (stoppingCounts.get(id) || 0) > 0
   }
 
   function stopAbortError() {
-    return Object.assign(new Error('后台会话已停止'), { name: 'AbortError' })
+    return new BackgroundSessionStop()
   }
 
-  function trackClosing(id, work) {
-    const closing = Promise.resolve().then(work).finally(() => {
-      if (closingSessions.get(id) === closing) closingSessions.delete(id)
+  function finishClosing(id, entry) {
+    if (!entry.pending) {
+      entry.pending = Promise.resolve().then(entry.dispose).then(() => {
+        closingSessions.delete(id)
+      }, error => {
+        entry.pending = null
+        throw error
+      })
+    }
+    return entry.pending
+  }
+
+  function trackClosing(id, parentSessionId, dispose) {
+    const entry = closingSessions.get(id) || { parentSessionId, dispose, pending: null }
+    closingSessions.set(id, entry)
+    return finishClosing(id, entry)
+  }
+
+  function closeHandle(id, parentSessionId, handle) {
+    return trackClosing(id, parentSessionId, () => handle.dispose())
+  }
+
+  function closeDetachedHandle(id, parentSessionId, handle) {
+    return trackClosing(id, parentSessionId, async () => {
+      try { await options.flushSession?.(handle.agent.session) }
+      catch (error) { console.warn('dsh-tavern: 关闭前刷新后台会话失败', id, error) }
+      await handle.dispose()
     })
-    closingSessions.set(id, closing)
-    return closing
   }
   /**
    * List the worker in its game's subagent catalog, as DSH's own subagent runtime does when it
@@ -122,7 +145,7 @@ export function createBackgroundAgentSessions(options, task) {
   function catalogChild(parent, child, descriptor) {
     const id = str(child?.header?.id)
     if (!id || catalogued.has(id) || typeof parent?.session?.append !== 'function') return
-    catalogued.add(id)
+    catalogued.set(id, { id, parentSession: str(parent.id), createdAt: child.header.createdAt })
     try {
       if (sessionEvents(parent.session).some(event => matchesEventType(event, 'subagent/catalog') && event.data?.childId === id)) return
       appendSessionEvent(parent.session, 'subagent/catalog', { version: 0, childId: id, childCreatedAt: Math.max(0, Math.floor(Number(child.header.createdAt) || now())), mode: descriptor.mode, label: descriptor.label })
@@ -130,6 +153,15 @@ export function createBackgroundAgentSessions(options, task) {
     } catch (error) {
       catalogued.delete(id)
       console.warn('dsh-tavern: 后台 Agent 未能登记到会话的子智能体列表', error?.message || error)
+    }
+  }
+  function cataloguedChildrenOf(parentIds) {
+    return [...catalogued.values()].filter(header => parentIds.has(header.parentSession) && !parentIds.has(header.id))
+  }
+
+  function forgetNativeChildren(ids) {
+    for (const [id, header] of catalogued) {
+      if (ids.has(id) || ids.has(header.parentSession)) catalogued.delete(id)
     }
   }
   const residentSessionByParent = new Map()
@@ -292,6 +324,7 @@ export function createBackgroundAgentSessions(options, task) {
     const flight = {
       parentSessionId,
       traceSessionId: '',
+      created: [],
       controller: stopController,
       done: new Promise(resolve => { resolveFlight = resolve })
     }
@@ -378,7 +411,8 @@ export function createBackgroundAgentSessions(options, task) {
         try {
           if (!abandoned && (requestedSessionId !== '' || (persistent && residentSessionId !== ''))) {
             if (typeof agents.resume !== 'function') throw new Error('当前 DSH 不支持恢复持久后台 Agent')
-            await closingSessions.get(traceSessionId)
+            const closing = closingSessions.get(traceSessionId)
+            if (closing) await finishClosing(traceSessionId, closing)
             try {
               handle = await agents.resume({
                 resumeSessionId: traceSessionId,
@@ -407,12 +441,12 @@ export function createBackgroundAgentSessions(options, task) {
                 (savedDescriptor.provider === 'dsh-tavern-image'
                   || (savedDescriptor.provider === 'dsh-tavern-polish') !== (input.task === 'polish')
                   || (savedDescriptor.provider === WRITING_PREPARATION_PROVIDER) !== Boolean(input.writingPreparation))) {
-                await handle.dispose()
+                await closeHandle(traceSessionId, parentSessionId, handle)
                 throw new Error('持久后台 Agent 的父会话或任务类型不匹配，未创建替代会话')
               }
               if (savedDescriptor && STALE_BACKGROUND_PROVIDERS.has(savedDescriptor.provider)) {
                 const staleId = traceSessionId
-                await handle.dispose()
+                await closeHandle(staleId, parentSessionId, handle)
                 handle = undefined
                 if (residentSessionByParent.get(key) === staleId) residentSessionByParent.delete(key)
                 if (persistent && !gameConversation) await retireDisplacedSession(staleId, parentSessionId)
@@ -443,6 +477,7 @@ export function createBackgroundAgentSessions(options, task) {
               agentOptions,
               setup: task.setup(state, descriptor, false)
             })
+            flight.created.push(handle.agent.session.header)
             // Publish identity before the first model turn, including failed starts.
             appendSessionEvent(handle.agent.session, 'subagent/descriptor', descriptor)
           }
@@ -474,7 +509,7 @@ export function createBackgroundAgentSessions(options, task) {
         if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
         requestContexts.delete(traceSessionId)
         requestSessions.delete(traceSessionId)
-        try { await handle.dispose() }
+        try { await closeHandle(traceSessionId, parentSessionId, handle) }
         catch (error) { console.warn('dsh-tavern: 无法释放有无效工具调用的白手套会话', traceSessionId, error?.message || error) }
         await retireDisplacedSession(traceSessionId, parentSessionId)
         return await execute({ ...input, newSession: true })
@@ -518,6 +553,7 @@ export function createBackgroundAgentSessions(options, task) {
             agentOptions,
             setup: task.setup(nextState, descriptor, false)
           })
+          flight.created.push(nextHandle.agent.session.header)
           appendSessionEvent(nextHandle.agent.session, 'subagent/descriptor', descriptor)
           seedRotatedBackgroundSession(nextHandle.agent.session, nextHandle.agent, carryover)
           catalogChild(parent, nextHandle.agent.session, descriptor)
@@ -534,16 +570,10 @@ export function createBackgroundAgentSessions(options, task) {
             requestSessions.delete(oldTraceSessionId)
             try { await options.retirement?.retire(oldTraceSessionId, parentSessionId) }
             catch (retireError) { console.warn('dsh-tavern: 换轨退休旧后台会话状态保存失败', oldTraceSessionId, retireError) }
-            void trackClosing(oldTraceSessionId, async () => {
-              try {
-                try { await options.flushSession?.(oldSession) }
-                finally { await oldHandle.dispose() }
-                options.onRetired?.(oldTraceSessionId, parentSessionId)
-                await options.retirement?.prune?.(parentSessionId)
-              } catch (disposeError) {
-                console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, disposeError)
-              }
-            })
+            void closeDetachedHandle(oldTraceSessionId, parentSessionId, oldHandle).then(() => {
+              options.onRetired?.(oldTraceSessionId, parentSessionId)
+              return options.retirement?.prune?.(parentSessionId)
+            }).catch(error => console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, error))
           }
           handle = nextHandle
           state = nextState
@@ -554,7 +584,8 @@ export function createBackgroundAgentSessions(options, task) {
         } catch (rotationError) {
           console.warn('dsh-tavern: 后台会话换轨失败，继续使用原会话', oldTraceSessionId, rotationError?.message || rotationError)
           if (nextHandle) {
-            try { await nextHandle.dispose() } catch {}
+            try { await closeHandle(nextTraceSessionId, parentSessionId, nextHandle) }
+            catch (error) { console.warn('dsh-tavern: 无法释放换轨失败的后台会话', nextTraceSessionId, error) }
           }
         }
       }
@@ -608,6 +639,7 @@ export function createBackgroundAgentSessions(options, task) {
             state.refreshConfiguredTools?.()
           }
         })
+        stopController.signal.throwIfAborted()
         if (state.sharedRequest && !state.abandoned && !stopSignal.aborted) {
           try {
             await task.checkReadCapability?.(state)
@@ -630,14 +662,8 @@ export function createBackgroundAgentSessions(options, task) {
           residentHandles.delete(traceSessionId)
           if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
           requestContexts.delete(traceSessionId); requestSessions.delete(traceSessionId)
-          void trackClosing(traceSessionId, async () => {
-            try {
-              try { await options.flushSession?.(handle.agent.session) }
-              finally { await handle.dispose() }
-            } catch (error) {
-              console.warn('dsh-tavern: 玩法成员对话释放失败', traceSessionId, error)
-            }
-          })
+          void closeDetachedHandle(traceSessionId, parentSessionId, handle)
+            .catch(error => console.warn('dsh-tavern: 玩法成员对话释放失败', traceSessionId, error))
         } else if (state.abandoned) {
           // Never reuse a provider consumer that may ignore cancellation.
           abandonedSessions.add(traceSessionId)
@@ -647,25 +673,18 @@ export function createBackgroundAgentSessions(options, task) {
           if (residentSessionByParent.get(key) === traceSessionId) residentSessionByParent.delete(key)
           requestContexts.delete(traceSessionId); requestSessions.delete(traceSessionId)
           if (conversation?.handle === handle) Object.assign(conversation, { handle: undefined, state: undefined })
-          void trackClosing(traceSessionId, async () => {
-            try {
-              try { await options.flushSession?.(handle.agent.session) }
-              finally { await handle.dispose() }
-              // Released: listings now leave it out, so the page may reload its session list.
-              if (persistent) {
-                options.onRetired?.(traceSessionId, parentSessionId)
-                await options.retirement?.prune?.(parentSessionId)
-              }
-            } catch (error) {
-              console.warn('dsh-tavern: 退休后台会话释放失败', traceSessionId, error)
+          void closeDetachedHandle(traceSessionId, parentSessionId, handle).then(() => {
+            if (persistent) {
+              options.onRetired?.(traceSessionId, parentSessionId)
+              return options.retirement?.prune?.(parentSessionId)
             }
-          })
+          }).catch(error => console.warn('dsh-tavern: 退休后台会话释放失败', traceSessionId, error))
         } else if (conversation && !conversation.closed) {
           // The next run of this conversation continues the same native session.
         } else if (!persistent) {
           requestContexts.delete(traceSessionId)
           requestSessions.delete(traceSessionId)
-          await handle.dispose()
+          await closeHandle(traceSessionId, parentSessionId, handle)
         } else { resident.lastUsedAt = now(); await releaseSuperseded(key) }
       }
       return await execute({ ...input, persistentSessionId: '', resolvePersistentSessionId: undefined, startOverAfterRewindFailure: true })
@@ -688,6 +707,7 @@ export function createBackgroundAgentSessions(options, task) {
 
   function run(input) {
     if (stopped) return Promise.reject(new Error('后台 Agent 管理器已关闭'))
+    if (isStopping(str(input.sessionId))) return Promise.reject(stopAbortError())
     const record = runs.begin({ ...input, member: input.persistent === true ? memberFor(input) : '' })
     input = { ...input, runRecord: record, capture: {} }
     const work = input.persistent !== true ? execute(input) : enqueue(queueKey(input), str(input.sessionId), () => {
@@ -763,14 +783,18 @@ export function createBackgroundAgentSessions(options, task) {
 
   // An opaque token for run({conversation}); close() releases the native session once idle.
   function conversation() {
-    const token = Object.freeze({ close: () => closeConversation(token) })
-    conversations.set(token, { closed: false })
+    const entry = { closed: false }
+    const token = Object.freeze({ close: () => closeConversation(token, entry) })
+    conversations.set(token, entry)
     return token
   }
 
-  async function closeConversation(token) {
-    const entry = conversations.get(token)
-    if (!entry) return
+  async function closeConversation(token, entry) {
+    if (entry.closed) {
+      const closing = closingSessions.get(entry.traceSessionId)
+      if (closing) await finishClosing(entry.traceSessionId, closing)
+      return
+    }
     conversations.delete(token)
     entry.closed = true
     if (!entry.handle || activeSessions.has(entry.traceSessionId)) return
@@ -778,7 +802,7 @@ export function createBackgroundAgentSessions(options, task) {
     entry.handle = undefined
     requestContexts.delete(entry.traceSessionId)
     requestSessions.delete(entry.traceSessionId)
-    await handle.dispose()
+    await closeHandle(entry.traceSessionId, entry.parentSessionId, handle)
   }
 
   function owns(sessionId) {
@@ -856,7 +880,7 @@ export function createBackgroundAgentSessions(options, task) {
       }
     } finally {
       try {
-        if (handle !== null) await handle.dispose()
+        if (handle !== null) await closeHandle(sessionId, parentSessionId, handle)
       } finally {
         activeSessions.delete(sessionId)
         inFlightExecutions.delete(flight)
@@ -873,7 +897,8 @@ export function createBackgroundAgentSessions(options, task) {
     for (const flight of inFlightExecutions) flight.controller.abort(stopAbortError())
     clearTimeout(reapTimer)
     if (reaping) await reaping
-    await Promise.allSettled([...releasing.values(), ...closingSessions.values()])
+    await Promise.allSettled([...releasing.values()])
+    const closures = await Promise.allSettled([...closingSessions].map(([id, entry]) => finishClosing(id, entry)))
     const residents = Array.from(residentHandles.values()).concat([...conversations.values()].filter(entry => entry.handle))
     for (const resident of residents) stopSharedWork(resident.state)
     await Promise.allSettled(residents.map(resident => resident.state.sharedWork))
@@ -884,7 +909,7 @@ export function createBackgroundAgentSessions(options, task) {
     requestContexts.clear()
     requestSessions.clear()
     const settled = await Promise.allSettled(residents.map(function (resident) { return resident.handle.dispose() }))
-    const failures = settled.filter(function (result) { return result.status === 'rejected' }).map(function (result) { return result.reason })
+    const failures = [...closures, ...settled].filter(result => result.status === 'rejected').map(result => result.reason)
     if (failures.length > 0) throw new AggregateError(failures, '常驻后台 Agent 释放失败')
   }
 
@@ -954,11 +979,11 @@ export function createBackgroundAgentSessions(options, task) {
   // (`deleteSession` before reserving write locks, and `archiveSession(..., { stopActivity: true })`).
   // Unlike `releaseFor`, this preserves continuation identity (`residentSessionByParent`) and run history
   // so an archived-and-unarchived session can resume cleanly without losing game state.
-  async function releaseSessions(sessionIds) {
+  async function releaseSessions(sessionIds, { holdUntil, onLateChildren } = {}) {
     const ids = [...new Set((Array.isArray(sessionIds) ? sessionIds : []).map(str).filter(Boolean))]
     if (!ids.length) return
     const targetSet = new Set(ids)
-    const matchedIds = new Set(ids)
+    const stoppedFlights = new Set()
     for (const id of ids) stoppingCounts.set(id, (stoppingCounts.get(id) || 0) + 1)
     try {
       const matchesParentOrChild = (childId, parentId) =>
@@ -966,31 +991,26 @@ export function createBackgroundAgentSessions(options, task) {
 
       function cancelMatchingNow() {
         const flightWaits = []
+        const stoppingChildren = new Set()
         for (const [controller, pending] of preparing) {
           if (targetSet.has(str(pending.sessionId))) controller.abort(stopAbortError())
         }
         for (const flight of inFlightExecutions) {
           if (!matchesParentOrChild(flight.traceSessionId, flight.parentSessionId)) continue
-          if (flight.traceSessionId) matchedIds.add(flight.traceSessionId)
+          stoppedFlights.add(flight)
+          stoppingChildren.add(flight.traceSessionId)
           flight.controller.abort(stopAbortError())
           flightWaits.push(flight.done)
         }
         for (const [id, resident] of residentHandles) {
           if (!matchesParentOrChild(id, resident.parentSessionId)) continue
-          matchedIds.add(id)
           stopSharedWork(resident.state)
         }
         const conversationCloses = []
         for (const [token, entry] of conversations) {
           if (!matchesParentOrChild(str(entry.traceSessionId), str(entry.parentSessionId))) continue
-          if (entry.traceSessionId) matchedIds.add(entry.traceSessionId)
           if (entry.state) stopSharedWork(entry.state)
-          if (entry.handle && activeSessions.has(entry.traceSessionId)) {
-            const progress = entry.state?.progress
-            if (progress) progress.cancel()
-            else if (typeof entry.handle.agent?.cancel === 'function') entry.handle.agent.cancel({ kind: 'user' })
-          }
-          conversationCloses.push(closeConversation(token).catch(error => {
+          conversationCloses.push(closeConversation(token, entry).catch(error => {
             console.warn('dsh-tavern: 停止后台对话句柄失败', entry.traceSessionId, error)
           }))
         }
@@ -998,7 +1018,9 @@ export function createBackgroundAgentSessions(options, task) {
           const resident = residentHandles.get(sessionId)
           const parentId = str(resident?.parentSessionId || requestContexts.get(sessionId)?.parentSessionId)
           if (!matchesParentOrChild(sessionId, parentId)) continue
-          matchedIds.add(sessionId)
+          // The flight's stop signal cancels the task and gives it a chance
+          // to restore its last completed turn before the handle is released.
+          if (stoppingChildren.has(sessionId) && resident?.state.progress) continue
           const agent = resident?.handle?.agent || agents.get(sessionId)
           const progress = resident?.state?.progress
           if (progress) progress.cancel()
@@ -1013,18 +1035,17 @@ export function createBackgroundAgentSessions(options, task) {
       for (const [key, owner] of queueParents) if (targetSet.has(owner)) queueEntries.set(key, owner)
       for (const [id, resident] of residentHandles) {
         if (matchesParentOrChild(id, resident.parentSessionId)) {
-          matchedIds.add(id)
           queueEntries.set(resident.queueKey, resident.parentSessionId)
         }
       }
 
       await Promise.all([
+        holdUntil,
         Promise.allSettled(firstPass.flightWaits),
         Promise.allSettled(firstPass.conversationCloses),
         ...[...queueEntries.entries()].map(([key, owner]) => enqueue(key, owner, async () => {
           for (const [id, resident] of [...residentHandles.entries()]) {
             if (resident.queueKey === key && matchesParentOrChild(id, resident.parentSessionId)) {
-              matchedIds.add(id)
               await releaseResident(id, resident, { forceDispose: true })
             }
           }
@@ -1039,18 +1060,23 @@ export function createBackgroundAgentSessions(options, task) {
           Promise.allSettled(secondPass.flightWaits),
           Promise.allSettled(secondPass.conversationCloses),
           ...remainingResidents.map(([id, resident]) => {
-            matchedIds.add(id)
             return releaseResident(id, resident, { forceDispose: true })
           })
         ])
       }
 
-      const pendingTeardown = []
-      for (const id of matchedIds) {
-        if (releasing.has(id)) pendingTeardown.push(releasing.get(id))
-        if (closingSessions.has(id)) pendingTeardown.push(closingSessions.get(id))
+      const pendingTeardown = [...closingSessions].filter(([id, entry]) => matchesParentOrChild(id, entry.parentSessionId))
+      const results = await Promise.allSettled(pendingTeardown.map(([id, entry]) => finishClosing(id, entry)))
+      const failures = results.filter(result => result.status === 'rejected').map(result => result.reason)
+      if ([...residentHandles].some(([id, resident]) => matchesParentOrChild(id, resident.parentSessionId))) {
+        failures.push(new Error('后台 Agent 仍持有已停止的会话'))
       }
-      if (pendingTeardown.length) await Promise.allSettled(pendingTeardown)
+      // The host took its deletion snapshot before asking us to stop. Report
+      // native children created by flights that were still running at that point.
+      const lateChildren = [...stoppedFlights].flatMap(flight => flight.created || [])
+        .filter(header => targetSet.has(header?.parentSession) && !targetSet.has(header.id))
+      if (lateChildren.length) await onLateChildren?.(lateChildren)
+      if (failures.length) throw new AggregateError(failures, '释放已停止会话的后台句柄失败')
     } finally {
       for (const id of ids) {
         const next = (stoppingCounts.get(id) || 1) - 1
@@ -1059,5 +1085,5 @@ export function createBackgroundAgentSessions(options, task) {
       }
     }
   }
-  return Object.freeze({ progress, runs: gameId => runs.list(gameId), discardRun: target => runs.discard(target), noteLock: event => runs.lock(event), locks: gameId => runs.locks(gameId), run, runSharedTask, idle, sharedAnchor, conversation, owns, requestContext, activeRequestContext: id => activeSessions.has(str(id)) ? requestContext(id) : null, requestSession, compact, cancel, reapIdle, dispose, releaseFor, releaseSessions })
+  return Object.freeze({ progress, runs: gameId => runs.list(gameId), discardRun: target => runs.discard(target), noteLock: event => runs.lock(event), locks: gameId => runs.locks(gameId), run, runSharedTask, idle, sharedAnchor, conversation, owns, requestContext, activeRequestContext: id => activeSessions.has(str(id)) ? requestContext(id) : null, requestSession, compact, cancel, reapIdle, dispose, releaseFor, releaseSessions, cataloguedChildrenOf, forgetNativeChildren })
 }

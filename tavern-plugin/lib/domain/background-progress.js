@@ -1,6 +1,13 @@
 // Background tasks keep their own silence bound; the foreground stream has none (upstream 23b87dfa0).
 export const BACKGROUND_IDLE_MS = 300000
 
+export class BackgroundSessionStop extends Error {
+  constructor() {
+    super('后台会话已停止')
+    this.name = 'AbortError'
+  }
+}
+
 /** Model liveness is measured from actual output, never UI heartbeats. */
 export function createBackgroundProgress({idleMs=BACKGROUND_IDLE_MS, now=Date.now, onCancel=()=>{}}={}) {
   const effectiveIdleMs=Number.isFinite(Number(idleMs)) && Number(idleMs)>0 ? Number(idleMs) : BACKGROUND_IDLE_MS
