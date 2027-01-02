@@ -78,12 +78,12 @@ export function createAssetPackSpeech({presentation, getEngine, getTts, getBindi
     const resolvedName = await presentation.resolveName(alias), ref = resolvedName.ref
     if (resolvedName.status !== 'resolved' || !ref) return null
     const resolved = await presentation.resolveFigure(ref)
-    return resolved.value?.enabled && resolved.value.voice ? {ref, resolved} : null
+    return resolved.value?.enabled && resolved.value.voice && resolved.value.voice.source !== null ? {ref, resolved} : null
   }
   async function pointed(ref) {
     if (!ref) return {browserDefault:true}
     const pack = await getLibrary().getPackSnapshot({packId:ref.packId}), figure = pack?.figures[ref.figureId]
-    const voiceSpec = figure?.voice && pack.manifest.voiceLibrary?.voices[figure.voice.voice]
+    const voiceSpec = figure?.voice && figure.voice.source !== null && pack.manifest.voiceLibrary?.voices[figure.voice.voice]
     return voiceSpec ? {ref, resolved:{value:figure, voiceSpec}, pack} : null
   }
   async function prepare(alias, service, generation) {
