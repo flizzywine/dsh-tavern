@@ -15,12 +15,12 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
   restorePresetSnapshot = async chat => chat, adoptConfiguration = chat => chat,
   newChatId = () => 'chat-' + randomUUID(), newSessionId = () => 'session-' + randomUUID() }) {
   const importingGameSaves = new Set()
-  async function importGameSave(args, { file, restoreSnapshots } = {}) {
-    if (!file && (typeof args?.fileB64 !== 'string' || !args.fileB64)) throw new Error('请选择 .dshsave 存档文件')
+  async function importGameSave(args, { file, archive, restoreSnapshots } = {}) {
+    if (!file && !archive && (typeof args?.fileB64 !== 'string' || !args.fileB64)) throw new Error('请选择 .dshsave 存档文件')
     if (file && (await stat(file)).size > GAME_SAVE_LIMITS.maxArchiveBytes) {
       throw new Error('存档文件超过 ' + GAME_SAVE_LIMITS.maxArchiveBytes / 1024 ** 2 + ' MiB')
     }
-    const bytes = file ? await readFile(file) : Buffer.from(args.fileB64, 'base64')
+    const bytes = file ? await readFile(file) : archive ?? Buffer.from(args.fileB64, 'base64')
     const save = openGameSave(bytes, { tavernVersion })
     assertImportableSave(save)
     if (!save.card?.archive && !save.card?.payload && !save.chat.cardDefinitionSnapshot && !await readCard(str(save.chat.cardPath)).catch(() => undefined)) throw new Error('存档包里没有人物卡，本机也没有这张卡，无法导入')
@@ -46,12 +46,13 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
       // Validate before installing resources. Earlier revisions can refer to picture
       // keys from later branches, so index all keys before rewriting the first state.
       await restore(save.chat)
-      const keyMap = sceneSaveKeyMap([save.chat], chatId)
+      const pluginKeys = new Map()
+      const keyMap = sceneSaveKeyMap([save.chat], chatId, { pluginKeys })
       const references = collectSaveReferences([save.chat])
       for (const { state } of save.readRevisions()) {
         assertSaveState(state)
         if (!latestOnly) await restore(state)
-        sceneSaveKeyMap([state], chatId, keyMap)
+        sceneSaveKeyMap([state], chatId, { result: keyMap, indexedChat: save.chat })
         collectSaveReferences([state], references)
         await setImmediate()
       }
@@ -67,7 +68,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         try { replacedRefs.set(attachment.attachmentId, await getAttachments().saveImage({ data: new Uint8Array(attachment.data), mediaType: attachment.mediaType, name: 'imported-save' })) }
         catch { /* An unreadable picture stays a dangling reference, like a deleted file. */ }
       }
-      const content = createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs, keyMap })
+      const content = createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs, keyMap, pluginKeys })
       const { prepare, rename, renameJson } = content
       let written = false, sessionCreated = false, ownership, saved
       const cwd = path.join(dataRoot, 'resources')

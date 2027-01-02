@@ -3,6 +3,7 @@
 // in separate Node processes against that home. DSH_BOOT_MODULE selects a local
 // host dependency tree. The benchmark neither starts a server nor calls a model.
 import assert from 'node:assert/strict'
+import { createReadStream } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
@@ -102,12 +103,19 @@ async function run() {
       agent: { session: { header: { id: sessionId, cwd: meta.cwd }, inheritedEventCount: seed.length, events: seed } },
       dispose: async () => {}
     })
-    const bytes = await readFile(saveFile)
-    action = async () => ({ ...await host.rpc('importGameSave', { fileB64: bytes.toString('base64') }), bytes: bytes.length })
+    if (process.env.BENCH_UPLOAD === '1') {
+      const { createUploads } = await domain('uploads')
+      const { id, size } = await createUploads({ root: dataRoot }).receive(createReadStream(saveFile))
+      action = async () => ({ ...await host.rpc('importGameSave', { uploadId: id }), bytes: size })
+    } else {
+      const bytes = await readFile(saveFile)
+      action = async () => ({ ...await host.rpc('importGameSave', { fileB64: bytes.toString('base64') }), bytes: bytes.length })
+    }
   }
   const delay = monitorEventLoopDelay({ resolution: 10 })
   delay.enable()
   await setTimeout(25)
+  const startRssMiB = Math.round(process.memoryUsage().rss / 1048576)
   const start = performance.now()
   try {
     const result = await action()
@@ -118,7 +126,7 @@ async function run() {
     if (mode === 'save' || mode === 'import') assert.equal(result.revisions, 120)
     console.log(JSON.stringify({ mode, bytes: result.bytes, elapsedMs: Math.round(elapsedMs),
       loopMaxMs: Math.round(delay.max / 1e6), loopP99Ms: Math.round(delay.percentile(99) / 1e6),
-      maxRssMiB: Math.round(process.resourceUsage().maxRSS / 1024), viaUrl: Boolean(result.downloadUrl) }))
+      startRssMiB, maxRssMiB: Math.round(process.resourceUsage().maxRSS / 1024), viaUrl: Boolean(result.downloadUrl) }))
     if (mode === 'import') {
       const { createChatJournalStore } = await domain('chat-journal-store')
       const store = createChatJournalStore({ dataRoot, backgroundSnapshots: false })

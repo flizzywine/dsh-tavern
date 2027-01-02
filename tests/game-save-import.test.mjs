@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { sceneSaveKeyMap } from '../tavern-plugin/lib/domain/scene-save.js'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { buildGameSave, collectSaveRevisions, openGameSave } from '../tavern-plugin/lib/domain/game-save.js'
 import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
@@ -258,4 +259,44 @@ test('损坏的历史在安装资源前被拒绝', async t => {
   const h = await harness(t)
   await assert.rejects(h.run(archive(null, {})), /存档内容不完整/)
   assert.deepEqual(h.calls, [])
+})
+
+test('重复数据块只共享不可变内容，重写长正文、对象键和历史修订不互相污染', async t => {
+  const text = '旧局🌙'.repeat(2048) + 'old-chat/old-session'
+  const chat = { id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/a.json',
+    messages: [{ role: 'assistant', turn: 1, text, swipes: [text], custom: { 'old-chat': text } }] }
+  const archive = buildGameSave({ chat, revisions: [1, 2].map(revision => ({ revision, state: chat })),
+    session: { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] }, tavernVersion: '3.0.1' })
+  const save = openGameSave(archive)
+  save.chat.messages[0].swipes[0] = '修改'
+  const [one, two] = save.readRevisions()
+  assert.equal(one.state.messages[0].swipes[0], text)
+  one.state.messages[0].custom['old-chat'] = ''
+  assert.equal(two.state.messages[0].custom['old-chat'], text)
+  const h = await harness(t)
+  await h.run({}, { archive })
+  assert.equal(h.states.length, 3)
+  for (const state of h.states) assert.equal(state.messages[0].custom['new-chat'], text.replace('old-chat/old-session', 'new-chat/new-session'))
+})
+
+test('插图索引复用相同前缀，改写玩家消息、切换候选和精修分支与逐局计算一致', () => {
+  const current = { id: 'old', messages: [
+    { role: 'assistant', turn: 1, text: '开场' }, { role: 'user', turn: 2, text: '继续' },
+    { role: 'assistant', turn: 2, text: '第二轮', swipeId: 1, swipes: ['a', 'b'] },
+    { role: 'assistant', turn: 3, text: '第三轮' }
+  ] }
+  for (const change of [
+    rows => { rows[1].text = '改写' }, rows => { rows[2].swipes[1] = '替换' },
+    rows => { rows[2].swipeId = 0 }, rows => { rows[2].polishedFrom = '精修' },
+    rows => { rows[0].sourceText = '原文' }, rows => { rows.pop() }
+  ]) {
+    const branch = structuredClone(current)
+    change(branch.messages)
+    const pluginKeys = new Map()
+    const result = sceneSaveKeyMap([current], 'new', { pluginKeys })
+    sceneSaveKeyMap([branch], 'new', { result, indexedChat: current })
+    assert.deepEqual(result, sceneSaveKeyMap([current, branch], 'new'))
+    assert.equal(pluginKeys.size, 3)
+    assert.equal(pluginKeys.get('2\u0000' + computeSceneTarget(current, 2).key), computeSceneTarget({ ...current, id: 'new' }, 2).key)
+  }
 })

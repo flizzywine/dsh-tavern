@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { stripHtmlMarkup } from './html-strip.js'
 import { projectAgentContent } from './runtime-content-projection.js'
-import { ScenePrefixHash } from './scene-prefix-hash.js'
 import { validMessageUid } from './message-uid.js'
 
 // A reply's scene target: the key media of that reply is bound to (plugin pictures, the
@@ -36,7 +35,7 @@ function getScenePrefixHash(chatId, messages, index) {
   let entry = byChatId.get(chatId)
   if (!entry) {
     entry = {
-      hasher: new ScenePrefixHash().update('[' + JSON.stringify(chatId === undefined ? null : chatId) + ',['),
+      hasher: createHash('sha256').update('[' + JSON.stringify(chatId === undefined ? null : chatId) + ',['),
       count: 0,
       snapshots: []
     }
@@ -56,7 +55,7 @@ function getScenePrefixHash(chatId, messages, index) {
   }
   if (!valid) {
     // Non-monotonic index or mutated earlier row: reset cursor cleanly.
-    const fresh = new ScenePrefixHash().update('[' + JSON.stringify(chatId === undefined ? null : chatId) + ',[')
+    const fresh = createHash('sha256').update('[' + JSON.stringify(chatId === undefined ? null : chatId) + ',[')
     const snaps = []
     for (let i = 0; i < index; i++) {
       const item = messages[i]
@@ -93,7 +92,7 @@ export function computeSceneTarget(chat, turn) {
   // appending later rounds or changing variable metadata does not invalidate art.
   const hasher = getScenePrefixHash(chat.id, messages, index)
   const suffix = '],' + JSON.stringify([index, turn, swipeId, sourceDigest]).slice(1)
-  const key = hasher.digest(suffix)
+  const key = hasher.copy().update(suffix).digest('hex')
   return { key, turn: Number(turn), swipeId, sourceDigest, source, ...(validMessageUid(message.messageUid) ? { messageUid: message.messageUid } : {}) }
 }
 

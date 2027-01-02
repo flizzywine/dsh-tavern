@@ -1,5 +1,4 @@
 import { sceneSaveKeyMap } from './scene-save.js'
-import { computeSceneTarget } from './scene-illustration.js'
 import { rebindImportedStage } from './stage-import-rebind.js'
 import { checkpointCompletionRevisions } from './story-checkpoint-revisions.js'
 
@@ -26,15 +25,11 @@ export function assertImportableSave(save) {
 
 
 /** Per-import identity, attachment and history revision mapping; never mutates source states. */
-export function createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs, keyMap = sceneSaveKeyMap([save.chat], chatId) }) {
+export function createGameSaveImportContent(save, {
+  chatId, sessionId, cardPath, replacedRefs, pluginKeys = new Map(),
+  keyMap = sceneSaveKeyMap([save.chat], chatId, { pluginKeys })
+}) {
   const sourceChatId = String(save.chat.id), sourceSessionId = String(save.session.header?.id || save.chat.sessionId)
-  const withRefs = value => {
-    if (Array.isArray(value)) return value.map(withRefs)
-    if (!value || typeof value !== 'object') return value
-    if (typeof value.attachmentId === 'string' && replacedRefs.has(value.attachmentId)) return { ...value, ...replacedRefs.get(value.attachmentId) }
-    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, withRefs(child)]))
-  }
-  // Scene image keys hash the chat id; map the current branch's keys to the new id.
   // All slot keys are SHA-256 hex. Avoid scanning a multi-MB state once per slot.
   const renameSlots = hex => {
     if (hex.length === 64) return keyMap.get(hex) ?? hex
@@ -43,10 +38,33 @@ export function createGameSaveImportContent(save, { chatId, sessionId, cardPath,
     return hex
   }
   const rename = text => {
-    const out = text.split(sourceChatId).join(chatId).split(sourceSessionId).join(sessionId)
-    return keyMap.size ? out.replace(/[a-f0-9]{64,}/g, renameSlots) : out
+    let out = text
+    if (out.includes(sourceChatId)) out = out.split(sourceChatId).join(chatId)
+    if (out.includes(sourceSessionId)) out = out.split(sourceSessionId).join(sessionId)
+    return keyMap.size && out.length >= 64 ? out.replace(/[a-f0-9]{64,}/g, renameSlots) : out
   }
-  const renameJson = value => JSON.parse(rename(JSON.stringify(withRefs(value))))
+  // Imported values are already JSON. Copy containers, including renamed keys,
+  // and scan repeated large strings only once across rollback revisions.
+  const strings = new Map()
+  let cachedChars = 0
+  const renameJson = value => {
+    if (typeof value === 'string') {
+      if (value.length < 1024) return rename(value)
+      if (strings.has(value)) return strings.get(value)
+      const result = rename(value)
+      if (cachedChars + value.length <= 32 * 1024 * 1024) {
+        strings.set(value, result)
+        cachedChars += value.length
+      }
+      return result
+    }
+    if (Array.isArray(value)) return value.map(renameJson)
+    if (!value || typeof value !== 'object') return value
+    if (typeof value.attachmentId === 'string' && replacedRefs.has(value.attachmentId)) {
+      return JSON.parse(rename(JSON.stringify({ ...value, ...replacedRefs.get(value.attachmentId) })))
+    }
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [rename(key), renameJson(child)]))
+  }
   const background = { role: 'background', lifetime: 'chat', status: 'needs-session', sessionId: '', boundary: null }
   const revisionMap = new Map()
   let latestRevision = 0
@@ -99,12 +117,6 @@ export function createGameSaveImportContent(save, { chatId, sessionId, cardPath,
   function recordRevision(sourceRevision, storedRevision) {
     latestRevision = storedRevision
     revisionMap.set(sourceRevision, storedRevision)
-  }
-  const pluginKeys = new Map()
-  for (const message of save.chat.messages || []) {
-    if (message?.role !== 'assistant') continue
-    const turn = Number(message.turn || (message.greeting ? 1 : 0))
-    try { pluginKeys.set(turn + '\u0000' + computeSceneTarget(save.chat, turn).key, computeSceneTarget({ ...save.chat, id: chatId }, turn).key) } catch {}
   }
   return Object.freeze({ prepare, rename, renameJson, recordRevision, pluginKeys, warnings })
 }

@@ -63,7 +63,11 @@ export function readZipEntries(input, { label = 'ZIP', fail = message => { throw
     const dataEnd = dataStart + compressedSize
     if (dataEnd > buffer.length) fail('压缩内容越界')
     const compressed = buffer.subarray(dataStart, dataEnd)
-    const data = method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed, { maxOutputLength: uncompressedSize + 1 })
+    const data = method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed, {
+      // Avoid a second full-size concatenation for multi-MB save node packs.
+      chunkSize: Math.max(16384, Math.min(uncompressedSize + 1, 8 * 1024 * 1024 + 1)),
+      maxOutputLength: uncompressedSize + 1
+    })
     if (data.length !== uncompressedSize) fail('解压长度不一致')
     entries.set(path.posix.normalize(name), data)
   }

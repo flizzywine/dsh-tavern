@@ -293,8 +293,8 @@ export function createTransferChats(deps) {
       }
     }
     let imported
-    try { imported = await importSave({ fileB64: content.toString('base64'), latestOnly: args && args.latestOnly === true },
-      { restoreSnapshots: args?.restoreSnapshots }) }
+    try { imported = await importSave({ latestOnly: args && args.latestOnly === true },
+      { archive: content, restoreSnapshots: args?.restoreSnapshots }) }
     catch (error) { throw new Error('导入「' + title + '」失败：' + messageOf(error)) }
     if (updateChat && imported && imported.chatId && str(args && args.sha256)) {
       try {

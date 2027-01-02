@@ -77,16 +77,28 @@ function unpackValue(value, store) {
   if (Array.isArray(value)) return value.map(item => unpackValue(item, store))
   if (!value || typeof value !== 'object') return value
   const keys = Object.keys(value)
-  if (keys.length === 1 && typeof value.$dshSaveNode === 'string') return unpackValue(parseStored(store.nodes, value.$dshSaveNode), store)
+  if (keys.length === 1 && typeof value.$dshSaveNode === 'string') return unpackValue(parseStored(store.nodes, value.$dshSaveNode, store), store)
   if (keys.length === 1 && typeof value.$dshSaveBlob === 'string') return parseStored(store.blobs, value.$dshSaveBlob)
   const result = {}
   for (const key of keys) result[key] = unpackValue(value[key], store)
   return result
 }
 
-function parseStored(map, id) {
+function parseStored(map, id, store) {
   if (!map.has(id)) throw new Error('存档包缺少数据块：' + id.slice(0, 12))
-  try { return JSON.parse(map.get(id)) } catch { throw new Error('存档包已损坏：数据块无法读取') }
+  // Packed nodes are immutable templates. unpackValue creates fresh containers
+  // on each visit, sharing only primitive values such as long message strings.
+  const entry = map.get(id)
+  if (!Buffer.isBuffer(entry)) return entry.value
+  try {
+    const value = JSON.parse(entry.toString('utf8'))
+    // Bound the template cache even when the package contains mostly unique nodes.
+    if (store && entry.length <= store.remainingCacheBytes) {
+      store.remainingCacheBytes -= entry.length
+      map.set(id, { value })
+    }
+    return value
+  } catch { throw new Error('存档包已损坏：数据块无法读取') }
 }
 
 // One node per line ("<sha256> <json>"; serialized JSON has no raw newlines), a few MB per file.
@@ -222,10 +234,20 @@ export function openGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS 
   if (manifest?.format !== GAME_SAVE_FORMAT) throw new Error('这不是 DSH Tavern 存档包')
   if (!Number.isSafeInteger(manifest.formatVersion) || manifest.formatVersion > GAME_SAVE_FORMAT_VERSION) throw new Error('存档包格式（第 ' + manifest.formatVersion + ' 版）比当前酒馆支持的新，请先更新酒馆再导入')
   if (tavernVersion && newerVersion(manifest.tavernVersion, tavernVersion)) throw new Error('存档由更新版本的酒馆（' + manifest.tavernVersion + '）导出，当前是 ' + tavernVersion + '，请先更新酒馆再导入')
-  const store = { blobs: new Map(), nodes: new Map() }
+  const store = { blobs: new Map(), nodes: new Map(), remainingCacheBytes: 32 * 1024 * 1024 }
   for (const [path, data] of files) {
-    if (path.startsWith('blobs/')) store.blobs.set(path.slice(6, -5), data.toString('utf8'))
-    else if (path.startsWith('nodes/')) for (const line of data.toString('utf8').split('\n')) if (line) store.nodes.set(line.slice(0, 64), line.slice(65))
+    if (path.startsWith('blobs/')) store.blobs.set(path.slice(6, -5), data)
+    else if (path.startsWith('nodes/')) {
+      // Keep byte slices until first use. A substring would retain an entire
+      // decoded pack (including every other revision's messages).
+      let start = 0
+      while (start < data.length) {
+        const newline = data.indexOf(10, start)
+        const end = newline < 0 ? data.length : newline
+        if (end > start) store.nodes.set(data.toString('utf8', start, Math.min(start + 64, end)), data.subarray(start + 65, end))
+        start = end + 1
+      }
+    }
   }
   const state = path => unpackValue(parse(text(path), path), store)
   function* readRevisions() {
@@ -245,7 +267,7 @@ export function openGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS 
     media: parse(text('plugins/media.json'), 'plugins/media.json'),
     attachments: parse(text('plugins/attachments.json'), 'plugins/attachments.json').map(item => ({ attachmentId: item.attachmentId, mediaType: item.mediaType, name: item.name, data: files.get(item.file) }))
   } : null
-  return {
+  const save = {
     manifest, plugins,
     chat: state('chat/current.json'),
     world: files.has('chat/world.json') ? state('chat/world.json') : null,
@@ -257,6 +279,10 @@ export function openGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS 
     script: files.has('script/script.json') ? JSON.parse(text('script/script.json')) : null,
     scene
   }
+  // Only the history roots are read again. The other entries are owned by
+  // the parsed save or by the packed node store.
+  for (const path of files.keys()) if (!path.startsWith('chat/revisions/')) files.delete(path)
+  return save
 }
 
 function newerVersion(left, right) {
