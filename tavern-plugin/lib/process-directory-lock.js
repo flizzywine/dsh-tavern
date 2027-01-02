@@ -36,7 +36,7 @@ async function removeEmpty(lock) {
   }
 }
 
-function exited(pid) {
+export function hasProcessExited(pid) {
   if (!Number.isSafeInteger(pid) || pid <= 0) return false
   try { process.kill(pid, 0); return false }
   catch (error) { return error.code === 'ESRCH' }
@@ -53,7 +53,7 @@ async function recoverLock(lock, busy) {
   for (const name of names) {
     const owner = OWNER.exec(name)
     const pid = owner && Number(owner[1])
-    if (!pid || !exited(pid)) throw busy({ pid })
+    if (!pid || !hasProcessExited(pid)) throw busy({ pid })
   }
   for (const name of names) {
     // A late contender may only unlink the marker it read.

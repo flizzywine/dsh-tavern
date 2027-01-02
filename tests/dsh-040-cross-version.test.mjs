@@ -275,7 +275,7 @@ function createMockHostRuntime({ mode, dataRoot, version }) {
     readCard: async () => ({ name: 'A' }),
     deleteCard: async () => {},
     runtimePresets: { fullSnapshot: async () => null },
-    sceneWorldbookArchive: { importForSave: async () => {}, forgetChat: async () => {}, exportForSave: async () => [] },
+    sceneWorldbookArchive: { importForSave: async () => {}, forgetChat: async () => {}, exportSaveDigests: async () => [] },
     rawWriteChat: async state => ({ ...state, _storageRevision: 1 }),
     conversationRegistry: {
       publish: async saved => { publishedChats.set(saved.id, saved) },
@@ -708,7 +708,7 @@ test('real DSH: import legacy .dshtransfer, resume a turn, and export for older 
     readCard: async () => ({ name: '站台旅人' }),
     deleteCard: async () => {},
     runtimePresets: { fullSnapshot: async () => null },
-    sceneWorldbookArchive: { importForSave: async () => {}, forgetChat: async () => {}, exportForSave: async () => [] },
+    sceneWorldbookArchive: { importForSave: async () => {}, forgetChat: async () => {}, exportSaveDigests: async () => [] },
     rawWriteChat: async state => ({ ...state, _storageRevision: 1 }),
     conversationRegistry: {
       publish: async saved => { publishedChats04.set(saved.id, saved) },

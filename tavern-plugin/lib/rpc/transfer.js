@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { exportSillyTavernMigrationScript, MIGRATION_HELPER_FILENAME } from '../domain/sillytavern-migration-helper.js'
-import { buildTransferManifest, packTransferBundle, readTransferBundleFile, safeTransferFileName, TRANSFER_EXTENSION } from '../domain/transfer-bundle.js'
+import { buildTransferManifest, createTransferBundleWriter, packTransferBundle, readTransferBundleFile, safeTransferFileName, TRANSFER_EXTENSION } from '../domain/transfer-bundle.js'
 import { createTransferAssets } from '../domain/transfer-assets.js'
 import { createTransferCatalog } from '../domain/transfer-catalog.js'
 import { createTransferChats } from '../domain/transfer-chats.js'
@@ -220,10 +220,16 @@ export function createTransferHandlers(deps) {
         runningExports.add(exportId)
         report({ stage: 'start', kind: '', label: '准备中', itemTitle: '', items: 0, total: 0 })
       }
+      let staging, writer
       try {
+        staging = await transferExports?.stage()
+        const file = staging?.file
+        // Preserve the RPC's compression policy, including around the download threshold.
+        if (file) writer = await createTransferBundleWriter(file, { skipPrecompressed: false })
         const collected = await catalog.collect(selection, {
           images: args && args.includeImages !== false,
-          onProgress: exportId ? step => report(step) : null
+          onProgress: exportId ? step => report(step) : null,
+          writeEntry: writer?.addEntry,
         })
         if (!collected.parts.length) throw new Error('请至少选择一个板块')
         const totalDone = lastTotal || collected.parts.reduce(function (sum, part) { return sum + part.items.length }, 0)
@@ -235,7 +241,7 @@ export function createTransferHandlers(deps) {
           source: { tavern: str(TAVERN_PACKAGE_VERSION), platform: process.platform },
           parts: collected.parts
         })
-        const buffer = packTransferBundle({ manifest, files: collected.files })
+        const written = writer ? await writer.finalize(manifest) : null
         const filename = manifest.name + TRANSFER_EXTENSION
         const parts = manifest.parts.map(function (part) {
           return { kind: part.kind, label: part.label, items: part.items.length, bytes: part.bytes }
@@ -243,13 +249,14 @@ export function createTransferHandlers(deps) {
         // Past this size the page downloads by URL instead of carrying base64 through JSON.
         // 文件名放进路径：Android 的 URLUtil.guessFileName 在 DownloadListener 拿不到
         // Content-Disposition 时会退回 URL 最后一段，只写 query 会得到 transfer-export.bin。
-        if (transferExports && buffer.length > STREAM_THRESHOLD_BYTES) {
+        if (written && written.bytes > STREAM_THRESHOLD_BYTES) {
           report({ stage: 'save', kind: 'save', label: '正在生成下载文件', itemTitle: '', items: totalDone, total: totalDone })
-          const stored = await transferExports.put(buffer, filename)
+          const stored = await transferExports.putFile(file, filename)
           return { filename, name: manifest.name,
             downloadUrl: '/api/dsh-tavern/transfer-export/' + encodeURIComponent(filename) + '?token=' + stored.token,
-            bytes: buffer.length, totals: manifest.totals, parts }
+            bytes: stored.bytes, totals: manifest.totals, parts }
         }
+        const buffer = written ? await readFile(file) : packTransferBundle({ manifest, files: collected.files })
         return {
           filename,
           name: manifest.name,
@@ -259,9 +266,14 @@ export function createTransferHandlers(deps) {
           parts
         }
       } finally {
-        if (exportId) {
-          runningExports.delete(exportId)
-          exportProgress.delete(exportId)
+        try {
+          await writer?.abort()
+          await staging?.cleanup()
+        } finally {
+          if (exportId) {
+            runningExports.delete(exportId)
+            exportProgress.delete(exportId)
+          }
         }
       }
     },

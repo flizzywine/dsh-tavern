@@ -29,6 +29,10 @@ function saveReferences(states) {
   return [...refs.values()]
 }
 
+export function collectSaveWorldbookDigests(state, digests) {
+  for (const { digest } of saveReferences([state])) digests.add(digest)
+}
+
 /** Freeze auxiliary setting data before a body is generated. This does not
  * activate entries or add them to the foreground prompt. Equal books share one file. */
 export function createSceneWorldbooks({ store, keepTurns = SCENE_WORLDBOOK_KEEP_TURNS }) {
@@ -118,9 +122,15 @@ export function createSceneWorldbooks({ store, keepTurns = SCENE_WORLDBOOK_KEEP_
     return value?.version === 1 && Array.isArray(value.entries) ? Buffer.from(JSON.stringify(value)) : null
   }
   async function exportForSave(states) {
+    const digests = new Set()
+    for (const state of states) collectSaveWorldbookDigests(state, digests)
+    return await exportSaveDigests(digests)
+  }
+
+  async function exportSaveDigests(digests) {
     return serial(async () => {
       const snapshots = []
-      for (const id of new Set(saveReferences(states).map(ref => ref.digest))) {
+      for (const id of digests) {
         const content = await exportSnapshot(id)
         if (content) snapshots.push({ digest: id, content })
       }
@@ -217,7 +227,7 @@ export function createSceneWorldbooks({ store, keepTurns = SCENE_WORLDBOOK_KEEP_
       if (refs.length) await store.writeJson(refsPath(targetChatId), { version: 1, refs })
     })
   }
-  return { capture, read, exportSnapshot, exportForSave, importForSave, forgetChat, copyRefs }
+  return { capture, read, exportSnapshot, exportForSave, exportSaveDigests, importForSave, forgetChat, copyRefs }
 }
 
 /** Bind only the original bodies. An edited/new swipe must not inherit an

@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { hasProcessExited } from '../process-directory-lock.js'
 
 // 大包导出后落在磁盘等客户端来取。token 就是文件名，元数据放同名 .json，所以服务重启、
 // 页面刷新，或第一次下载被浏览器/内嵌 WebView 打断之后，同一个链接仍能再取一次；
 // 只在过期之后由 sweep 清理。移动端 WebView 不支持下载时，重试不会再撞上 404。
 const TOKEN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const META_SUFFIX = '.json'
+const STAGING = /^staging-(\d+)-[0-9a-f-]{36}$/
 
 export function createTransferExportStore({ root, now = Date.now, ttlMs = 60 * 60 * 1000 }) {
   const dir = path.resolve(root)
@@ -26,13 +28,29 @@ export function createTransferExportStore({ root, now = Date.now, ttlMs = 60 * 6
       await drop(entry)
     }
     // A restart forgets the tokens; leftover files (and their metadata) are collected by age.
-    for (const name of await readdir(dir).catch(() => [])) {
-      if (name.endsWith(META_SUFFIX)) continue
-      if (!TOKEN.test(name)) continue
-      const file = path.join(dir, name)
-      const info = await stat(file).catch(() => null)
-      if (info && at - info.mtimeMs > ttlMs) await drop({ file })
+    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      const file = path.join(dir, entry.name)
+      const staging = entry.isDirectory() && STAGING.exec(entry.name)
+      if (staging) {
+        const info = await stat(file).catch(() => null)
+        // An export can spend longer than the TTL between writes. Only reap a
+        // directory if its owner has exited, including across overlapping servers.
+        if (info && at - info.mtimeMs > ttlMs && hasProcessExited(Number(staging[1]))) {
+          await rm(file, { recursive: true, force: true }).catch(() => {})
+        }
+      } else if (entry.isFile() && TOKEN.test(entry.name) && !entries.has(entry.name)) {
+        const info = await stat(file).catch(() => null)
+        if (info && at - info.mtimeMs > ttlMs) await drop({ file })
+      }
     }
+  }
+
+  /** Reserve a private staging directory on the same volume as download tokens. */
+  async function stage() {
+    await mkdir(dir, { recursive: true })
+    const directory = path.join(dir, `staging-${process.pid}-${randomUUID()}`)
+    await mkdir(directory, { mode: 0o700 })
+    return { file: path.join(directory, 'bundle.zip'), cleanup: () => rm(directory, { recursive: true, force: true }) }
   }
 
   /** Keep a finished bundle until its token expires; returns the token the page puts in its URL. */
@@ -105,5 +123,5 @@ export function createTransferExportStore({ root, now = Date.now, ttlMs = 60 * 6
   timer.unref?.()
   const close = () => { clearInterval(timer); void sweep() }
 
-  return Object.freeze({ put, putFile, take, remove, sweep, close, dir })
+  return Object.freeze({ stage, put, putFile, take, remove, sweep, close, dir })
 }

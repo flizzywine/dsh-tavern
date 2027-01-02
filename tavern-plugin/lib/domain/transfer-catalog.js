@@ -232,13 +232,15 @@ export function createTransferCatalog(deps) {
       }
       return exports
     }
-    function add(kind, label, item, fileName, content) {
+    async function add(kind, label, item, fileName, content) {
       const entry = uniqueEntry(used, 'parts/' + kind + '/' + fileName)
-      const stored = transferItem({ key: item.key, title: item.title, entry, content })
+      const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8')
+      const stored = transferItem({ key: item.key, title: item.title, entry, content: bytes })
       let part = parts.get(kind)
       if (!part) { part = { kind, label, items: [] }; parts.set(kind, part) }
       part.items.push(stored)
-      files.set(entry, Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8'))
+      if (options.writeEntry) await options.writeEntry(entry, bytes)
+      else files.set(entry, bytes)
     }
 
     const cardKeys = selected(selection, 'cards')
@@ -254,7 +256,7 @@ export function createTransferCatalog(deps) {
         const archive = await cardArchives?.packBytes(cardPath, { purpose: 'migration' })
         if (archive) {
           const title = str(cardPreparation.project(workspace).name) || stemOf(cardPath)
-          add('cards', '人物卡', { key: cardPath, title }, stem + '.dshcard', archive)
+          await add('cards', '人物卡', { key: cardPath, title }, stem + '.dshcard', archive)
           finishedItems += 1
           report('cards', '人物卡', 'item', title)
           continue
@@ -265,8 +267,8 @@ export function createTransferCatalog(deps) {
         const text = JSON.stringify(document, null, 2) + '\n'
         // A card with a cover travels as a card PNG (its cover carrying the card), so the cover arrives with it.
         const cover = typeof fileResources.readCardImage === 'function' ? await fileResources.readCardImage(cardPath).catch(() => undefined) : undefined
-        if (isPng(cover)) add('cards', '人物卡', { key: cardPath, title }, stem + '.png', pngWithTextChunks(cover, [pngCardTextChunk('chara', text), pngCardTextChunk('ccv3', text)]))
-        else add('cards', '人物卡', { key: cardPath, title }, stem + '.json', text)
+        if (isPng(cover)) await add('cards', '人物卡', { key: cardPath, title }, stem + '.png', pngWithTextChunks(cover, [pngCardTextChunk('chara', text), pngCardTextChunk('ccv3', text)]))
+        else await add('cards', '人物卡', { key: cardPath, title }, stem + '.json', text)
         finishedItems += 1
         report('cards', '人物卡', 'item', title)
       }
@@ -285,7 +287,7 @@ export function createTransferCatalog(deps) {
         report('worldbooks', '世界书', 'item', row.name || stemOf(row.path))
         const book = await worldBooks.export({ kind: 'standalone', path: row.path })
         const title = book.name || row.name
-        add('worldbooks', '世界书', { key: row.path, title }, safeTransferFileName(stemOf(row.path)) + '.json',
+        await add('worldbooks', '世界书', { key: row.path, title }, safeTransferFileName(stemOf(row.path)) + '.json',
           JSON.stringify(book.document, null, 2) + '\n')
         finishedItems += 1
         report('worldbooks', '世界书', 'item', title)
@@ -305,7 +307,7 @@ export function createTransferCatalog(deps) {
         const title = row.title || stemOf(row.path)
         report('presets', '预设', 'item', title)
         const preset = await presetLibrary.export(row.path)
-        add('presets', '预设', { key: row.path, title },
+        await add('presets', '预设', { key: row.path, title },
           safeTransferFileName(str(preset.name).replace(/\.json$/i, '')) + '.json', preset.text)
         finishedItems += 1
         report('presets', '预设', 'item', title)
@@ -320,7 +322,7 @@ export function createTransferCatalog(deps) {
       ensureWildcardTotal(selected(selection, 'prompts'), 1)
       report('prompts', '系统提示词', 'start')
       const document = await promptDocument()
-      add('prompts', '系统提示词', { key: 'current', title: document.name }, 'system-prompts.json', JSON.stringify(document, null, 2) + '\n')
+      await add('prompts', '系统提示词', { key: 'current', title: document.name }, 'system-prompts.json', JSON.stringify(document, null, 2) + '\n')
       finishedItems += 1
       report('prompts', '系统提示词', 'item', document.name)
     }
@@ -338,7 +340,7 @@ export function createTransferCatalog(deps) {
             minDepth: entry.minDepth === undefined ? null : entry.minDepth, maxDepth: entry.maxDepth === undefined ? null : entry.maxDepth }
         })
       ensureWildcardTotal(regexKeys, scripts.length)
-      if (scripts.length) add('regex', '正则库', { key: 'global', title: scripts.length + ' 条正则' }, 'regex-library.json',
+      if (scripts.length) await add('regex', '正则库', { key: 'global', title: scripts.length + ' 条正则' }, 'regex-library.json',
         JSON.stringify(scripts, null, 2) + '\n')
       finishedItems += regexKeys.includes('*') ? scripts.length : new Set(regexKeys).size
       report('regex', '正则库', 'item', scripts.length ? scripts.length + ' 条正则' : '')
@@ -352,22 +354,25 @@ export function createTransferCatalog(deps) {
         if (part.kind !== 'worldbooks' && part.kind !== 'presets') continue
         for (const item of part.items) bundledResources.set(item.key, item.sha256)
       }
+      const addSave = item => add('chats', '对话与存档', { key: item.key, title: item.title },
+        safeTransferFileName(item.fileName, 'game.dshsave'), item.content)
       const exports = await collectSubItems('chats', '对话与存档', chatKeys, onItem =>
-        chats.collect(chatKeys, { images: options.images !== false, bundledResources, ...(onProgress ? { onItem } : {}) })
+        chats.collect(chatKeys, { images: options.images !== false, bundledResources,
+          onItem: onProgress ? onItem : null, onExport: options.writeEntry ? addSave : null })
       )
-      for (const item of exports) add('chats', '对话与存档', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'game.dshsave'), item.content)
+      for (const item of exports) await addSave(item)
     }
 
     const memoryKeys = selected(selection, 'memory')
     if (memory && memoryKeys.length) {
       const exports = await collectSubItems('memory', '游玩记忆', memoryKeys, () => memory.collect(memoryKeys))
-      for (const item of exports) add('memory', '游玩记忆', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'recalls.json'), item.content)
+      for (const item of exports) await add('memory', '游玩记忆', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'recalls.json'), item.content)
     }
 
     const fontKeys = selected(selection, 'fonts')
     if (fonts && fontKeys.length) {
       const exports = await collectSubItems('fonts', '字体', fontKeys, () => fonts.collect(fontKeys))
-      for (const item of exports) add('fonts', '字体', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'font.zip'), item.content)
+      for (const item of exports) await add('fonts', '字体', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'font.zip'), item.content)
     }
 
     const assetKeys = selected(selection, 'assets')
@@ -375,7 +380,7 @@ export function createTransferCatalog(deps) {
       const exports = await collectSubItems('assets', '素材包与皮肤', assetKeys, onItem =>
         assets.collect(assetKeys, onProgress ? { onItem } : undefined)
       )
-      for (const item of exports) add('assets', '素材包与皮肤', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'asset-pack.zip'), item.content)
+      for (const item of exports) await add('assets', '素材包与皮肤', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'asset-pack.zip'), item.content)
     }
 
     const logKeys = selected(selection, 'logs')
@@ -383,37 +388,37 @@ export function createTransferCatalog(deps) {
       const exports = await collectSubItems('logs', '诊断日志', logKeys, onItem =>
         logs.collect(logKeys, onProgress ? { onItem } : undefined)
       )
-      for (const item of exports) add('logs', '诊断日志', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'logs.zip'), item.content)
+      for (const item of exports) await add('logs', '诊断日志', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'logs.zip'), item.content)
     }
 
     const pluginDataKeys = selected(selection, 'plugin-data')
     if (pluginData && pluginDataKeys.length) {
       const exports = await collectSubItems('plugin-data', '插件数据', pluginDataKeys, () => pluginData.collect(pluginDataKeys))
-      for (const item of exports) add('plugin-data', '插件数据', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'plugin-data.json'), item.content)
+      for (const item of exports) await add('plugin-data', '插件数据', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'plugin-data.json'), item.content)
     }
 
     const skillKeys = selected(selection, 'skills')
     if (skills && skillKeys.length) {
       const exports = await collectSubItems('skills', '写作 Skill', skillKeys, () => skills.collect(skillKeys))
-      for (const item of exports) add('skills', '写作 Skill', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'skill.zip'), item.content)
+      for (const item of exports) await add('skills', '写作 Skill', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'skill.zip'), item.content)
     }
 
     const scriptKeys = selected(selection, 'scripts')
     if (materials && scriptKeys.length) {
       const exports = await collectSubItems('scripts', '剧本', scriptKeys, () => materials.collect(scriptKeys))
-      for (const item of exports) add('scripts', '剧本', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'material.txt'), item.content)
+      for (const item of exports) await add('scripts', '剧本', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'material.txt'), item.content)
     }
 
     const pluginKeys = selected(selection, 'plugins')
     if (plugins && pluginKeys.length) {
       const exports = await collectSubItems('plugins', '插件', pluginKeys, () => plugins.collect(pluginKeys))
-      for (const item of exports) add('plugins', '插件', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'plugin.zip'), item.content)
+      for (const item of exports) await add('plugins', '插件', { key: item.key, title: item.title }, safeTransferFileName(item.fileName, 'plugin.zip'), item.content)
     }
 
     if (wanted(selection, 'settings', 'current')) {
       ensureWildcardTotal(selected(selection, 'settings'), 1)
       report('settings', '酒馆设置', 'start')
-      add('settings', '酒馆设置', { key: 'current', title: '酒馆设置' }, 'tavern-settings.json', JSON.stringify(await settingsDocument(), null, 2) + '\n')
+      await add('settings', '酒馆设置', { key: 'current', title: '酒馆设置' }, 'tavern-settings.json', JSON.stringify(await settingsDocument(), null, 2) + '\n')
       finishedItems += 1
       report('settings', '酒馆设置', 'item', '酒馆设置')
     }
