@@ -347,7 +347,7 @@
 }
 .fork-gal-stage[data-cg-visible] > :is(.fork-performance-over, .fork-performance-flash) { z-index: 1; }
 .fork-live2d-error { position: absolute; top: 12px; left: 12px; margin: 0; padding: 6px 10px; border-radius: 8px; background: var(--fk-current-mediaChip, #16141c); color: #ffb4b4; font: 12px/1.4 var(--fork-font-ui); }
-.fork-gal-box { --box-pad: clamp(14px, 2.2vw, 26px); position: absolute; left: 50%; bottom: clamp(10px, 2.4vh, 24px); width: min(94%, 980px); min-height: clamp(120px, 22%, 190px); box-sizing: border-box; padding: calc(var(--box-pad) + 6px) var(--box-pad) var(--box-pad); transform: translateX(-50%); border: 1px solid rgb(255 255 255 / .14); border-radius: 18px; background: linear-gradient(180deg, var(--gal-box-top), var(--gal-box-plate)); box-shadow: 0 18px 50px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .06);
+.fork-gal-box { --box-pad: clamp(14px, 2.2vw, 26px); position: absolute; left: 50%; bottom: clamp(10px, 2.4vh, 24px); width: min(94%, 980px); min-height: clamp(120px, 22%, 190px); box-sizing: border-box; padding: calc(var(--box-pad) + 6px) var(--box-pad) var(--box-pad); transform: translateX(-50%); border: 1px solid rgb(255 255 255 / .14); border-radius: 18px; background: linear-gradient(180deg, var(--gal-box-top), var(--gal-box-plate)); box-shadow: 0 18px 50px rgb(0 0 0 / .45), inset 0 1px 0 rgb(255 255 255 / .06); contain: layout style;
   /* the dialogue window is an opaque surface-table plate (stage-textbox); decorative layers sit above it. */
   --gal-box-plate: var(--fk-s-stage-textbox-bgSolid); --gal-box-top: color-mix(in srgb, var(--gal-ui-ink) 5%, var(--gal-box-plate)); --gal-box-ink-2: var(--fk-s-stage-textbox-fgMuted); --gal-box-hover: var(--fk-s-stage-textbox-hover);
   --gal-box-speaker: color-mix(in srgb, var(--bubble-color) 22%, var(--gal-box-plate)); --gal-box-spark: color-mix(in srgb, var(--bubble-color) 60%, white);
@@ -384,6 +384,10 @@
 .fork-gal-name .fork-gal-voice[data-state="loading"] { opacity: .45; }
 @keyframes fork-gal-voice-breathe { 50% { scale: 1.12; } }
 .fork-gal-text { min-height: 3.4em; font-size: clamp(15px, 1.35vw, 19px); line-height: 1.75; letter-spacing: .02em; white-space: pre-wrap; text-shadow: 0 1px 2px rgb(0 0 0 / .5); }
+@media (max-width: 720px) {
+  .fork-gal-box { height: clamp(132px, 22%, 184px); min-height: 0; box-shadow: 0 8px 24px rgb(0 0 0 / .35), inset 0 1px 0 rgb(255 255 255 / .06); }
+  .fork-gal-text { max-height: 100%; overflow-y: auto; }
+}
 .fork-gal-box.is-narration .fork-gal-text { color: #e8e2f2; }
 .fork-gal-box.is-thought .fork-gal-text { color: #cfc4e6; font-style: normal; }
 .stage-waiting { color: var(--gal-box-ink-2); }
