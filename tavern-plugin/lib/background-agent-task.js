@@ -2,7 +2,7 @@ import { createHostToolPolicy, presentNativeTools } from './host/tools.js'
 import { backgroundRequestTemperature } from './domain/background-request-temperature.js'
 import { withWorldbookFileInstructions } from './domain/worldbook-virtual-surface.js'
 import { QUERY_LOREBOOK_TOOL } from './domain/foreground-tools.js'
-import { createBackgroundProgress } from './domain/background-progress.js'
+import { BackgroundSessionStop, createBackgroundProgress } from './domain/background-progress.js'
 import { worldbookSnapshot } from './domain/worldbook-snapshot.js'
 import { CARD_SYSTEM_PROMPT_SECTION, cardSystemPromptSnapshot, cardSystemPromptSource } from './domain/card-system-prompt.js'
 import { projectCandidateScriptContext } from './domain/candidate-script-context.js'
@@ -285,6 +285,7 @@ export function traceError(error, traceSessionId, task) {
   const fallback = task === 'settlement' ? '后台状态结算失败' : task === 'plugin' ? '插件后台任务失败'
     : task === 'character-design' ? '人物设计失败' : '后台候选生成失败'
   const wrapped = new Error(str(error && error.message || error) || fallback, { cause: error })
+  if (error instanceof BackgroundSessionStop) wrapped.name = error.name
   wrapped.traceSessionId = traceSessionId
   if (error && typeof error.code === 'string' && error.code) wrapped.code = error.code
   if (error && error.diagnostics && typeof error.diagnostics === 'object') wrapped.diagnostics = error.diagnostics
@@ -840,7 +841,11 @@ export function createBackgroundAgentTask(options) {
     const idleMs = Number.isFinite(Number(input.idleTimeoutMs)) && Number(input.idleTimeoutMs) > 0
       ? Number(input.idleTimeoutMs)
       : options.modelIdleTimeoutMs
-    const progress = createBackgroundProgress({idleMs, onCancel:()=>{state.abandoned=true;agent.cancel?.({kind:'user'})}})
+    let stoppingSession = false
+    const progress = createBackgroundProgress({ idleMs, onCancel: () => {
+      if (!stoppingSession) state.abandoned = true
+      agent.cancel?.({ kind: 'user' })
+    } })
     state.progress=progress
     runtimeInput.signal=input.signal ? AbortSignal.any([input.signal,progress.signal]) : progress.signal
     const removeTaskTools = installTaskTools(state, runtimeInput, agent.session)
@@ -852,9 +857,12 @@ export function createBackgroundAgentTask(options) {
     const pendingRequiredTools = () => requiredPluginTools.filter(name => !completedRequiredTools.has(name))
     const settlementComplete = () => typeof runtimeInput.stopToolsWhen === 'function' && runtimeInput.stopToolsWhen() && pendingRequiredTools().length === 0
     state.pendingRequiredTools = pendingRequiredTools
-    const cancel = () => progress.cancel()
+    const cancel = () => {
+      stoppingSession = input.signal.reason instanceof BackgroundSessionStop
+      progress.cancel()
+    }
     input.signal?.addEventListener('abort', cancel, { once: true })
-    let conversationBoundary
+    let conversationBoundary, taskBoundary
     let firstTaskContext = ''
 
     try {
@@ -941,7 +949,9 @@ export function createBackgroundAgentTask(options) {
       const taskText = ownTaskText ? (typeof input.taskText === 'function' ? input.taskText() : input.taskText)
         : backgroundTaskPrompt({ input, turnContext: scriptContext?.turnContext ?? input.turnContext, worldbook: snapshot, worldbookUpdate, systemUpdate,
           pluginText: [settlementText, candidateText].filter(Boolean).join('\n\n') })
-      if (input.continueOwnConversation || input.ephemeralTurn === true) conversationBoundary = completedBoundary(sessionEvents(agent.session)) ?? -1
+      runtimeInput.signal.throwIfAborted()
+      taskBoundary = completedBoundary(sessionEvents(agent.session)) ?? -1
+      if (input.continueOwnConversation || input.ephemeralTurn === true) conversationBoundary = taskBoundary
       if (!sharedContext && !ownTaskText) {
         for (const message of input.messages || []) agent.followup({ ...message, id: randomUUID(), source: message.source || { kind: 'plugin:dsh-tavern' } })
       } else if (input.fromUser === true) {
@@ -1003,13 +1013,15 @@ export function createBackgroundAgentTask(options) {
         ...(missingRequiredTools.length ? { missingRequiredTools } : {}),
         ...(intermediateText !== undefined ? { intermediateText } : {}) }
     } catch (error) {
-      if (conversationBoundary !== undefined && !state.abandoned) {
+      const rewindBoundary = stoppingSession ? taskBoundary : conversationBoundary
+      if (rewindBoundary !== undefined && !state.abandoned) {
         try {
-          rewindBackgroundSurface(agent.session, conversationBoundary, agent)
+          if (stoppingSession) await agent.whenIdle()
+          rewindBackgroundSurface(agent.session, rewindBoundary, agent)
           await options.flushSession?.(agent.session)
         } catch { state.abandoned = true }
       }
-      throw traceError(error, traceSessionId, input.task)
+      throw traceError(stoppingSession ? input.signal.reason : error, traceSessionId, input.task)
     } finally {
       progress.dispose()
       state.progress=null

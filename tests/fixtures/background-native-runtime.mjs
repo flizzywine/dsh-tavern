@@ -39,7 +39,7 @@ async function resolveOptionalEntry(bootUrl, pkgName) {
   return []
 }
 
-export async function createBackgroundNativeRuntime(bootPath, { systemAppend, resolveModelSelection, beforeModelRequest, modelResponse, residentOptions = {}, setupHost } = {}) {
+export async function createBackgroundNativeRuntime(bootPath, { systemAppend, resolveModelSelection, beforeModelRequest, modelResponse, residentOptions = {}, setupHost, workspace = false, wrapAgents = agents => agents } = {}) {
   const bootUrl = pathToFileURL(bootPath)
   const { boot } = await import(bootUrl.href)
   const { LlmAdapter } = await import(new URL('../../dsh-llm/lib/index.js', bootUrl))
@@ -53,7 +53,16 @@ export async function createBackgroundNativeRuntime(bootPath, { systemAppend, re
   entries.splice(4, 0, ...sessionEntries)
   entries.splice(2, 0, ...toolRuntime)
   entries.push(...workingDirectoryContext)
-  await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + (id === 'dsh-attachment-local' ? '\n  config:\n    dshHome: ' + root : id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '') + '\n').join(''))
+  if (workspace) for (const name of ['dsh-storage', 'dsh-storage-json', 'dsh-storage-domain', 'dsh-workspace']) {
+    entries.push({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href })
+  }
+  const pluginConfig = {
+    'dsh-attachment-local': { dshHome: root },
+    'dsh-session-persistence-jsonl': { root: join(root, 'sessions'), compression: 'none' },
+    'dsh-storage-json': { root: join(root, 'storage') },
+    'dsh-storage-domain': { backend: 'json' }
+  }
+  await writeFile(config, JSON.stringify(entries.map(({ id, url }) => ({ id, name: url, config: pluginConfig[id] }))))
   const ctx = await boot('background-native-test', config)
   ctx.baseUrl = bootUrl.href
   const disposeHost = await setupHost?.(ctx)
@@ -84,12 +93,16 @@ export async function createBackgroundNativeRuntime(bootPath, { systemAppend, re
   const parent = await ctx.agents.create({ sessionId: 'scene-parent', agentOptions: { provider: 'scene-fixture', model: 'fixture-text' } })
   const retirement = createBackgroundSessionRetirement(createProfileDataStore({ dataRoot: root }), { isRunning: id => ctx.agents.get(id)?.status === 'running' })
   const stopRetirementFilter = installRetiredBackgroundFilter(ctx.get('subagents'), retirement, ctx.get('sessionQuery'))
-  const runnerOptions = { retirement, ...residentOptions, systemAppend, resolveModelSelection, agents: ctx.agents, flushSession: session => ctx.sessions.flush(session) }
+  const runnerOptions = { retirement, ...residentOptions, systemAppend, resolveModelSelection, agents: wrapAgents(ctx.agents), flushSession: session => ctx.sessions.flush(session) }
   let runner = createBackgroundAgentRunner(runnerOptions)
   // The runner's idle timers are unref'd: keep the loop alive while a test waits on a stalled model.
   const keepAlive = setInterval(() => {}, 1000)
   return {
     requests,
+    ...(workspace ? {
+      ctx, root, releaseParent: () => parent.dispose(), releaseSessions: (...args) => runner.releaseSessions(...args),
+      cataloguedChildrenOf: ids => runner.cataloguedChildrenOf(ids), forgetNativeChildren: ids => runner.forgetNativeChildren(ids),
+    } : {}),
     runBackground: input => runner.run(input),
     conversation: () => runner.conversation(),
     async backgroundChildren() {

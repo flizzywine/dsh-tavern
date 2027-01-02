@@ -398,7 +398,8 @@ test('gameModeHandoff: autoStart suppression via reserve(), deferAutoStart, and 
   t.after(() => h.stop())
   let targetTavern, consumerTavern
   await h.mountPlugin('card-engine', ctx => { targetTavern = ctx.tavern })
-  const consumerFork = await h.mountPlugin('opening-studio', ctx => { consumerTavern = ctx.tavern })
+  const consumerFork = h.mountPlugin('opening-studio', ctx => { consumerTavern = ctx.tavern })
+  await consumerFork
 
   let finishInit
   const initStarted = new Promise(resolve => {

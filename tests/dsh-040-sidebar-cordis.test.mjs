@@ -199,7 +199,7 @@ test('patches/dsh-better-sidebar@0.36.0.patch: LF line endings, expected file se
     for (const okVer of ['0.3.0-rc.1', '0.3.1', ...previewDshVersions]) {
       assert.equal(satisfiesRangeIncludePrerelease(okVer, range), true, `${key} (${range}) must accept ${okVer}`)
     }
-    for (const badVer of ['0.2.3', '0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.4.1-alpha.2', '0.5.0-alpha.1', '0.5.0']) {
+    for (const badVer of ['0.2.3', '0.4.0-alpha.0', '0.4.0-alpha.3', '0.4.0-rc.3', '0.4.0', '0.4.1-alpha.3', '0.5.0-alpha.1', '0.5.0']) {
       assert.equal(satisfiesRangeIncludePrerelease(badVer, range), false, `${key} (${range}) must reject ${badVer}`)
     }
   }

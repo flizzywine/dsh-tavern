@@ -149,16 +149,17 @@ export function createConversationDeletionWorkflow({
       if (indexSnapshot === undefined) indexSnapshot = await chats.readIndex()
       return indexSnapshot
     }
+    const owns = (id, chat) => ownsBackgroundSession(chat || {}, id, readChatIndex)
     try {
       described = typeof gameFootprint.describeMany === 'function'
-        ? await gameFootprint.describeMany(known.map(item => item.chat), { ownsSession: (id, chat) => ownsBackgroundSession(chat || {}, id, readChatIndex) })
-        : await Promise.all(known.map(item => gameFootprint.describe(item.chat, { ownsSession: id => ownsBackgroundSession(item.chat, id, readChatIndex) })))
+        ? await gameFootprint.describeMany(known.map(item => item.chat), { ownsSession: owns })
+        : await Promise.all(known.map(item => gameFootprint.describe(item.chat, { ownsSession: id => owns(id, item.chat) })))
     } catch (error) { described = null }
     for (let index = 0; described !== null && index < known.length; index++) footprints.set(known[index].chatId, described[index])
     // A batch-wide description can fail on one damaged save; retry per game so the rest still go.
     if (described === null) {
       for (const item of known) {
-        try { footprints.set(item.chatId, await gameFootprint.describe(item.chat, { ownsSession: id => ownsBackgroundSession(item.chat, id, readChatIndex) })) }
+        try { footprints.set(item.chatId, await gameFootprint.describe(item.chat, { ownsSession: id => owns(id, item.chat) })) }
         catch (error) { outcomes.set(item.chatId, { chatId: item.chatId, ok: false, error: String(error?.message || error) }) }
       }
     }
@@ -214,8 +215,77 @@ export function createConversationDeletionWorkflow({
     return { deleted: true }
   }
 
+  function nativeSessionIds(payload) {
+    const raw = Array.isArray(payload?.sessionIds) ? payload.sessionIds : [payload?.sessionId]
+    return [...new Set(raw.filter(id => typeof id === 'string' && id.trim()))]
+  }
+
+  async function findActiveForegroundChats(sessionIds) {
+    const ids = new Set(sessionIds)
+    const candidates = new Set()
+    const sources = await Promise.allSettled([chats.readLinks?.(), chats.readIndex()])
+    for (const result of sources) {
+      if (result.status === 'rejected') logger.warn('dsh-tavern: 查找待停止的游戏失败', result.reason)
+    }
+    for (const id of ids) candidates.add(sources[0].value?.[id])
+    for (const row of sources[1].value?.chats || []) {
+      if (ids.has(row.sessionId)) candidates.add(row.id)
+    }
+    const matched = []
+    for (const id of candidates) {
+      if (typeof id !== 'string' || !id || deletedChatIds.has(id)) continue
+      try {
+        const chat = await readChatForDeletion(id)
+        if (ids.has(chat?.sessionId)) matched.push(chat)
+      } catch (error) {
+        logger.warn('dsh-tavern: 读取待停止的游戏失败', id, error?.message || error)
+      }
+    }
+    return matched
+  }
+
+  async function handleWorkspaceSessionStop(payload) {
+    const ids = nativeSessionIds(payload)
+    if (!ids.length) return { stoppedChatIds: [] }
+    const settled = Promise.resolve().then(async () => {
+      const matched = await findActiveForegroundChats(ids)
+      await Promise.all(matched.map(async chat => {
+        try { sessions.cancelBackgroundWork?.(chat.sessionId) }
+        catch (error) { logger.warn('dsh-tavern: 停止游戏后台工作失败', chat.id, error?.message || error) }
+        try { await sessions.cancelSettlement(chat.id) }
+        catch (error) { logger.warn('dsh-tavern: 停止游戏结算失败', chat.id, error?.message || error) }
+      }))
+      return matched
+    }).catch(error => {
+      logger.warn('dsh-tavern: 查找待停止的游戏失败', error?.message || error)
+      return []
+    })
+    try {
+      await sessions.releaseSessions?.(ids, { holdUntil: settled, onLateChildren: gameFootprint.deferOrphanedChildren })
+    } catch (error) {
+      logger.warn('dsh-tavern: 释放已停止会话的后台句柄失败', error?.message || error)
+    }
+    const matched = await settled
+    return { stoppedChatIds: matched.map(chat => chat.id) }
+  }
+
+  // The host sends IDs of removed native sessions, with no authorization to
+  // delete Tavern data. Only finish native child cleanup outside its snapshot.
+  async function handleWorkspaceSessionDeleted(payload) {
+    const ids = new Set(nativeSessionIds(payload))
+    if (!ids.size) return
+    // A child may have finished between the host's snapshot and the stop
+    // dispatch, in which case it no longer has an in-flight execution.
+    const children = sessions.cataloguedChildrenOf?.(ids)
+    if (children?.length) await gameFootprint.deferOrphanedChildren(children)
+    sessions.forgetNativeChildren?.(ids)
+    await gameFootprint.processDeferredDeletions({ orphanedParents: ids })
+  }
+
   return {
     deleteChat, deleteChats, loadPending, resumePending: journal.resumePending,
     isSessionDeleted: sessionId => deletedSessionIds.has(sessionId),
+    handleWorkspaceSessionStop,
+    handleWorkspaceSessionDeleted,
   }
 }

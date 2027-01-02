@@ -43,7 +43,13 @@ export function createGameFootprint({
     if (path.isAbsolute(relative)) return null
     const [project, id, ...rest] = relative.split(path.sep)
     if (!project || project === '..' || !safeName(id || '') || rest.length || item?.sessionId && item.sessionId !== id) return null
-    return { path: resolved, sessionId: id, ...(typeof item?.identity === 'string' ? { identity: item.identity } : {}) }
+    const target = { path: resolved, sessionId: id, ...(typeof item?.identity === 'string' ? { identity: item.identity } : {}) }
+    if (item?.orphan) {
+      const { parentSession, createdAt } = item.orphan
+      if (!safeName(str(parentSession)) || parentSession === id || !Number.isFinite(createdAt)) return null
+      target.orphan = { parentSession, createdAt }
+    }
+    return target
   }
 
   async function directoryIdentity(directory) {
@@ -60,12 +66,25 @@ export function createGameFootprint({
   }
 
   async function verifyNativeLocation(persistence, target, legacy) {
-    const snapshot = await persistence.stat(target.sessionId)
+    let snapshot
+    try { snapshot = await persistence.stat(target.sessionId) }
+    catch (error) {
+      if (error?.code === 'ENOENT' && !(await directoryIdentity(target.path))) return false
+      throw error
+    }
+    if (!snapshot && !(await directoryIdentity(target.path))) return false
     const location = snapshot?.location ?? (legacy && snapshot?.header ? await persistence.locate(snapshot.header) : null)
     if (snapshot?.header?.id !== target.sessionId || location?.kind !== 'jsonl' || typeof location.path !== 'string' ||
         !path.isAbsolute(location.path) || path.dirname(path.resolve(location.path)) !== target.path) {
       throw new Error('宿主无法确认待删除的原生会话目录：' + target.sessionId)
     }
+    if (target.orphan) {
+      const { parentSession, createdAt } = target.orphan
+      if (snapshot.header.origin !== 'subagent' || snapshot.header.parentSession !== parentSession ||
+        snapshot.header.createdAt !== createdAt) return false
+      if (await persistence.stat(parentSession)) return false
+    }
+    return true
   }
 
   async function removeNativeSession(target) {
@@ -77,15 +96,22 @@ export function createGameFootprint({
     if (actual !== target.identity) return false
     const persistence = getSessionPersistence()
     if (!persistence) throw new Error('宿主会话存储尚未就绪')
-    const legacy = allowLegacySessionDeletion && typeof persistence.locate === 'function' &&
+    const legacy = !target.orphan && allowLegacySessionDeletion && typeof persistence.locate === 'function' &&
       !('reserveDeletion' in persistence) && !('capabilities' in persistence)
     if (!legacy) {
-      return await deleteReservedSession(persistence, target.sessionId, async () => {
-        await verifyNativeLocation(persistence, target, false)
-        return await directoryIdentity(target.path) === target.identity
-      })
+      try {
+        return await deleteReservedSession(persistence, target.sessionId, async () => {
+          if (!await verifyNativeLocation(persistence, target, false)) return false
+          return await directoryIdentity(target.path) === target.identity
+        })
+      } catch (error) {
+        if ((error?.code === 'ENOENT' || error?.code === 'SESSION_NOT_FOUND') && !(await directoryIdentity(target.path))) {
+          return false
+        }
+        throw error
+      }
     }
-    await verifyNativeLocation(persistence, target, true)
+    if (!await verifyNativeLocation(persistence, target, true)) return false
     if (await directoryIdentity(target.path) !== target.identity) return false
     await rm(target.path, { recursive: true, force: true })
     return true
@@ -97,16 +123,24 @@ export function createGameFootprint({
 
   // Native sessions are stored under a directory derived from their working directory,
   // which differs between installs and old versions; find each id in every project.
-  async function nativeSessionDirectories(ids) {
+  async function nativeSessionDirectories(ids, { strict = false } = {}) {
     const wanted = new Set(ids.filter(safeName))
     if (!wanted.size) return []
     let projects
-    try { projects = await listDirectory(sessionsRoot, { withFileTypes: true }) } catch { return [] }
+    try { projects = await listDirectory(sessionsRoot, { withFileTypes: true }) }
+    catch (error) {
+      if (strict && error.code !== 'ENOENT') throw error
+      return []
+    }
     const found = []
     for (const project of projects) {
       if (!project.isDirectory()) continue
       let entries
-      try { entries = await listDirectory(path.join(sessionsRoot, project.name), { withFileTypes: true }) } catch { continue }
+      try { entries = await listDirectory(path.join(sessionsRoot, project.name), { withFileTypes: true }) }
+      catch (error) {
+        if (strict && error.code !== 'ENOENT') throw error
+        continue
+      }
       for (const entry of entries) {
         if (!entry.isDirectory() || !wanted.has(entry.name)) continue
         const directory = path.join(sessionRoot, project.name, entry.name)
@@ -232,13 +266,27 @@ export function createGameFootprint({
       return JSON.stringify([...new Map(targets.map(target => [JSON.stringify(target), target])).values()])
     })
   }
-  async function processDeferredDeletions() {
+  async function deferOrphanedChildren(children) {
+    const persistence = getSessionPersistence()
+    if (typeof persistence?.reserveDeletion !== 'function' || persistence.capabilities?.()?.delete !== true) return
+    const byId = new Map(children.map(header => [header.id, header]))
+    const directories = await nativeSessionDirectories([...byId.keys()], { strict: true })
+    await deferSessionDeletion(directories.map(directory => {
+      const { parentSession, createdAt } = byId.get(directory.sessionId)
+      return { ...directory, orphan: { parentSession, createdAt } }
+    }))
+  }
+  async function processDeferredDeletions({ orphanedParents } = {}) {
     let removed = 0
     await pendingFiles.update(pendingPath, async raw => {
       const remaining = []
       for (const entry of pendingItems(raw)) {
         const target = nativeTarget(entry)
         if (!target) continue
+        if (orphanedParents && !orphanedParents.has(target.orphan?.parentSession)) {
+          remaining.push(target)
+          continue
+        }
         try { if (await removeNativeSession(target)) removed++ }
         catch { remaining.push(target) }
       }
@@ -301,5 +349,5 @@ export function createGameFootprint({
     if (deferItems.length) await deferSessionDeletion(deferItems)
     return { removed, deferred, missing }
   }
-  return Object.freeze({ describe, describeMany, removeLeftovers, readSceneFiles, readSceneWorldbook, deferSessionDeletion, processDeferredDeletions, sweepDeletedGameImages, purgeRetiredSessions })
+  return Object.freeze({ describe, describeMany, removeLeftovers, readSceneFiles, readSceneWorldbook, deferSessionDeletion, deferOrphanedChildren, processDeferredDeletions, sweepDeletedGameImages, purgeRetiredSessions })
 }

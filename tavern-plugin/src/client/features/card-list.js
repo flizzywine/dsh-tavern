@@ -15,7 +15,7 @@
 
 		function isMissingSessionArchiveError(error) {
 			const message = String(error && error.message || error || "").toLowerCase();
-			return message.indexOf("session-not-found") >= 0 || (message.indexOf("cannot archive session") >= 0 && message.indexOf("no such session") >= 0);
+			return (error?.rpcError?.code || error?.code) === "session/not-found" || message.includes("session-not-found") || (message.includes("cannot archive session") && message.includes("no such session"));
 		}
 
 		// Stop Tavern work first, then archive the DSH session, then remove the record;
@@ -101,7 +101,7 @@
 			const counts = new Map();
 			for (const entry of chats) { const key = tavernCardPathKey(entry.cardPath); counts.set(key, { name: entry.cardName || key, count: (counts.get(key)?.count || 0) + 1 }); }
 			const lines = paths.length > 1 ? "\n\n" + Array.from(counts.values()).slice(0, 20).map(item => (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.aacc88af", { p0: item.name, p1: item.count }) : ("• " + item.name + "：" + item.count + " 个"))).join("\n") + (counts.size > 20 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.801288a5", { p0: counts.size }) : ("\n……共 " + counts.size + " 张卡")) : "") : "";
-			const accepted = await askConfirm((paths.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.80db9373", { p0: counts.size }) : ("所选人物卡中有 " + counts.size + " 张")) : (globalThis.__dshTavernT?.("common.44fd2492") ?? "这张人物卡")) + (globalThis.__dshTavernT?.("cardList.e2698ec3") ?? "还有 ") + chats.length + (globalThis.__dshTavernT?.("cardList.26b3a3db") ?? " 个游玩记录，要一起彻底删除吗？") + lines + (globalThis.__dshTavernT?.("cardList.a3afd9d5") ?? "\n\n此操作不可撤销。"), { confirmText: (globalThis.__dshTavernT?.("cardList.e6ac1714") ?? "一起彻底删除"), cancelText: (globalThis.__dshTavernT?.("cardList.e7177ec5") ?? "保留游玩记录") });
+			const accepted = await askConfirm((paths.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.80db9373", { p0: counts.size }) : ("所选人物卡中有 " + counts.size + " 张")) : (globalThis.__dshTavernT?.("common.44fd2492") ?? "这张人物卡")) + (globalThis.__dshTavernT?.("cardList.e2698ec3") ?? "还有 ") + chats.length + (globalThis.__dshTavernT?.("cardList.26b3a3db") ?? " 个游玩记录，要一起彻底删除吗？") + lines + (globalThis.__dshTavernT?.("cardList.a5b34372") ?? "\n\n这些游玩记录的酒馆存档、插件数据和媒体也会永久删除。"), { confirmText: (globalThis.__dshTavernT?.("cardList.e6ac1714") ?? "一起彻底删除"), cancelText: (globalThis.__dshTavernT?.("cardList.e7177ec5") ?? "保留游玩记录") });
 			return accepted ? chats : [];
 		}
 

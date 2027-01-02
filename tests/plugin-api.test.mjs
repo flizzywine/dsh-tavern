@@ -218,13 +218,14 @@ test('卡片插件不能访问剧本库和其他人物卡的对局，writingRefe
   await assert.rejects(otherPlugin.searchScriptSource({ path: source, selection: 'best-match' }), { code: 'TAVERN_PLUGIN_SCOPE' })
   await assert.rejects(otherPlugin.getGameCardId({ gameId: 'other' }), { code: 'TAVERN_PLUGIN_SCOPE' })
 
-  const fiber = await h.root.plugin({
+  const fiber = h.root.plugin({
     name: 'writing-ref-plugin',
     inject: ['tavern'],
     apply(ctx) {
       ctx.tavern.turnSection({ name: 'ref', writingReference: true, text: () => '本轮范文参考' })
     }
   })
+  await fiber
   const [section] = await h.api.turnContext({ gameId: 'one', turn: 2, storyTurn: 2, input: '继续' })
   assert.equal(section.writingReference, true)
   assert.equal(section.text, '本轮范文参考')
@@ -294,7 +295,7 @@ test('压缩策略受卡片授权、插件生命周期和回调边界约束', { 
   })
   const { compactionPolicies } = h.api
   assert.equal(await compactionPolicies.forGame('game-1'), null)
-  const fiber = await h.root.plugin({ name: 'card-compaction', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'card-compaction', inject: ['tavern'], apply(ctx) {
     assert.equal(ctx.tavern.capabilities.compactionPolicy, 1)
     assert.throws(() => ctx.tavern.compactionPolicy({}), /resolve/)
     revoke = ctx.tavern.compactionPolicy({ resolve({ gameId }) {
@@ -304,6 +305,7 @@ test('压缩策略受卡片授权、插件生命周期和回调边界约束', { 
     } })
     assert.throws(() => ctx.tavern.compactionPolicy({ resolve() {} }), /已注册/)
   } })
+  await fiber
   const policy = { foreground: { mode: 'off' }, background: { mode: 'rounds', rounds: 3 } }
   response = () => policy
   assert.deepEqual(await compactionPolicies.forGame('game-1'), policy)
@@ -367,7 +369,7 @@ test('历史策略受卡片授权、插件生命周期和回调边界约束', { 
   })
   const { historyPolicies } = h.api
   assert.equal(await historyPolicies.forGame('game-1'), null)
-  const fiber = await h.root.plugin({ name: 'card-history', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'card-history', inject: ['tavern'], apply(ctx) {
     assert.equal(ctx.tavern.capabilities.historyPolicy, 1)
     assert.throws(() => ctx.tavern.historyPolicy({}), /resolve/)
     revoke = ctx.tavern.historyPolicy({ resolve({ gameId }) {
@@ -377,6 +379,7 @@ test('历史策略受卡片授权、插件生命周期和回调边界约束', { 
     } })
     assert.throws(() => ctx.tavern.historyPolicy({ resolve() {} }), /已注册/)
   } })
+  await fiber
   const policy = { rounds: 2, includeSummary: false }
   response = () => policy
   assert.deepEqual(await historyPolicies.forGame('game-1'), policy)
@@ -467,11 +470,12 @@ test('历史策略与压缩策略独立注册、独立解析，同一插件可�
 test('插件 Guide 与本局手动 Guide 一起进入正文、候选和舞台；卸载后移除', { skip: !cordis }, async t => {
   const h = await harness(t, { cardScope: async () => new Map([['other-card', { cards: ['/cards/other.json'] }]]),
     cardPathOf: async () => '/cards/a.json' })
-  const director = await h.root.plugin({ name: 'story-director', inject: ['tavern'], apply({ tavern }) {
+  const director = h.root.plugin({ name: 'story-director', inject: ['tavern'], apply({ tavern }) {
     tavern.guideSource({ name: 'direction', text: ({ gameId, turn, storyTurn }) =>
       '导演指引 ' + gameId + (storyTurn ? ` #${storyTurn}` : turn ? ` #${turn}` : '') })
     tavern.guideSource({ name: 'invalid', text: '<% 不执行模板 %>' })
   } })
+  await director
   await h.root.plugin({ name: 'other-card', inject: ['tavern'], apply({ tavern }) {
     tavern.guideSource({ name: 'direction', text: '另一张卡的指引' })
   } })
@@ -605,7 +609,8 @@ test('STcontext 配置就绪后接管发送和重生成，停用后回退宿主�
   const host = { mode: 'host', provider: '', hostRegex: false }
   const panel = patch => h.api.callHandler('dsh-tavern-stcontext/body-generation-defaults', patch)
   assert.deepEqual(await controller.prepare(gameId), host)
-  const plugin = await h.root.plugin(stcontext)
+  const plugin = h.root.plugin(stcontext)
+  await plugin
   assert.deepEqual(await panel({}), { mode: 'plugin-direct', hostRegex: false })
   assert.deepEqual(await controller.prepare(gameId), host)
   config.hostPreset = 'fixture'
@@ -646,7 +651,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   })
   let tavern
   const seen = []
-  const fiber = await h.root.plugin({ name: 'card-provider', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'card-provider', inject: ['tavern'], apply(ctx) {
     tavern = ctx.tavern
     ctx.tavern.mvuSettlementProvider({ name: 'state', settle: async input => {
       seen.push(input)
@@ -654,6 +659,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
       return { operations: [{ op: 'replace', path: '/stat_data/hp', valueJson: '2' }] }
     } })
   } })
+  await fiber
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
   assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, gameModeAgentConversation: 1, gameModeHandoff: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, playerAction: 1, worldbookStrategy: 1,
@@ -684,9 +690,11 @@ test('provider APIs：未绑定、多候选與迟到卸载结果均不接管；�
   const slow = new Promise(resolve => { resolveSlow = resolve })
   const fibers = []
   for (const name of ['one-provider', 'two-provider']) {
-    fibers.push(await h.root.plugin({ name, inject: ['tavern'], apply(ctx) {
+    const fiber = h.root.plugin({ name, inject: ['tavern'], apply(ctx) {
       ctx.tavern.mvuSettlementProvider({ name: 'state', settle: () => name === 'one-provider' ? slow : null })
-    } }))
+    } })
+    await fiber
+    fibers.push(fiber)
   }
   await tick()
   const input = { gameId: 'game-1', turn: 3, textVersion: 'v1' }
@@ -709,10 +717,10 @@ test('provider APIs：取消信号终止正在等待的插件回调', { skip: !c
     cardScope: async () => new Map([['cancel-provider', { cards: ['/cards/a.json'] }]]),
     cardPathOf: async () => '/cards/a.json', readPendingTurn: async () => turnMaterial()
   })
-  let fiber
-  await h.root.plugin({ name: 'cancel-provider', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'cancel-provider', inject: ['tavern'], apply(ctx) {
     ctx.tavern.mvuSettlementProvider({ name: 'wait', settle: () => new Promise(() => {}) })
-  } }).then(value => { fiber = value })
+  } })
+  await fiber
   await tick()
   const controller = new AbortController()
   const pending = h.api.mvuProvider({ gameId: 'game-1', turn: 3, signal: controller.signal })
@@ -733,13 +741,13 @@ test('MVU provider：decline为null，异常保持为异常，正文版本变化
     cardPathOf: async () => '/cards/a.json',
     readPendingTurn: async () => latest
   })
-  let fiber
-  fiber = await h.root.plugin({ name: 'version-provider', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'version-provider', inject: ['tavern'], apply(ctx) {
     ctx.tavern.mvuSettlementProvider({ name: 'state', settle(input) {
       resolveStarted(input.textVersion)
       return settleNow()
     } })
   } })
+  await fiber
   await tick()
   const input = { gameId: 'game-1', turn: 3 }
   assert.equal(await h.api.mvuProvider(input), null, 'null is an intentional decline')
@@ -759,11 +767,12 @@ test('tavern 服务：按调用插件识别归属，插件卸载后自动撤销�
   const h = await harness(t)
   const seen = []
   let tavern
-  const fiber = await h.root.plugin({ name: 'image-plugin', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'image-plugin', inject: ['tavern'], apply(ctx) {
     tavern = ctx.tavern
     ctx.tavern.onTurnSettled(turn => seen.push(turn))
     ctx.tavern.promptSection({ name: 'rules', text: ({ gameId }) => '为 ' + gameId + ' 配图' })
   } })
+  await fiber
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
   await h.api.turnSettled('game-1')
@@ -835,7 +844,7 @@ test('tavern 服务 v2：本轮上下文、世界书来源、结算说明与结�
   const calls = []
   let enabled = true
   let tavern
-  const fiber = await h.root.plugin({ name: 'memory-plugin', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'memory-plugin', inject: ['tavern'], apply(ctx) {
     tavern = ctx.tavern
     ctx.tavern.turnSection({ name: 'state', text: ({ gameId, turn, input }) => '【当前状态】' + gameId + '/' + turn + '/' + input })
     ctx.tavern.turnSection({ name: 'broken', text: () => { throw new Error('boom') } })
@@ -846,6 +855,7 @@ test('tavern 服务 v2：本轮上下文、世界书来源、结算说明与结�
       enabledFor: async ({ gameId }) => enabled && gameId === 'game-1',
       execute: async ({ gameId, turn, arguments: args }) => { calls.push([gameId, turn, args.text]); if (args.text === 'bad') throw new Error('写入失败'); return { ok: true } } })
   } })
+  await fiber
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
   assert.throws(() => tavern.settlementTool({ name: 'posture_submit', description: 'x', parameters: { type: 'object' }, execute() {} }), /Tavern 自己的工具/)
@@ -1076,10 +1086,11 @@ test('正文切分：标记换成插件元素，锚点媒体放在所在段落�
 
 test('tavern 服务：handle 注册的处理函数供浏览器侧 callHost 调用，插件卸载后撤销', { skip: !cordis }, async t => {
   const h = await harness(t)
-  const fiber = await h.root.plugin({ name: 'drawer', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'drawer', inject: ['tavern'], apply(ctx) {
     ctx.tavern.handle('drawer/draw', async ({ gameId, turn }) => ({ gameId, turn, ok: true }))
     ctx.tavern.handle('drawer/fail', async () => { throw new Error('出错了') })
   } })
+  await fiber
   await tick()
   assert.deepEqual(await h.api.callHandler('drawer/draw', { gameId: 'game-1', turn: 3 }), { gameId: 'game-1', turn: 3, ok: true })
   await assert.rejects(h.api.callHandler('drawer/fail', {}), /出错了/)
@@ -1259,7 +1270,8 @@ test('人物卡库、改卡、工具可见范围与 Skill：插件不用读写 T
     }
   })
   let tavern
-  const fiber = await h.root.plugin({ name: 'wrongbook', inject: ['tavern'], apply(ctx) { tavern = ctx.tavern } })
+  const fiber = h.root.plugin({ name: 'wrongbook', inject: ['tavern'], apply(ctx) { tavern = ctx.tavern } })
+  await fiber
   await tick()
 
   assert.deepEqual(await tavern.listCards(), [
@@ -1318,9 +1330,10 @@ test('registerTool 统一注册插件工具与元信息，并在插件卸载或�
   const h = await harness(t, { isControlledTool: name => name === 'tavern_read_variables', toolInstructions: true })
   h.root.provide('tools', mockTools)
   let tavern
-  const fiber = await h.root.plugin({ name: 'dice-unified', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'dice-unified', inject: ['tavern'], apply(ctx) {
     tavern = ctx.tavern
   } })
+  await fiber
   await tick()
 
   assert.throws(() => tavern.registerTool({ name: 'tavern_read_variables', execute: async () => 'no' }), /插件自己/)
@@ -1383,13 +1396,14 @@ test('配音渠道：插件注册的渠道带上归属并通知语音服务接�
   let changes = 0
   const h = await harness(t, { speechProvidersChanged: () => { changes++ }, synthesizeSpeech: async (sessionId, line) => { lines.push([sessionId, line]); return line.narration ? { skip: true, reason: 'narration' } : { url: 'audio:t1', mediaType: 'audio/wav' } } })
   let tavern
-  const fiber = await h.root.plugin({ name: 'edge-tts', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'edge-tts', inject: ['tavern'], apply(ctx) {
     tavern = ctx.tavern
     ctx.tavern.speechProvider({ id: 'edge', label: 'Edge 朗读', voices: ['zh-CN-XiaoxiaoNeural'], synthesize: async ({ text }) => {
       if (text === 'boom') throw new Error('服务挂了')
       return { data: new Uint8Array([1]), mediaType: 'audio/mpeg' }
     } })
   } })
+  await fiber
   await tick()
   const [entry] = h.api.speechProviders()
   assert.equal(entry.id, 'edge-tts/edge')
@@ -1415,7 +1429,7 @@ test('价格提供方：getModelPricing 问插件报价，没有提供方就不�
   assert.equal((await settings.getModelPricing({ sessionId: 'game-1' })).available, false, 'no provider, no figure')
   const seen = []
   let tavern
-  const fiber = await h.root.plugin({ name: 'gateway-prices', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'gateway-prices', inject: ['tavern'], apply(ctx) {
     tavern = ctx.tavern
     ctx.tavern.pricingProvider({ quote(selection) {
       seen.push(selection)
@@ -1425,6 +1439,7 @@ test('价格提供方：getModelPricing 问插件报价，没有提供方就不�
       return { available: true, rates: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } }
     } })
   } })
+  await fiber
   await tick()
   assert.equal(tavern.capabilities.pricingProvider, 1)
   assert.deepEqual(await settings.getModelPricing({ sessionId: 'game-1' }), { available: true, rates: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 } })
@@ -1581,11 +1596,12 @@ test('skillSource：插件登记自己的 Skill 目录，卸载时撤销；卡�
     addSkillRoot: entry => { roots.push(entry); return () => roots.splice(roots.indexOf(entry), 1) },
     cardScope: async () => new Map([['card-own', { cards: ['cards/b.json'] }]])
   })
-  const fiber = await h.root.plugin({ name: 'director', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'director', inject: ['tavern'], apply(ctx) {
     assert.throws(() => ctx.tavern.skillSource({ dir: 'skills' }), /绝对路径/)
     assert.throws(() => ctx.tavern.skillSource({ dir: '/x', role: 'image' }), /role/)
     ctx.tavern.skillSource({ dir: '/plugins/director/skills', role: 'background' })
   } })
+  await fiber
   await h.root.plugin({ name: 'card-own', inject: ['tavern'], apply(ctx) { ctx.tavern.skillSource({ dir: '/plugins/own/skills' }) } })
   await tick()
   assert.deepEqual(roots, [{ owner: 'director', dir: resolvePath('/plugins/director/skills'), role: 'background' }])
@@ -2021,17 +2037,18 @@ test('tavern.job 的 needs：等别的插件任务这一轮做完再跑，读到
 test('managed mods wait for their optional host and rebind after stage restart', {skip:!cordis}, async t => {
   const h = await harness(t)
   let active=0, registrations=0
-  const mod=await h.root.plugin({name:'optional-mod',inject:['tavern'],apply(ctx){
+  const mod=h.root.plugin({name:'optional-mod',inject:['tavern'],apply(ctx){
     ctx.get('tavern').registerMod({id:'test.mod'}, {})
   }})
+  await mod
   await tick()
   const install=()=>h.root.plugin({name:'optional-mod-host',apply(ctx){
     ctx.provide('tavernManagedModules',{apiVersion:1,register(){active++;registrations++;return()=>{active--}}})
   }})
-  const first=await install();await tick()
+  const first=install();await first;await tick()
   assert.equal(active,1)
   await first.dispose();await tick();assert.equal(active,0)
-  const second=await install();await tick();assert.equal(active,1);assert.equal(registrations,2)
+  const second=install();await second;await tick();assert.equal(active,1);assert.equal(registrations,2)
   await mod.dispose();await tick();assert.equal(active,0)
   await second.dispose()
 })
@@ -2039,9 +2056,10 @@ test('managed mods wait for their optional host and rebind after stage restart',
 
 test('正文生成器通过 Cordis 注册、按卡隔离，卸载后停止可用性', { skip: !cordis }, async t => {
   const h = await harness(t, { cardScope: async () => new Map([['body-plugin', { cards: ['/cards/a.json'] }]]), cardPathOf: async () => '/cards/a.json' })
-  const fiber = await h.root.plugin({ name: 'body-plugin', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'body-plugin', inject: ['tavern'], apply(ctx) {
     ctx.tavern.bodyGenerator({ name: 'body', title: '正文', generate: async ({ materials }) => { materials.input.raw = 'changed'; return { text: '完整正文' } } })
   } })
+  await fiber
   await tick()
   const list = await h.api.bodyGenerators.list('game-1')
   assert.deepEqual(list.map(item => item.id), ['body-plugin:body'])
@@ -2080,11 +2098,12 @@ test('owner-bound read declarations revoke snapshots on update, unregister and f
   let a, b, service
   const definition = enabled => ({ sources: [{ name: 'raw', readRaw: async context => { seen.push(context); return 'raw' } }],
     authorize: ({ sessionId, consumer, scope }) => enabled && sessionId === 'game-1' && consumer.id === 'worker' && scope.contact === 'actor-7' })
-  const first = await h.root.plugin({ name: 'reader-a', inject: ['tavern'], apply(ctx) {
+  const first = h.root.plugin({ name: 'reader-a', inject: ['tavern'], apply(ctx) {
     service = ctx.tavern
     a = service.readCapability({ name: 'archive', ...definition(true) })
     assert.throws(() => service.readCapability({ name: 'archive', ...definition(true) }), /already registered/)
   } })
+  await first
   await h.root.plugin({ name: 'reader-b', inject: ['tavern'], apply(ctx) {
     b = ctx.tavern.readCapability({ name: 'archive', ...definition(true) })
     assert.throws(() => ctx.tavern.readCapability({ name: 'reader-a:archive', ...definition(true) }))
@@ -2881,11 +2900,12 @@ test('玩家行动只调用本卡注册项，拒绝旧版本，卸载后失效',
     cardPathOf: async () => card, readPendingTurn: async () => turnMaterial(),
     readVariables: async () => ({ stat_data: { balance: 12 } })
   })
-  const fiber = await h.root.plugin({ name: 'shop', inject: ['tavern'], apply(ctx) {
+  const fiber = h.root.plugin({ name: 'shop', inject: ['tavern'], apply(ctx) {
     ctx.tavern.registerPlayerAction({ name: 'buy', prepare({ state }) {
       return { text: '买茶', prompt: '已付款', data: { balance: state.variables.stat_data.balance - 1 } }
     } })
   } })
+  await fiber
   await tick()
   const input = { gameId: 'game-1', owner: 'shop', name: 'buy', payload: { turn: 3, textVersion: 'key-3', balance: 999 } }
   const prepared = await h.api.preparePlayerAction(input)

@@ -1096,7 +1096,7 @@ export async function apply(ctx, config) {
   })
   conversationDeletion = createConversationDeletionWorkflow({
     store: profileData, deletedChatIds, removeCore: conversationRegistry.remove, gameFootprint,
-    chats: { read: readChat, readSlice: chatPersistence.readSlice, readIndex, inspect: storyTimeline.inspect },
+    chats: { read: readChat, readSlice: chatPersistence.readSlice, readIndex, readLinks: conversationRegistry.links, inspect: storyTimeline.inspect },
     sessions: {
       agents: agentRegistry, cancelSettlement,
       open: sessionId => ctx.get('sessionPersistence').open(sessionId, 'read'),
@@ -1105,6 +1105,15 @@ export async function apply(ctx, config) {
         pagesInFront.delete(sessionId)
         pluginApi.gameRemoved(sessionId)
       },
+      cancelBackgroundWork(sessionId) {
+        void presentationObservers.cancelled(sessionId)
+        pluginApi?.stopTasks?.(sessionId)
+      },
+      async releaseSessions(sessionIds, options) {
+        return await backgroundAgentRunner.releaseSessions(sessionIds, options)
+      },
+      cataloguedChildrenOf: ids => backgroundAgentRunner.cataloguedChildrenOf(ids),
+      forgetNativeChildren: ids => backgroundAgentRunner.forgetNativeChildren(ids),
       async release(sessionId) {
         await apiDiagnostics.forget(sessionId)
         await backgroundAgentRunner.releaseFor(sessionId)
@@ -4058,6 +4067,15 @@ export async function apply(ctx, config) {
       worldBooks,
     })
   }
+
+  // Native stop releases handles for archive and deletion. The deleted event
+  // can finish the native tree only. Tavern's own controls delete the save.
+  ctx.on('workspace/session-stop', async payload => {
+    await conversationDeletion.handleWorkspaceSessionStop(payload)
+  })
+  ctx.on('workspace/session-deleted', async payload => {
+    await conversationDeletion.handleWorkspaceSessionDeleted(payload)
+  })
 
   try {
     const startedAt = Date.now()

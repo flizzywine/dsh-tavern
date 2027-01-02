@@ -7394,12 +7394,17 @@ body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .f
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-seat] :has(> [data-composer-card]) { padding-inline: 0; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-composer-card] { width: calc(100% - 20px); margin-inline: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 2px !important; padding: 7px 6px 7px 4px !important; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_accessory"] { grid-column: 1 / -1; grid-row: 1; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_draft"] { display: contents; --dsh-composer-attachment-clearance: 0px; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_draft"] > [class*="_resizeButton"] { display: none !important; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [data-slot="conversation.input.attachments"] > *,
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_attachments"] > [data-slot="conversation.input.attachments"] > * { grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_attachments"] > [data-slot="conversation.input.attachments"] > *,
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_draft"] > [data-slot="conversation.input.attachments"] > * { grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]) { height: auto; min-height: 36px; align-items: center; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] :is([class*="_trailing"] > [class*="_primary"]) { width: 36px; min-width: 36px; height: 36px; min-height: 36px; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > :is([data-input-scroll], [class*="_scroll"]) { grid-column: 2; grid-row: 3; margin: 0; align-self: center; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > :is([data-input-scroll], [class*="_scroll"]),
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_draft"] > :is([data-input-scroll], [class*="_scroll"]) { grid-column: 2; grid-row: 3; height: auto; margin: 0; align-self: center; transition: none; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] [data-composer-input] { padding: 6px 6px 6px 4px; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] [class*="_placeholder"] { inset-inline-end: 8px; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] { display: contents; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > [class*="_tools"] { grid-column: 1; grid-row: 3; gap: 0; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > [class*="_trailing"] { grid-column: 3; grid-row: 3; gap: 0; }
@@ -7409,8 +7414,9 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
   grid-template-columns: minmax(0, 1fr); align-items: stretch;
   gap: 0 !important; padding: 10px 8px 6px 8px !important; border-radius: 16px !important;
 }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] > :is([data-input-scroll], [class*="_scroll"]) {
-  grid-column: 1 / -1; grid-row: 3; display: block; width: 100%; min-width: 0; margin: 0; align-self: stretch;
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] > :is([data-input-scroll], [class*="_scroll"]),
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] > [class*="_draft"] > :is([data-input-scroll], [class*="_scroll"]) {
+  grid-column: 1 / -1; grid-row: 3; display: block; width: 100%; min-width: 0; height: auto; margin: 0; align-self: stretch; transition: none;
 }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-mobile-multiline="true"] [data-composer-input] {
   padding: 2px 6px 6px 6px;

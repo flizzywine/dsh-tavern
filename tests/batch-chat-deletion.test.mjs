@@ -1,9 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { createConversationDeletion, createConversationDeletionWorkflow } from '../tavern-plugin/lib/domain/conversation-deletion.js'
+import { createGameFootprint } from '../tavern-plugin/lib/domain/game-footprint.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
 
@@ -208,4 +210,205 @@ test('清理计划写入失败时保留存档，并发重试只删除一次', as
   await Promise.all([deletion.remove('chat-a'), deletion.remove('chat-a')])
   assert.equal(removals, 1)
   assert.deepEqual(await deletion.pendingIds(), [])
+})
+
+const sha = value => createHash('sha256').update(value).digest('hex')
+const exists = target => access(target).then(() => true, () => false)
+
+async function createNativeDeleteFixture(t, { failSaveReads = false } = {}) {
+  const profile = await mkdtemp(join(tmpdir(), 'tavern-native-session-deleted-'))
+  t.after(() => rm(profile, { recursive: true, force: true }))
+  const dataRoot = join(profile, 'data')
+  const sessionsRoot = join(profile, 'sessions')
+  await mkdir(dataRoot, { recursive: true })
+  const store = createProfileDataStore({ dataRoot })
+  const deletedChatIds = new Set()
+  const warnings = []
+  const events = []
+  const registry = createTavernConversationRegistry({
+    isDeleted: id => deletedChatIds.has(id),
+    store: {
+      readLinks: () => store.readJson('sessions.json'),
+      updateLinks: update => store.updateJson('sessions.json', update),
+      readIndex: () => store.readJson('chats.json'),
+      updateIndex: update => store.updateJson('chats.json', update),
+      readChat: id => store.readJson('chats/' + id + '.json'),
+      readChatSlice: async id => {
+        const chat = await store.readJson('chats/' + id + '.json')
+        return chat ? { chat } : undefined
+      },
+      writeChat: value => store.writeJson('chats/' + value.id + '.json', value),
+      removeChat: id => store.remove('chats/' + id + '.json'),
+    },
+  })
+  const gameFootprint = createGameFootprint({
+    dataRoot,
+    sessionsRoot,
+    getSessionPersistence: () => ({
+      capabilities: () => ({ delete: true }),
+      reserveDeletion: async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) },
+      stat: async () => undefined,
+    }),
+  })
+  const workflow = createConversationDeletionWorkflow({
+    store,
+    deletedChatIds,
+    removeCore: async id => {
+      events.push('removeCore:' + id)
+      return await registry.remove(id)
+    },
+    gameFootprint,
+    chats: {
+      read: id => {
+        if (failSaveReads) throw new Error('save read failed')
+        return store.readJson('chats/' + id + '.json')
+      },
+      readSlice: async id => {
+        if (failSaveReads) throw new Error('header read failed')
+        const chat = await store.readJson('chats/' + id + '.json')
+        return chat ? { chat } : undefined
+      },
+      readIndex: async () => (await store.readJson('chats.json')) || { chats: [] },
+      readLinks: () => registry.links(),
+      inspect: ({ chat }) => ({ participants: chat?.timeline?.participants || {} }),
+    },
+    sessions: {
+      // Simulate DSH already releasing agents and deleting native session logs before workspace/session-deleted fires.
+      agents: new Map(),
+      open: async id => { throw Object.assign(new Error('ENOENT: ' + id), { code: 'ENOENT' }) },
+      cancelBackgroundWork: id => { events.push('cancelBackgroundWork:' + id) },
+      cancelSettlement: async id => { events.push('cancelSettlement:' + id) },
+      releaseSessions: async ids => { events.push('releaseSessions:' + ids.join(',')) },
+      notifyRemoved: id => { events.push('notifyRemoved:' + id) },
+      release: async id => { events.push('release:' + id) },
+    },
+    cleanupChatRecords: [
+      async id => { events.push('pluginMedia:' + id); await store.remove('plugin-media/' + id + '.json') },
+      async id => { events.push('pluginData:' + id); await store.remove('plugin-data/' + id + '.json') },
+    ],
+    logger: { warn: (...args) => warnings.push(args.join(' ')) },
+  })
+  const putFile = async (relative, content = '{}') => {
+    const full = join(dataRoot, relative)
+    await mkdir(dirname(full), { recursive: true })
+    await writeFile(full, content)
+    return full
+  }
+  return { profile, dataRoot, sessionsRoot, store, registry, workflow, deletedChatIds, warnings, events, putFile }
+}
+
+test('native delete notifications preserve a Tavern save until it is deleted in Tavern', async t => {
+  const fx = await createNativeDeleteFixture(t)
+  const chat = { id: 'chat-alpha', sessionId: 'sess-alpha', backgroundConfigVersion: 1, conversationFeaturesVersion: 1 }
+  await fx.registry.publish(chat)
+  const media = await fx.putFile('plugin-media/chat-alpha.json')
+  const data = await fx.putFile('plugin-data/chat-alpha.json')
+  const scene = await fx.putFile('scene-images/' + sha(chat.id) + '/plans.json')
+  const event = { sessionIds: ['sess-alpha', 'sess-alpha-bg'] }
+  await fx.workflow.handleWorkspaceSessionDeleted(event)
+  assert.deepEqual(await fx.store.readJson('chats/chat-alpha.json'), chat)
+  assert.equal(fx.workflow.isSessionDeleted('sess-alpha'), false)
+  assert.equal(fx.events.length, 0)
+  for (const file of [media, data, scene]) assert.equal(await exists(file), true)
+
+  // A late duplicate for the original session has no authority over a new binding.
+  const rebound = { ...chat, sessionId: 'sess-new' }
+  await fx.registry.publish(rebound)
+  await Promise.all([fx.workflow.handleWorkspaceSessionDeleted(event), fx.workflow.handleWorkspaceSessionDeleted(event)])
+  assert.deepEqual(await fx.store.readJson('chats/chat-alpha.json'), rebound)
+  assert.deepEqual(await fx.workflow.loadPending(), [])
+
+  // The normal Tavern path remains available even after the native log is gone.
+  assert.deepEqual(await fx.workflow.deleteChat(chat.id), { deleted: true })
+  assert.equal(fx.workflow.isSessionDeleted('sess-new'), true)
+  assert.equal(await fx.store.readJson('chats/chat-alpha.json'), undefined)
+  for (const file of [media, data, scene]) assert.equal(await exists(file), false)
+  await fx.workflow.handleWorkspaceSessionDeleted({ sessionIds: ['sess-new'] })
+  assert.deepEqual(fx.events.filter(event => event.startsWith('removeCore:')), ['removeCore:chat-alpha'])
+})
+
+test('Tavern deletion preserves a save when its header and full read fail', async t => {
+  const { workflow, store, registry } = await createNativeDeleteFixture(t, { failSaveReads: true })
+  const chat = { id: 'chat-err', sessionId: 'sess-err', backgroundConfigVersion: 1, conversationFeaturesVersion: 1 }
+  await registry.publish(chat)
+  await workflow.handleWorkspaceSessionDeleted({ sessionIds: ['sess-err'] })
+  await assert.rejects(workflow.deleteChat(chat.id), /save read failed/)
+  assert.deepEqual(await store.readJson('chats/chat-err.json'), chat)
+  assert.deepEqual(await workflow.loadPending(), [])
+})
+
+test('workspace/session-stop cancels active work and releases handles without deleting Tavern chat data (archive-with-stop and delete prelude)', async t => {
+  const fx = await createNativeDeleteFixture(t)
+  const chatA = {
+    id: 'chat-stop-a',
+    sessionId: 'sess-stop-a',
+    cardName: 'StopA',
+    backgroundConfigVersion: 1,
+    conversationFeaturesVersion: 1,
+    timeline: { participants: { background: { sessionId: 'sess-stop-a-bg' } } },
+    messages: [],
+  }
+  await fx.registry.publish(chatA)
+  await fx.store.writeJson('plugin-data/chat-stop-a.json', { keep: true })
+
+  // 1. Archive-with-stop emits workspace/session-stop([foregroundId]) without workspace/session-deleted.
+  const archiveStop = await fx.workflow.handleWorkspaceSessionStop({ sessionId: 'sess-stop-a' })
+  assert.deepEqual(archiveStop, { stoppedChatIds: ['chat-stop-a'] })
+  assert.equal(fx.warnings.length, 0)
+  assert.ok(fx.events.includes('cancelBackgroundWork:sess-stop-a'))
+  assert.ok(fx.events.includes('cancelSettlement:chat-stop-a'))
+  assert.ok(fx.events.includes('releaseSessions:sess-stop-a'))
+  // Crucially, NOTHING is deleted and session is NOT marked deleted!
+  assert.equal(fx.workflow.isSessionDeleted('sess-stop-a'), false)
+  assert.ok(await fx.store.readJson('chats/chat-stop-a.json'), 'archive stop must keep Tavern chat intact')
+  assert.ok(await fx.store.readJson('plugin-data/chat-stop-a.json'), 'archive stop must keep plugin data intact')
+  assert.equal(fx.events.some(e => e.startsWith('removeCore:') || e.startsWith('notifyRemoved:') || e.startsWith('release:')), false)
+
+  // 2. Stopping only a background subagent id releases that handle without cancelling foreground settlement.
+  fx.events.length = 0
+  const subStop = await fx.workflow.handleWorkspaceSessionStop({ sessionIds: ['sess-stop-a-bg'] })
+  assert.deepEqual(subStop, { stoppedChatIds: [] })
+  assert.deepEqual(fx.events, ['releaseSessions:sess-stop-a-bg'])
+
+  // 3. Subsequent deleteSession sequence (session-stop -> session-deleted) cleans up cleanly.
+  fx.events.length = 0
+  await fx.workflow.handleWorkspaceSessionStop({ sessionIds: ['sess-stop-a', 'sess-stop-a-bg'] })
+  assert.ok(fx.events.includes('releaseSessions:sess-stop-a,sess-stop-a-bg'))
+  await fx.workflow.handleWorkspaceSessionDeleted({ sessionIds: ['sess-stop-a', 'sess-stop-a-bg'] })
+  assert.equal(fx.workflow.isSessionDeleted('sess-stop-a'), false)
+  assert.deepEqual(await fx.store.readJson('chats/chat-stop-a.json'), chatA)
+})
+
+test('workspace/session-stop catches and logs errors without rejecting and still releases handles', async t => {
+  const store = await temporaryStore(t)
+  const warnings = []
+  const released = []
+  const workflow = createConversationDeletionWorkflow({
+    store,
+    deletedChatIds: new Set(),
+    removeCore: async () => ({ deleted: true }),
+    gameFootprint: { describeMany: async () => [], removeLeftovers: async () => ({ failures: [] }), deferSessionDeletion: async () => {} },
+    chats: {
+      readLinks: async () => { throw new Error('stop links boom') },
+      readIndex: async () => ({ chats: [] }),
+      readSlice: async () => undefined,
+      read: async () => undefined,
+      inspect: () => ({ participants: {} }),
+    },
+    sessions: {
+      agents: new Map(),
+      open: async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }) },
+      cancelSettlement: async () => {},
+      releaseSessions: async ids => { released.push(...ids) },
+      notifyRemoved: () => {},
+      release: async () => {},
+    },
+    cleanupChatRecords: [],
+    logger: { warn: (...args) => warnings.push(args.join(' ')) },
+  })
+
+  assert.deepEqual(await workflow.handleWorkspaceSessionStop(null), { stoppedChatIds: [] })
+  assert.deepEqual(await workflow.handleWorkspaceSessionStop({ sessionIds: ['sess-1', 'bg-1'] }), { stoppedChatIds: [] })
+  assert.ok(warnings.some(msg => /stop links boom/.test(msg)))
+  assert.deepEqual(released, ['sess-1', 'bg-1'], 'releaseSessions still runs even if reading chat links fails')
 })
