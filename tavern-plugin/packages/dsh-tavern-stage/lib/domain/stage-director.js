@@ -223,6 +223,9 @@ export function createStageDirector(deps) {
       const index = metadataOnly ? -1 : messageIndex(chat, job.turn)
       const hasRecord = index >= 0 && (history && index < history.rows.length ? Boolean(history.identity(index)) : Boolean(recordAt(chat, index)))
       if (chat.id !== job.chatId || chat.cardPath !== job.cardPath || chat.timeline?.branchId !== job.branchId || op?.id !== job.operationId || ['cancelled','failed','stale','interrupted'].includes(op.status) || hasRecord) {
+        // Observing our own commit retires the stream, not the page's pending media.
+        if (hasRecord && job.finishing && chat.timeline?.branchId === job.branchId &&
+          chat.messages[index][RECORD]?.binding?.stream?.operationId === job.operationId) job.notifySealed = undefined
         stop(job); dropStream(job)
       }
     }
@@ -411,6 +414,33 @@ export function createStageDirector(deps) {
     if (mods || judgeRecall) prepared=prepareAssetPackDirector({...input,mods,modPrompts:mods?.fragments || [],judgeRecall})
     return {prepared, mods, judge, judgeResult, current:live, index, target, hostOnly, automatic}
   }
+  // The kernel also notifies on window progress. Only a new seal starts work;
+  // a rewrite can invalidate a paragraph without changing the director epoch.
+  function sealedObserver() {
+    if (!deps.mods?.onSealed) return
+    const active = new Map()
+    return ({identity, paragraphs, phase}) => {
+      const stopped = phase === 'cancelled' || phase === 'failed'
+      for (const [at, task] of active) {
+        const next = paragraphs[at - 1]
+        if (stopped || !next?.sealed || next.id !== task.id) {
+          active.delete(at)
+          task.controller.abort()
+        }
+      }
+      if (stopped) return
+      for (const paragraph of paragraphs) {
+        if (!paragraph.sealed || active.has(paragraph.at)) continue
+        const controller = new AbortController(), {signal} = controller
+        active.set(paragraph.at, {id:paragraph.id, controller})
+        Promise.resolve().then(() => {
+          if (!signal.aborted) return deps.mods.onSealed({identity, paragraph, signal})
+        }).catch(error => {
+          if (!signal.aborted) deps.log?.({kind:'stage-sealed-error', sessionId:identity.sessionId, message:String(error)})
+        })
+      }
+    }
+  }
   // stream identity is admitted only from a running host body operation.
   async function beginStream(chat, turn) {
     if (disposed || !chat?.cardPath || !['story','script'].includes(chat.mode)) return null
@@ -489,6 +519,7 @@ export function createStageDirector(deps) {
             return deps.runAgent({...request,sessionId:chat.sessionId,turn})
           },
           onChange:value => {
+            job.notifySealed?.(value)
             if (value.calls !== job.loggedCalls) {
               job.loggedCalls = value.calls
               deps.log?.({kind:'streaming-director-cost',sessionId:job.sessionId,turn,operationId:operation.id,calls:value.calls,budget:value.budget,paragraphs:value.highWater,phase:value.phase})
