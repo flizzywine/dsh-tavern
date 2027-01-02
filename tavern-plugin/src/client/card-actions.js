@@ -65,10 +65,10 @@ function useTavernCardActions(opts) {
     await run(async () => {
       await rpc('deleteCard', { path: card.path });
       const chatRemoval = await removeTavernCardChats(chats, [{ path: card.path, ok: true }], opts.archiveSession);
-      announceTavernSessionsUnavailable(chatRemoval.sessionIds);
+      announceTavernSessionsUnavailable(chatRemoval.sessionIds, chatRemoval.reboundSessions);
       if (opts.onDeleted) opts.onDeleted(card.path);
       await opts.refresh(); notifyTavernDataChanged(['cards', 'sessions'], 'cards');
-      if (chatRemoval.notice.indexOf('失败') >= 0) opts.onError(chatRemoval.notice);
+      if (chatRemoval.failedCount > 0 || chatRemoval.notice.indexOf('失败') >= 0) opts.onError(chatRemoval.notice);
     });
   }
   return {

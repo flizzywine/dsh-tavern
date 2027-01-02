@@ -567,10 +567,11 @@ export function createTavernConversationRegistry(options = {}) {
     return recovered
   }
 
-  async function remove(chatId) {
+  async function remove(chatId, options) {
     const id = str(chatId)
     if (id === '') return { deleted: false }
-    await store.removeChat(id)
+    const removed = options === undefined ? await store.removeChat(id) : await store.removeChat(id, options)
+    if (removed?.deleted === false) return removed
     await store.updateIndex(index => {
       const nextRows = chatRows(index).filter(item => item.id !== id)
       return nextRows.length === chatRows(index).length ? undefined : { ...index, chats: nextRows }
@@ -583,7 +584,7 @@ export function createTavernConversationRegistry(options = {}) {
       }
       return changed ? current : undefined
     })
-    return { deleted: true }
+    return removed ?? { deleted: true }
   }
 
   async function rebindSession(chat, oldSessionId, newSessionId) {

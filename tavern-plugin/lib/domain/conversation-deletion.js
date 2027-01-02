@@ -1,6 +1,7 @@
 import { ownedRetiredForegroundSessions } from './game-footprint.js'
 
 const PENDING_PATH = 'pending-chat-deletions.json'
+const BINDING_MISMATCH_ERROR = '对话前台会话已变更，已取消删除'
 
 function pendingEntries(document) {
   if (document === undefined) return {}
@@ -8,6 +9,49 @@ function pendingEntries(document) {
     throw new Error('对话删除队列格式无效')
   }
   return document.entries
+}
+
+function normalizeDeleteTargets(chatIds, targets) {
+  if (chatIds !== undefined && chatIds !== null && (!Array.isArray(chatIds) || chatIds.some(id => typeof id !== 'string' || !id.trim()))) {
+    throw new Error('请选择有效的对话')
+  }
+  if (targets !== undefined && targets !== null && !Array.isArray(targets)) {
+    throw new Error('请选择有效的对话')
+  }
+  if (!Array.isArray(chatIds) && !Array.isArray(targets)) {
+    throw new Error('请选择有效的对话')
+  }
+  const unique = []
+  const seen = new Set()
+  const addId = id => {
+    if (!seen.has(id)) {
+      seen.add(id)
+      unique.push(id)
+    }
+  }
+  if (Array.isArray(chatIds)) {
+    for (const id of chatIds) addId(id)
+  }
+  const expectedByChatId = new Map()
+  if (Array.isArray(targets)) {
+    for (const target of targets) {
+      if (!target || typeof target !== 'object' || typeof target.chatId !== 'string' || !target.chatId.trim()) {
+        throw new Error('请选择有效的对话')
+      }
+      if (target.sessionId !== undefined && target.sessionId !== null && typeof target.sessionId !== 'string') {
+        throw new Error('请选择有效的对话')
+      }
+      const chatId = target.chatId
+      const sessionId = typeof target.sessionId === 'string' ? target.sessionId.trim() : ''
+      if (sessionId) {
+        const previous = expectedByChatId.get(chatId)
+        if (previous && previous !== sessionId) throw new Error('同一对话的删除目标会话冲突')
+        expectedByChatId.set(chatId, sessionId)
+      }
+      addId(chatId)
+    }
+  }
+  return { unique, expectedByChatId }
 }
 
 // Persist the cleanup plan before removing the save. Once the save is gone it
@@ -19,23 +63,41 @@ export function createConversationDeletion({ store, deletedChatIds, removeCore, 
     return Object.keys(pendingEntries(await store.readJson(PENDING_PATH)))
   }
 
-  async function finish(chatId, footprint) {
+  async function finish(chatId, footprint, options = {}) {
+    const expectedSessionId = typeof options?.expectedSessionId === 'string' ? options.expectedSessionId.trim() : ''
     let plan
-    await store.updateJson(PENDING_PATH, current => {
-      const entries = pendingEntries(current)
-      if (Object.hasOwn(entries, chatId)) {
-        plan = entries[chatId]
-        if (!plan || !Object.hasOwn(plan, 'footprint')) throw new Error('对话删除记录格式无效')
-        return undefined
-      }
-      if (deletedChatIds.has(chatId)) return undefined
-      plan = { footprint }
-      return { version: 1, entries: { ...entries, [chatId]: plan } }
-    })
-    if (!plan) return { deleted: true }
-    deletedChatIds.add(chatId)
+    let persisted = false
+    let skipped = false
+    async function persistPending() {
+      if (persisted || skipped) return
+      await store.updateJson(PENDING_PATH, current => {
+        const entries = pendingEntries(current)
+        if (Object.hasOwn(entries, chatId)) {
+          plan = entries[chatId]
+          if (!plan || !Object.hasOwn(plan, 'footprint')) throw new Error('对话删除记录格式无效')
+          return undefined
+        }
+        if (deletedChatIds.has(chatId)) return undefined
+        plan = { footprint }
+        return { version: 1, entries: { ...entries, [chatId]: plan } }
+      })
+      if (!plan) { skipped = true; return }
+      deletedChatIds.add(chatId)
+      persisted = true
+    }
 
-    const result = await removeCore(chatId)
+    let result
+    if (expectedSessionId) {
+      result = await removeCore(chatId, { expectedSessionId, beforeRemove: persistPending })
+      if (result?.deleted === false) return result
+      if (!persisted && !skipped) await persistPending()
+      if (skipped) return result ?? { deleted: true }
+    } else {
+      await persistPending()
+      if (skipped) return { deleted: true }
+      result = await removeCore(chatId)
+    }
+
     try {
       await cleanup(chatId, plan.footprint)
       await store.updateJson(PENDING_PATH, current => {
@@ -53,13 +115,21 @@ export function createConversationDeletion({ store, deletedChatIds, removeCore, 
     return result
   }
 
-  async function remove(chatId, footprint = null) {
+  async function remove(chatId, footprint = null, options = {}) {
     if (typeof chatId !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(chatId)) throw new Error('无效的游戏编号')
-    if (running.has(chatId)) return running.get(chatId)
-    const task = finish(chatId, footprint)
-    running.set(chatId, task)
-    try { return await task }
-    finally { running.delete(chatId) }
+    const expectedSessionId = typeof options?.expectedSessionId === 'string' ? options.expectedSessionId.trim() : ''
+    const existing = running.get(chatId)
+    if (existing) {
+      if (existing.expectedSessionId === expectedSessionId) return existing.promise
+      await existing.promise.catch(() => {})
+      return remove(chatId, footprint, options)
+    }
+    const promise = finish(chatId, footprint, options)
+    running.set(chatId, { expectedSessionId, promise })
+    try { return await promise }
+    finally {
+      if (running.get(chatId)?.promise === promise) running.delete(chatId)
+    }
   }
 
   async function resumePending(chatIds) {
@@ -94,10 +164,14 @@ export function createConversationDeletionWorkflow({
     return pending
   }
 
-  async function stopChatForDeletion(chatId) {
-    if (deletedChatIds.has(chatId)) return undefined
+  async function stopChatForDeletion(chatId, { expectedSessionId = '' } = {}) {
+    if (deletedChatIds.has(chatId)) return { status: 'missing' }
+    const expected = typeof expectedSessionId === 'string' ? expectedSessionId.trim() : ''
     const chat = await readChatForDeletion(chatId)
-    if (!chat) return undefined
+    if (!chat) return { status: 'missing' }
+    if (expected && String(chat.sessionId || '') !== expected) {
+      return { status: 'binding-mismatch', currentSessionId: String(chat.sessionId || '') }
+    }
     const ids = new Set([chat.sessionId, ...Object.values(chats.inspect({ chat }).participants || {}).map(item => item.sessionId)])
     const workers = [...ids].map(id => sessions.agents.get(id)).filter(Boolean)
     for (const worker of workers) {
@@ -107,7 +181,15 @@ export function createConversationDeletionWorkflow({
     for (const worker of workers) {
       if (typeof worker.whenIdle === 'function') await worker.whenIdle()
     }
-    return chat
+    if (expected) {
+      const current = await readChatForDeletion(chatId)
+      if (!current) return { status: 'missing' }
+      if (String(current.sessionId || '') !== expected) {
+        return { status: 'binding-mismatch', currentSessionId: String(current.sessionId || '') }
+      }
+      return { status: 'ok', chat: current }
+    }
+    return { status: 'ok', chat }
   }
   // Stopping and deleting a game needs a handful of header fields, never the whole save.
   // A play save carries a ~1 MB preset snapshot and megabytes of foreground frames, so a
@@ -125,21 +207,50 @@ export function createConversationDeletionWorkflow({
   // Deleting a batch stops every game first, describes the whole batch in one disk
   // scan, then removes them one by one. Each game used to repeat all three phases,
   // re-reading the same index and re-listing the same sessions tree per game.
-  async function deleteChats(chatIds, prepareOnly = false) {
-    if (!Array.isArray(chatIds) || chatIds.some(id => typeof id !== 'string' || !id.trim())) throw new Error('请选择有效的对话')
-    const unique = [...new Set(chatIds)]
+  async function deleteChats(chatIds, prepareOnly = false, options = {}) {
+    const { unique, expectedByChatId } = normalizeDeleteTargets(chatIds, options?.targets)
     const outcomes = new Map()
     if (prepareOnly) {
       for (const chatId of unique) {
-        try { await stopChatForDeletion(chatId); outcomes.set(chatId, { chatId, ok: true }) }
-        catch (error) { outcomes.set(chatId, { chatId, ok: false, error: String(error?.message || error) }) }
+        const expectedSessionId = expectedByChatId.get(chatId) || ''
+        try {
+          const stopped = await stopChatForDeletion(chatId, { expectedSessionId })
+          if (stopped.status === 'binding-mismatch') {
+            outcomes.set(chatId, {
+              chatId,
+              ok: false,
+              reason: 'binding-mismatch',
+              currentSessionId: stopped.currentSessionId,
+              error: BINDING_MISMATCH_ERROR
+            })
+          } else {
+            outcomes.set(chatId, { chatId, ok: true })
+          }
+        } catch (error) {
+          outcomes.set(chatId, { chatId, ok: false, error: String(error?.message || error) })
+        }
       }
       return { results: unique.map(chatId => outcomes.get(chatId)) }
     }
     const prepared = []
     for (const chatId of unique) {
-      try { prepared.push({ chatId, chat: await stopChatForDeletion(chatId) }) }
-      catch (error) { outcomes.set(chatId, { chatId, ok: false, error: String(error?.message || error) }) }
+      const expectedSessionId = expectedByChatId.get(chatId) || ''
+      try {
+        const stopped = await stopChatForDeletion(chatId, { expectedSessionId })
+        if (stopped.status === 'binding-mismatch') {
+          outcomes.set(chatId, {
+            chatId,
+            ok: false,
+            reason: 'binding-mismatch',
+            currentSessionId: stopped.currentSessionId,
+            error: BINDING_MISMATCH_ERROR
+          })
+          continue
+        }
+        prepared.push({ chatId, chat: stopped.chat, expectedSessionId })
+      } catch (error) {
+        outcomes.set(chatId, { chatId, ok: false, error: String(error?.message || error) })
+      }
     }
     const known = prepared.filter(item => item.chat !== undefined)
     const footprints = new Map()
@@ -150,25 +261,43 @@ export function createConversationDeletionWorkflow({
       return indexSnapshot
     }
     const owns = (id, chat) => ownsBackgroundSession(chat || {}, id, readChatIndex)
-    try {
-      described = typeof gameFootprint.describeMany === 'function'
-        ? await gameFootprint.describeMany(known.map(item => item.chat), { ownsSession: owns })
-        : await Promise.all(known.map(item => gameFootprint.describe(item.chat, { ownsSession: id => owns(id, item.chat) })))
-    } catch (error) { described = null }
-    for (let index = 0; described !== null && index < known.length; index++) footprints.set(known[index].chatId, described[index])
-    // A batch-wide description can fail on one damaged save; retry per game so the rest still go.
-    if (described === null) {
-      for (const item of known) {
-        try { footprints.set(item.chatId, await gameFootprint.describe(item.chat, { ownsSession: id => owns(id, item.chat) })) }
-        catch (error) { outcomes.set(item.chatId, { chatId: item.chatId, ok: false, error: String(error?.message || error) }) }
+    if (known.length) {
+      try {
+        described = typeof gameFootprint.describeMany === 'function'
+          ? await gameFootprint.describeMany(known.map(item => item.chat), { ownsSession: owns })
+          : await Promise.all(known.map(item => gameFootprint.describe(item.chat, { ownsSession: id => owns(id, item.chat) })))
+      } catch (error) { described = null }
+      for (let index = 0; described !== null && index < known.length; index++) footprints.set(known[index].chatId, described[index])
+      // A batch-wide description can fail on one damaged save; retry per game so the rest still go.
+      if (described === null) {
+        for (const item of known) {
+          try { footprints.set(item.chatId, await gameFootprint.describe(item.chat, { ownsSession: id => owns(id, item.chat) })) }
+          catch (error) { outcomes.set(item.chatId, { chatId: item.chatId, ok: false, error: String(error?.message || error) }) }
+        }
       }
     }
     for (const item of prepared) {
       if (outcomes.has(item.chatId)) continue
       try {
-        await journal.remove(item.chatId, footprints.get(item.chatId))
+        const result = await journal.remove(
+          item.chatId,
+          footprints.get(item.chatId),
+          item.expectedSessionId ? { expectedSessionId: item.expectedSessionId } : undefined
+        )
+        if (result?.deleted === false) {
+          outcomes.set(item.chatId, {
+            chatId: item.chatId,
+            ok: false,
+            reason: result.reason || 'binding-mismatch',
+            ...(result.currentSessionId !== undefined ? { currentSessionId: result.currentSessionId } : {}),
+            error: BINDING_MISMATCH_ERROR
+          })
+          continue
+        }
         outcomes.set(item.chatId, { chatId: item.chatId, ok: true })
-      } catch (error) { outcomes.set(item.chatId, { chatId: item.chatId, ok: false, error: String(error?.message || error) }) }
+      } catch (error) {
+        outcomes.set(item.chatId, { chatId: item.chatId, ok: false, error: String(error?.message || error) })
+      }
     }
     return { results: unique.map(chatId => outcomes.get(chatId)) }
   }
@@ -209,9 +338,16 @@ export function createConversationDeletionWorkflow({
     const failures = results.filter(result => result.status === 'rejected')
     if (failures.length) throw new Error(failures.map(({ reason }) => reason?.message || String(reason)).join('；'))
   }
-  async function deleteChat(chatId) {
-    const { results: [result] } = await deleteChats([chatId])
-    if (!result.ok) throw new Error(result.error)
+  async function deleteChat(chatId, options = {}) {
+    const expectedSessionId = typeof options?.expectedSessionId === 'string' ? options.expectedSessionId.trim() : ''
+    const targets = expectedSessionId ? [{ chatId, sessionId: expectedSessionId }] : undefined
+    const { results: [result] } = await deleteChats([chatId], false, targets ? { targets } : undefined)
+    if (!result.ok) {
+      const error = new Error(result.error)
+      if (result.reason) error.code = result.reason
+      if (result.currentSessionId !== undefined) error.currentSessionId = result.currentSessionId
+      throw error
+    }
     return { deleted: true }
   }
 

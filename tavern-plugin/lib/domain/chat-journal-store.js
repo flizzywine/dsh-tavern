@@ -860,10 +860,18 @@ export function createChatJournalStore(options = {}) {
   }
 
   async function version(chatId) {return await native.version(chatId) || await compatible?.version(chatId) || legacyVersion(chatId)}
-  async function remove(chatId) {
-    await serializeNativeMaintenance(chatId, async () => {
+  async function remove(chatId, options = {}) {
+    const expectedSessionId = typeof options?.expectedSessionId === 'string' ? options.expectedSessionId.trim() : ''
+    return await serializeNativeMaintenance(chatId, async () => {
       await flushMaintenance()
-      await serialize(chatId, async () => {
+      return await serialize(chatId, async () => {
+        if (expectedSessionId) {
+          const selected = await readSlice(chatId, [], ['id', 'sessionId'])
+          if (selected?.chat && String(selected.chat.sessionId || '') !== expectedSessionId) {
+            return { deleted: false, reason: 'binding-mismatch', currentSessionId: String(selected.chat.sessionId || '') }
+          }
+        }
+        await options?.beforeRemove?.()
         const paths = layout(chatId)
         forgetState(chatId)
         sessionMessages.forget(chatId)
@@ -873,10 +881,11 @@ export function createChatJournalStore(options = {}) {
         if (legacyData && typeof legacyData.remove === 'function') await legacyData.remove(paths.legacyRelative)
         else await rm(paths.legacy, { force: true })
         let names
-        try { names = await readdir(chatsRoot) } catch (error) { if (error?.code === 'ENOENT') return; throw error }
+        try { names = await readdir(chatsRoot) } catch (error) { if (error?.code === 'ENOENT') return { deleted: true }; throw error }
         await Promise.all(names.filter(function (name) { return name.startsWith(paths.id + '.legacy-') && name.endsWith('.json') }).map(function (name) {
           return rm(path.join(chatsRoot, name), { force: true })
         }))
+        return { deleted: true }
       })
     })
   }

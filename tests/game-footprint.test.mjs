@@ -255,4 +255,46 @@ test('removeLeftovers succeeds when native session directories were already dele
   assert.equal(nativeItems(planC).length, 0)
   assert.deepEqual((await footprint.removeLeftovers(planC)).failures, [])
   assert.equal(await exists(diagC), false)
+
+  // Case 4: persistence.stat() throws SESSION_NOT_FOUND after directory already vanished.
+  const directoryD = path.join(root, 'sessions', 'project', 'session-d')
+  const diagD = path.join(dataRoot, 'diagnostics', 'mvu-' + sha('session-d') + '.json')
+  await mkdir(directoryD, { recursive: true })
+  await writeFile(diagD, '{}')
+  events.length = 0
+  let statMode = 'vanished-session-not-found'
+  const persistenceStat = {
+    capabilities: () => ({ delete: true }),
+    async reserveDeletion(id) {
+      events.push('reserve:' + id)
+      if (statMode === 'vanished-session-not-found') {
+        await rm(directoryD, { recursive: true, force: true })
+      }
+      return {
+        async delete() { events.push('delete:' + id) },
+        async release() { events.push('release:' + id) },
+      }
+    },
+    async stat(id) {
+      events.push('stat:' + id)
+      throw Object.assign(new Error('session not found: ' + id), { code: 'SESSION_NOT_FOUND' })
+    },
+  }
+  const footprintStat = createGameFootprint({ dataRoot, getSessionPersistence: () => persistenceStat })
+  const planD = await footprintStat.describe({ id: 'chat-d', sessionId: 'session-d' })
+  assert.deepEqual((await footprintStat.removeLeftovers(planD)).failures, [])
+  assert.deepEqual(events, ['reserve:session-d', 'stat:session-d', 'release:session-d'])
+  assert.equal(await exists(diagD), false)
+
+  // Case 5: persistence.stat() throws SESSION_NOT_FOUND while directory STILL exists on disk -> must fail safely.
+  const directoryE = path.join(root, 'sessions', 'project', 'session-e')
+  await mkdir(directoryE, { recursive: true })
+  events.length = 0
+  statMode = 'still-exists-session-not-found'
+  const planE = await footprintStat.describe({ id: 'chat-e', sessionId: 'session-e' })
+  const outcomeE = await footprintStat.removeLeftovers(planE)
+  assert.equal(outcomeE.failures.length, 1)
+  assert.match(outcomeE.failures[0].error, /session not found/)
+  assert.deepEqual(events, ['reserve:session-e', 'stat:session-e', 'release:session-e'])
+  assert.equal(await exists(directoryE), true)
 })

@@ -455,10 +455,10 @@ test('DSH 0.4.1-alpha.2 桌面「回到最新」避让 resizeButton，窄屏展�
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
 
-  // 1) 桌面端 .fork-chat-jump-latest 与 .resizeButton 不重叠，且留白随状态切换
+  // 1) 桌面端 .fork-chat-jump-latest 与 .resizeButton 不重叠，且留白随状态切换；锁定输入框（无 expandable）不误移
   const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, hasTouch: false })
   const measureDesktop = async opts => {
-    await desktop.setContent(buildMarkup041({ ...opts, expandable: true, showJumpLatest: true }))
+    await desktop.setContent(buildMarkup041({ expandable: true, ...opts, showJumpLatest: true }))
     await desktop.addStyleTag({ content: hostCss041 })
     await desktop.addStyleTag({ content: tavernCss })
     await desktop.addStyleTag({ content: themeCss })
@@ -468,13 +468,14 @@ test('DSH 0.4.1-alpha.2 桌面「回到最新」避让 resizeButton，窄屏展�
       const input = document.querySelector('[data-composer-input]')
       const placeholder = document.querySelector('.uV2eYG_placeholder')
       const jr = jump.getBoundingClientRect()
-      const rr = resize.getBoundingClientRect()
+      const rr = resize ? resize.getBoundingClientRect() : null
       return {
         jumpRightCss: getComputedStyle(jump).right,
         jumpRect: { left: jr.left, right: jr.right, top: jr.top, bottom: jr.bottom },
-        resizeRect: { left: rr.left, right: rr.right, top: rr.top, bottom: rr.bottom },
-        resizeVisibility: getComputedStyle(resize).visibility,
+        resizeRect: rr ? { left: rr.left, right: rr.right, top: rr.top, bottom: rr.bottom } : null,
+        resizeVisibility: resize ? getComputedStyle(resize).visibility : null,
         inputPaddingRight: getComputedStyle(input).paddingRight,
+        placeholderRight: getComputedStyle(placeholder).right,
         placeholderPaddingRight: getComputedStyle(placeholder).paddingRight,
       }
     })
@@ -495,7 +496,19 @@ test('DSH 0.4.1-alpha.2 桌面「回到最新」避让 resizeButton，窄屏展�
     assert.equal(view.jumpRightCss, '48px', `${label}: 回到最新应向左让位至 right:48px`)
     assert.ok(view.jumpRect.right <= view.resizeRect.left - 4, `${label}: 回到最新(${view.jumpRect.right})不应与 resizeButton(${view.resizeRect.left})重叠`)
     assert.equal(view.inputPaddingRight, '86px', `${label}: 输入区右侧应扩大留白至 86px`)
-    assert.equal(view.placeholderPaddingRight, '78px', `${label}: 占位符右侧应扩大留白至 78px`)
+    assert.equal(view.placeholderRight, '32px', `${label}: 宿主 placeholder 已有 inset-inline-end:32px`)
+    assert.equal(view.placeholderPaddingRight, '46px', `${label}: 占位符右侧留白应为 46px（叠加宿主 32px 与输入区对齐）`)
+  }
+
+  for (const [label, opts] of [
+    ['锁定输入框超两行无 resizeButton', { expandable: false, expanded: false, overTwoLines: true }],
+    ['锁定输入框带 expanded 属性无 resizeButton', { expandable: false, expanded: true, overTwoLines: true }],
+  ]) {
+    const view = await measureDesktop(opts)
+    assert.equal(view.resizeVisibility, null, `${label}: 不应渲染 resizeButton`)
+    assert.equal(view.jumpRightCss, '14px', `${label}: 无 data-composer-expandable 时不应误左移回到最新`)
+    assert.equal(view.inputPaddingRight, '46px', `${label}: 输入区维持默认 46px 右侧留白`)
+    assert.equal(view.placeholderPaddingRight, '38px', `${label}: 占位符维持默认 38px 右侧留白`)
   }
   await desktop.close()
 

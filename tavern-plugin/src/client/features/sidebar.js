@@ -821,7 +821,7 @@
 			}, [history, historyGroupState, historyManagerOpen]);
 			const unavailableSessionsHandler = React.useRef(null);
 			React.useEffect(function () {
-				function onUnavailable(event) { if (unavailableSessionsHandler.current) unavailableSessionsHandler.current(event.detail?.sessionIds || []); }
+				function onUnavailable(event) { if (unavailableSessionsHandler.current) unavailableSessionsHandler.current(event.detail?.sessionIds || [], event.detail?.reboundSessions); }
 				window.addEventListener("dsh-tavern-sessions-unavailable", onUnavailable);
 				return function () { window.removeEventListener("dsh-tavern-sessions-unavailable", onUnavailable); };
 			}, []);
@@ -840,7 +840,7 @@
 					const removed = outcome.removed;
 					setSelectedChats(failures.map(function (result) { return result.chatId; }));
 					setDeleteNotice((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + removed.length + (globalThis.__dshTavernT?.("common.6ee50f2d") ?? " 个") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.a7fc2af8", { p0: failures.length }) : ("，" + failures.length + " 个失败，可重试")) : ""));
-					await leaveUnavailableConversation(outcome.unavailableSessionIds, true);
+					await leaveUnavailableConversation(outcome.unavailableSessionIds, true, outcome.reboundSessions);
 					if (failures.length) setError(failures.map(function (result) { const item = items.find(function (item) { return item.chatId === result.chatId; }); return (item && (item.title || item.cardName) || result.chatId) + "：" + result.error; }).join("\n"));
 					// Deleting a chat never touches cards, so reload only the history list.
 					await refresh(["sessions"]);
@@ -856,27 +856,73 @@
 				if (busy || !items.length) return;
 				setBusy(true); setError(""); setDeleteNotice("");
 				const failures = [];
-				let next = 0;
+				const activeItems = [];
 				const changedSessionIds = [];
-				async function worker() {
-					for (;;) {
-						const index = next++;
-						if (index >= items.length) return;
-						const item = items[index];
+				let skippedActive = [];
+				async function runBatch(list, task) {
+					let next = 0;
+					async function worker() {
+						for (;;) {
+							const index = next++;
+							if (index >= list.length) return;
+							await task(list[index]);
+						}
+					}
+					await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+				}
+				try {
+					await runBatch(items, async function (item) {
 						try {
 							if (archive) await props.archiveSession(item.sessionId);
 							else await props.workspaces.unarchiveSession(item.sessionId);
 							changedSessionIds.push(item.sessionId);
-						} catch (err) { failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) }); }
+						} catch (err) {
+							if (archive && isActiveTavernSessionError(err)) {
+								activeItems.push(item);
+							} else {
+								failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) });
+							}
+						}
+					});
+					if (archive && activeItems.length) {
+						const titleOf = typeof historyTitle === "function"
+							? function (item) { return historyTitle(item, typeof summaries === "object" && summaries ? summaries[item.sessionId] : null); }
+							: null;
+						const accepted = activeItems.length === 1
+							? await askConfirm(
+								(globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.7dd5c1c0", { p0: tavernChatArchiveLabel(activeItems[0], titleOf ? titleOf(activeItems[0]) : "") }) : ("对话“" + tavernChatArchiveLabel(activeItems[0], titleOf ? titleOf(activeItems[0]) : "") + "”仍有运行中的任务。确认后会停止当前活动并仅归档该对话，Tavern 存档会完整保留，之后可随时恢复。")),
+								{
+									title: (globalThis.__dshTavernT?.("sidebar.f6f72458") ?? "停止运行中的任务并归档？"),
+									confirmText: (globalThis.__dshTavernT?.("sidebar.2ec8fb33") ?? "停止并归档")
+								}
+							)
+							: await askConfirm(
+								(globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.1ae27eef", { p0: activeItems.length, p1: formatTavernChatList(activeItems, titleOf, 10) }) : ("以下 " + activeItems.length + " 个对话仍有运行中的任务：\n\n" + formatTavernChatList(activeItems, titleOf, 10) + "\n\n确认后会停止当前活动并仅归档这些对话，Tavern 存档会完整保留，之后可随时恢复。")),
+								{
+									title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cd4ebad0", { p0: activeItems.length }) : ("停止这 " + activeItems.length + " 个运行中的任务并归档？")),
+									confirmText: (globalThis.__dshTavernT?.("sidebar.2ec8fb33") ?? "停止并归档")
+								}
+							);
+						if (accepted) {
+							await runBatch(activeItems, async function (item) {
+								try {
+									await props.archiveSession(item.sessionId, { stopActivity: true });
+									changedSessionIds.push(item.sessionId);
+								} catch (err) {
+									failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) });
+								}
+							});
+						} else {
+							skippedActive = activeItems.map(function (item) { return item.chatId; });
+						}
 					}
-				}
-				try {
-					await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
-					setSelectedChats(failures.map(result => result.chatId));
-					setDeleteNotice((archive ? (globalThis.__dshTavernT?.("sidebar.779bdc47") ?? "已归档 ") : (globalThis.__dshTavernT?.("sidebar.9c8f0cba") ?? "已恢复 ")) + changedSessionIds.length + (globalThis.__dshTavernT?.("sidebar.533150a8") ?? " 个对话") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.0ca23296", { p0: failures.length }) : ("，" + failures.length + " 个失败")) : ""));
-					if (archive) await leaveUnavailableConversation(changedSessionIds);
+					setSelectedChats(failures.map(result => result.chatId).concat(skippedActive));
+					if (changedSessionIds.length || failures.length) {
+						setDeleteNotice((archive ? (globalThis.__dshTavernT?.("sidebar.779bdc47") ?? "已归档 ") : (globalThis.__dshTavernT?.("sidebar.9c8f0cba") ?? "已恢复 ")) + changedSessionIds.length + (globalThis.__dshTavernT?.("sidebar.533150a8") ?? " 个对话") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.0ca23296", { p0: failures.length }) : ("，" + failures.length + " 个失败")) : ""));
+					}
+					if (archive && changedSessionIds.length) await leaveUnavailableConversation(changedSessionIds);
 					if (failures.length) setError(failures.slice(0, 10).map(result => result.message).join("\n"));
-					await refresh(["sessions"]);
+					if (changedSessionIds.length || failures.length) await refresh(["sessions"]);
 				} catch (err) { setError(String(err && err.message || err)); }
 				finally { setBusy(false); }
 			}
@@ -2170,7 +2216,22 @@
 				setMenuSession(null); setBusy(true); setError("");
 				try {
 					if (archive) {
-						await props.archiveSession(item.sessionId);
+						try {
+							await props.archiveSession(item.sessionId);
+						} catch (archiveErr) {
+							if (!isActiveTavernSessionError(archiveErr)) throw archiveErr;
+							const resolvedTitle = typeof historyTitle === "function" ? historyTitle(item, typeof summaries === "object" && summaries ? summaries[item.sessionId] : null) : "";
+							const label = tavernChatArchiveLabel(item, resolvedTitle);
+							const accepted = await askConfirm(
+								(globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.7dd5c1c0", { p0: label }) : ("对话“" + label + "”仍有运行中的任务。确认后会停止当前活动并仅归档该对话，Tavern 存档会完整保留，之后可随时恢复。")),
+								{
+									title: (globalThis.__dshTavernT?.("sidebar.f6f72458") ?? "停止运行中的任务并归档？"),
+									confirmText: (globalThis.__dshTavernT?.("sidebar.2ec8fb33") ?? "停止并归档")
+								}
+							);
+							if (!accepted) return;
+							await props.archiveSession(item.sessionId, { stopActivity: true });
+						}
 						await leaveUnavailableConversation([item.sessionId]);
 					} else {
 						await props.workspaces.unarchiveSession(item.sessionId);
@@ -2180,7 +2241,7 @@
 			}
 			async function removeChat(item) {
 				const outcome = await deleteTavernChats([item], props.archiveSession);
-				await leaveUnavailableConversation(outcome.unavailableSessionIds, true);
+				await leaveUnavailableConversation(outcome.unavailableSessionIds, true, outcome.reboundSessions);
 				if (outcome.failures.length) throw new Error(outcome.failures[0].error);
 			}
 			async function deleteConversation(item, currentTitle) {
@@ -2322,11 +2383,19 @@
 			const groupedActiveHistory = React.useMemo(function () {
 				return uiMode === "play" ? groupTavernHistory(orderedActiveHistory, summaries, historyOrder) : [];
 			}, [uiMode, orderedActiveHistory, summaries, historyOrder]);
-			async function leaveUnavailableConversation(sessionIds, showPicker) {
+			async function leaveUnavailableConversation(sessionIds, showPicker, reboundSessions) {
 				// A deletion can take long enough for the host to switch views on its own.
 				const openSession = tavernMainSessionId(props.sessions);
-				if (!sessionIds.includes(openSession || current)) return;
+				const activeSession = openSession || current;
+				if (!sessionIds.includes(activeSession)) return;
 				if (openSession) props.sessions.clear();
+				const reboundSessionId = reboundSessions && typeof reboundSessions === "object" && Object.prototype.hasOwnProperty.call(reboundSessions, activeSession)
+					? reboundSessions[activeSession]
+					: "";
+				if (typeof reboundSessionId === "string" && reboundSessionId && !sessionIds.includes(reboundSessionId)) {
+					await openSessionWhenReady(reboundSessionId);
+					return;
+				}
 				const removing = tavernChatRemovals.getSnapshot();
 				const next = activeHistory.find(item => !sessionIds.includes(item.sessionId) && !removing.has(item.chatId));
 				if (next) await openSessionWhenReady(next.sessionId);
@@ -2335,8 +2404,8 @@
 				if (showPicker && (typeof activePluginMode === "undefined" || !activePluginMode)) openPicker();
 				}
 			}
-			unavailableSessionsHandler.current = function (sessionIds) {
-				void leaveUnavailableConversation(sessionIds, true).catch(err => setError(String(err && err.message || err)));
+			unavailableSessionsHandler.current = function (sessionIds, reboundSessions) {
+				void leaveUnavailableConversation(sessionIds, true, reboundSessions).catch(err => setError(String(err && err.message || err)));
 			};
 			// The host writes a reply (or a workbench task) through the native chat, so `sessionStatus` knows a
 			// conversation is generating. The Tavern sidebar replaced the host's session tree, so this row is the
@@ -3464,7 +3533,7 @@
 						await rpc("renameConversation", { sessionId: sessionId, title: title }, sessionId);
 						notifyTavernDataChanged(["sessions"], "conversation.rename");
 					},
-					archiveSession: function (sessionId) { return ctx.workspaces.archiveSession(sessionId); },
+					archiveSession: function (sessionId, options) { return options !== undefined ? ctx.workspaces.archiveSession(sessionId, options) : ctx.workspaces.archiveSession(sessionId); },
 					toggleSidebar: function () { if (props.wide) ctx.layout.toggleSidebar(); else props.expandSidebar(); },
 					// Entering a game or the card workspace opens these tabs beside it. On phone-width
 					// layouts the right column covers the story, so leave it closed and show the story (#213).

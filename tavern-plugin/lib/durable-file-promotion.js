@@ -341,13 +341,19 @@ export function createDurableFilePromotion(options = {}) {
       const absolute = path.resolve(target)
       return enqueue(absolute, () => withWriteLock(absolute, operation))
     },
-    async remove(target) {
+    async remove(target, options) {
       const absolute = path.resolve(target)
-      await enqueue(absolute, () => withWriteLock(absolute, async function () {
+      return await enqueue(absolute, () => withWriteLock(absolute, async function () {
+        if (typeof options?.beforeRemove === 'function') {
+          const current = await readTarget(absolute)
+          const gate = await options.beforeRemove(current)
+          if (gate?.cancel === true) return gate.result
+        }
         await rm(absolute, { force: true })
         await cleanupPending(absolute)
         invalidateDirCache(path.dirname(absolute))
         await syncDirectory(path.dirname(absolute))
+        return { deleted: true }
       }))
     }
   })

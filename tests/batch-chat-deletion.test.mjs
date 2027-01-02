@@ -5,8 +5,12 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createConversationDeletion, createConversationDeletionWorkflow } from '../tavern-plugin/lib/domain/conversation-deletion.js'
+import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
+import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
+import { createDurableFilePromotion } from '../tavern-plugin/lib/durable-file-promotion.js'
 import { createGameFootprint } from '../tavern-plugin/lib/domain/game-footprint.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
+import { createConversationHandlers } from '../tavern-plugin/lib/rpc/conversations.js'
 import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
 
 async function temporaryStore(t) {
@@ -411,4 +415,426 @@ test('workspace/session-stop catches and logs errors without rejecting and still
   assert.deepEqual(await workflow.handleWorkspaceSessionStop({ sessionIds: ['sess-1', 'bg-1'] }), { stoppedChatIds: [] })
   assert.ok(warnings.some(msg => /stop links boom/.test(msg)))
   assert.deepEqual(released, ['sess-1', 'bg-1'], 'releaseSessions still runs even if reading chat links fails')
+})
+
+function deferred() {
+  let resolve, reject
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+async function createRebindDeletionFixture(t, { backend, describeManyHook, beforeWriteUpdate } = {}) {
+  const profile = await mkdtemp(join(tmpdir(), `tavern-rebind-delete-${backend}-`))
+  const dataRoot = join(profile, 'data')
+  const sessionsRoot = join(profile, 'sessions')
+  await mkdir(dataRoot, { recursive: true })
+  const store = createProfileDataStore({ dataRoot })
+  const journalStore = backend === 'journal'
+    ? createChatJournalStore({ dataRoot, newConversations: true })
+    : null
+  const chatPersistence = createChatPersistence(
+    backend === 'journal' ? { store: journalStore } : { data: store }
+  )
+  t.after(async () => {
+    journalStore?.closeAll?.()
+    await rm(profile, { recursive: true, force: true })
+  })
+  const deletedChatIds = new Set()
+  const events = []
+  const warnings = []
+  const workers = new Map()
+  const recordWorker = sessionId => {
+    const worker = {
+      cancel: () => events.push('cancel:' + sessionId),
+      whenIdle: async () => events.push('idle:' + sessionId),
+    }
+    workers.set(sessionId, worker)
+    return worker
+  }
+  const registry = createTavernConversationRegistry({
+    isDeleted: id => deletedChatIds.has(id),
+    store: {
+      readLinks: () => store.readJson('sessions.json'),
+      updateLinks: update => store.updateJson('sessions.json', update),
+      readIndex: () => store.readJson('chats.json'),
+      updateIndex: update => store.updateJson('chats.json', update),
+      readChat: id => chatPersistence.read(id),
+      readChatReadOnly: id => chatPersistence.readReadOnly(id),
+      readChatSlice: (id, indices, fields) => chatPersistence.readSlice(id, indices, fields),
+      writeChat: (chat, meta) => chatPersistence.write(chat, meta),
+      removeChat: (id, options) => chatPersistence.remove(id, options),
+    },
+  })
+  const chats = {
+    read: id => chatPersistence.read(id),
+    readSlice: async (id, indices, fields) => {
+      if (backend === 'journal') return await chatPersistence.readSlice(id, indices, fields)
+      const chat = await chatPersistence.read(id)
+      return chat ? { chat } : undefined
+    },
+    readIndex: async () => (await store.readJson('chats.json')) || { chats: [] },
+    readLinks: () => registry.links(),
+    update: async (id, mutation, meta) => {
+      if (beforeWriteUpdate) await beforeWriteUpdate(id)
+      return await chatPersistence.update(id, mutation, meta)
+    },
+    inspect: ({ chat }) => ({ participants: chat?.timeline?.participants || {} }),
+  }
+  const gameFootprint = {
+    async describeMany(list, ctx) {
+      events.push('describe:' + list.map(item => item.id).join(','))
+      if (describeManyHook) await describeManyHook(list, ctx)
+      return list.map(item => ({
+        chatId: item.id,
+        foregroundSessionId: item.sessionId,
+        items: [{ path: 'leftover-' + item.id + '.json' }],
+      }))
+    },
+    async removeLeftovers(footprint) {
+      events.push('removeLeftovers:' + footprint.foregroundSessionId)
+      for (const item of footprint.items) await store.remove(item.path)
+      return { failures: [] }
+    },
+    async deferSessionDeletion(items) {
+      events.push('defer:' + items.map(item => item.path).join(','))
+    },
+  }
+  const workflow = createConversationDeletionWorkflow({
+    store,
+    deletedChatIds,
+    removeCore: async (id, options) => {
+      events.push('removeCore:' + id + ':' + (options?.expectedSessionId || ''))
+      return await registry.remove(id, options)
+    },
+    chats,
+    sessions: {
+      agents: workers,
+      open: async id => { throw Object.assign(new Error('ENOENT: ' + id), { code: 'ENOENT' }) },
+      async cancelSettlement(id) { events.push('settlement:' + id) },
+      notifyRemoved: id => events.push('notifyRemoved:' + id),
+      release: async id => events.push('release:' + id),
+    },
+    gameFootprint,
+    cleanupChatRecords: [
+      async id => { events.push('pluginMedia:' + id); await store.remove('plugin-media/' + id + '.json') },
+      async id => { events.push('pluginData:' + id); await store.remove('plugin-data/' + id + '.json') },
+    ],
+    logger: { warn: (...args) => warnings.push(args.join(' ')) },
+  })
+  async function seed(chatId = 'chat-rebind', sessionId = 'sess-old') {
+    const chat = {
+      id: chatId,
+      sessionId,
+      cardName: 'RebindCard',
+      title: 'Original',
+      backgroundConfigVersion: 1,
+      conversationFeaturesVersion: 1,
+      messages: [],
+    }
+    await registry.publish(chat)
+    await store.writeJson('plugin-data/' + chatId + '.json', { owner: sessionId })
+    await store.writeJson('plugin-media/' + chatId + '.json', { owner: sessionId })
+    await store.writeJson('leftover-' + chatId + '.json', { owner: sessionId })
+    return chat
+  }
+  async function rebind(chatId, oldSessionId, newSessionId) {
+    const updated = await chats.update(chatId, current => ({
+      ...current,
+      sessionId: newSessionId,
+      retiredForegroundSessionIds: [...(current.retiredForegroundSessionIds || []), oldSessionId],
+    }), { source: 'session.rebind' })
+    return await registry.rebindSession(updated, oldSessionId, newSessionId)
+  }
+  async function assertNewBindingPreserved(chatId, newSessionId) {
+    const saved = await chatPersistence.read(chatId)
+    assert.equal(saved?.sessionId, newSessionId)
+    const index = await chats.readIndex()
+    const row = index.chats.find(item => item.id === chatId)
+    assert.equal(row?.sessionId, newSessionId)
+    assert.equal((await registry.links())[newSessionId], chatId)
+    assert.deepEqual(await store.readJson('plugin-data/' + chatId + '.json'), { owner: 'sess-old' })
+    assert.deepEqual(await store.readJson('plugin-media/' + chatId + '.json'), { owner: 'sess-old' })
+    assert.deepEqual(await store.readJson('leftover-' + chatId + '.json'), { owner: 'sess-old' })
+    assert.deepEqual(await workflow.loadPending(), [])
+    assert.equal(deletedChatIds.has(chatId), false)
+    assert.equal(workflow.isSessionDeleted('sess-old'), false)
+    assert.equal(workflow.isSessionDeleted(newSessionId), false)
+    assert.ok(!events.some(e => e.startsWith('pluginData:') || e.startsWith('pluginMedia:') || e.startsWith('removeLeftovers:') || e.startsWith('notifyRemoved:')))
+  }
+  return {
+    dataRoot, sessionsRoot, store, journalStore, chatPersistence, registry,
+    chats, workflow, deletedChatIds, events, warnings, workers, recordWorker,
+    seed, rebind, assertNewBindingPreserved,
+  }
+}
+
+for (const backend of ['profile-store', 'journal']) {
+  test(`[${backend}] Timing 1: rebind between prepareDeleteChats and deleteChats (and during stopActivity retry) aborts with binding-mismatch`, async t => {
+    const fx = await createRebindDeletionFixture(t, { backend })
+    await fx.seed('chat-t1', 'sess-old')
+    fx.recordWorker('sess-old')
+    const newWorker = fx.recordWorker('sess-new')
+
+    // prepareDeleteChats succeeds while bound to sess-old.
+    const prepared = await fx.workflow.deleteChats(['chat-t1'], true, {
+      targets: [{ chatId: 'chat-t1', sessionId: 'sess-old' }],
+    })
+    assert.deepEqual(prepared, { results: [{ chatId: 'chat-t1', ok: true }] })
+    assert.ok(fx.events.includes('cancel:sess-old'))
+    assert.ok(!fx.events.includes('cancel:sess-new'))
+
+    // Rebind happens during archiving before deleteChats runs.
+    await fx.rebind('chat-t1', 'sess-old', 'sess-new')
+    fx.events.length = 0
+
+    // Retry stopActivity/prepareDeleteChats with stale expectedSessionId -> binding-mismatch, never cancels sess-new.
+    const retryPrepare = await fx.workflow.deleteChats(['chat-t1'], true, {
+      targets: [{ chatId: 'chat-t1', sessionId: 'sess-old' }],
+    })
+    assert.equal(retryPrepare.results.length, 1)
+    assert.equal(retryPrepare.results[0].chatId, 'chat-t1')
+    assert.equal(retryPrepare.results[0].ok, false)
+    assert.equal(retryPrepare.results[0].reason, 'binding-mismatch')
+    assert.equal(retryPrepare.results[0].currentSessionId, 'sess-new')
+    assert.ok(retryPrepare.results[0].error)
+    assert.ok(!fx.events.includes('cancel:sess-new'))
+    assert.ok(!fx.events.includes('settlement:chat-t1'))
+
+    // Full deleteChats with stale target skips describeMany and removeCore and preserves everything.
+    const deleted = await fx.workflow.deleteChats(['chat-t1'], false, {
+      targets: [{ chatId: 'chat-t1', sessionId: 'sess-old' }],
+    })
+    assert.equal(deleted.results[0].ok, false)
+    assert.equal(deleted.results[0].reason, 'binding-mismatch')
+    assert.equal(deleted.results[0].currentSessionId, 'sess-new')
+    assert.ok(!fx.events.some(e => e.startsWith('describe:') || e.startsWith('removeCore:') || e === 'cancel:sess-new' || e === 'settlement:chat-t1'))
+    await fx.assertNewBindingPreserved('chat-t1', 'sess-new')
+    assert.ok(newWorker)
+
+    // Rebind while waiting on whenIdle() during stopChatForDeletion also catches mismatch after idle.
+    const fxIdle = await createRebindDeletionFixture(t, { backend })
+    await fxIdle.seed('chat-idle', 'sess-old')
+    const idleGate = deferred()
+    fxIdle.workers.set('sess-old', {
+      cancel: () => fxIdle.events.push('cancel:sess-old'),
+      whenIdle: async () => {
+        await fxIdle.rebind('chat-idle', 'sess-old', 'sess-new')
+        idleGate.resolve()
+        fxIdle.events.push('idle:sess-old')
+      },
+    })
+    const idlePrepare = await fxIdle.workflow.deleteChats(['chat-idle'], true, {
+      targets: [{ chatId: 'chat-idle', sessionId: 'sess-old' }],
+    })
+    await idleGate.promise
+    assert.equal(idlePrepare.results[0].ok, false)
+    assert.equal(idlePrepare.results[0].reason, 'binding-mismatch')
+    assert.equal(idlePrepare.results[0].currentSessionId, 'sess-new')
+    await fxIdle.assertNewBindingPreserved('chat-idle', 'sess-new')
+  })
+
+  test(`[${backend}] Timing 2a: rebind during gameFootprint.describeMany aborts atomically inside remove lock`, async t => {
+    let rebindDuringDescribe
+    const fx = await createRebindDeletionFixture(t, {
+      backend,
+      describeManyHook: async () => { await rebindDuringDescribe() },
+    })
+    await fx.seed('chat-t2a', 'sess-old')
+    rebindDuringDescribe = () => fx.rebind('chat-t2a', 'sess-old', 'sess-new')
+
+    const result = await fx.workflow.deleteChats(['chat-t2a'], false, {
+      targets: [{ chatId: 'chat-t2a', sessionId: 'sess-old' }],
+    })
+    assert.equal(result.results.length, 1)
+    assert.equal(result.results[0].ok, false)
+    assert.equal(result.results[0].reason, 'binding-mismatch')
+    assert.equal(result.results[0].currentSessionId, 'sess-new')
+    await fx.assertNewBindingPreserved('chat-t2a', 'sess-new')
+
+    // deleteChat RPC helper also rejects with code=binding-mismatch and currentSessionId.
+    await assert.rejects(
+      fx.workflow.deleteChat('chat-t2a', { expectedSessionId: 'sess-old' }),
+      error => error.code === 'binding-mismatch' && error.currentSessionId === 'sess-new'
+    )
+    await fx.assertNewBindingPreserved('chat-t2a', 'sess-new')
+  })
+
+  test(`[${backend}] Timing 2b: delete racing directly against chats.update + rebindSession on per-chat write lock`, async t => {
+    const insideUpdate = deferred()
+    const releaseUpdate = deferred()
+    const fx = await createRebindDeletionFixture(t, { backend })
+    await fx.seed('chat-t2b', 'sess-old')
+    const deletion = createConversationDeletion({
+      store: fx.store,
+      deletedChatIds: fx.deletedChatIds,
+      removeCore: (id, options) => fx.registry.remove(id, options),
+      cleanup: async id => { fx.events.push('cleanup-should-not-run:' + id) },
+    })
+
+    const concurrentUpdate = fx.chatPersistence.update('chat-t2b', async current => {
+      insideUpdate.resolve()
+      await releaseUpdate.promise
+      return { ...current, sessionId: 'sess-new', title: 'Updated' }
+    }, { source: 'session.rebind' })
+
+    await insideUpdate.promise
+    // Wait on the exact same per-chat write lock held by concurrentUpdate.
+    const removePromise = deletion.remove(
+      'chat-t2b',
+      { foregroundSessionId: 'sess-old', items: [{ path: 'leftover-chat-t2b.json' }] },
+      { expectedSessionId: 'sess-old' }
+    )
+    releaseUpdate.resolve()
+    const [updated, removed] = await Promise.all([concurrentUpdate, removePromise])
+    const rebound = await fx.registry.rebindSession(updated, 'sess-old', 'sess-new')
+
+    assert.equal(rebound.sessionId, 'sess-new')
+    assert.deepEqual(removed, { deleted: false, reason: 'binding-mismatch', currentSessionId: 'sess-new' })
+    assert.ok(!fx.events.includes('cleanup-should-not-run:chat-t2b'))
+    await fx.assertNewBindingPreserved('chat-t2b', 'sess-new')
+    assert.equal((await fx.chatPersistence.read('chat-t2b')).title, 'Updated')
+
+    // If pending-journal write (beforeRemove) throws, remove aborts before unlinking any files.
+    await assert.rejects(
+      fx.registry.remove('chat-t2b', {
+        expectedSessionId: 'sess-new',
+        beforeRemove: async () => { throw new Error('beforeRemove boom') },
+      }),
+      /beforeRemove boom/
+    )
+    await fx.assertNewBindingPreserved('chat-t2b', 'sess-new')
+  })
+}
+
+test('durable-file-promotion remove cancels without unlinking or clearing pending snapshots, and profile-data-store keeps JSON cache', async t => {
+  const dataRoot = await mkdtemp(join(tmpdir(), 'tavern-dfp-remove-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const target = join(dataRoot, 'chats', 'chat-cache.json')
+  const pending = target + '.pending-2-12345678-1234-1234-1234-1234567890ab'
+  await mkdir(dirname(target), { recursive: true })
+  await writeFile(target, JSON.stringify({ id: 'chat-cache', sessionId: 'sess-old' }))
+  await writeFile(pending, JSON.stringify({ id: 'chat-cache', sessionId: 'sess-new' }))
+
+  const promotion = createDurableFilePromotion()
+  const cancelled = await promotion.remove(target, {
+    beforeRemove: async raw => {
+      const decoded = JSON.parse(raw.toString('utf8'))
+      assert.equal(decoded.sessionId, 'sess-new', 'beforeRemove reads authoritative pending snapshot')
+      return { cancel: true, result: { deleted: false, reason: 'binding-mismatch', currentSessionId: decoded.sessionId } }
+    },
+  })
+  assert.deepEqual(cancelled, { deleted: false, reason: 'binding-mismatch', currentSessionId: 'sess-new' })
+  assert.equal(await exists(target), true)
+  assert.equal(await exists(pending), true)
+
+  const store = createProfileDataStore({ dataRoot })
+  await store.writeJson('cached.json', { id: 'cached', sessionId: 'sess-new' })
+  assert.deepEqual(await store.readJson('cached.json'), { id: 'cached', sessionId: 'sess-new' })
+  const storeCancelled = await store.remove('cached.json', {
+    beforeRemove: async decoded => ({ cancel: true, result: { deleted: false, currentSessionId: decoded.sessionId } }),
+  })
+  assert.deepEqual(storeCancelled, { deleted: false, currentSessionId: 'sess-new' })
+  assert.deepEqual(await store.readJson('cached.json'), { id: 'cached', sessionId: 'sess-new' })
+  assert.equal(await store.remove('cached.json', { beforeRemove: async () => ({ cancel: false }) }).then(r => r.deleted), true)
+  assert.equal(await store.readJson('cached.json'), undefined)
+})
+
+test('chat-persistence preserves stale-write baselines when remove is cancelled', async t => {
+  const store = await temporaryStore(t)
+  const persistence = createChatPersistence({ data: store })
+  const initial = await persistence.write({ id: 'chat-base', sessionId: 'sess-old', title: 'v1', note: 'keep', messages: [] })
+  const rebound = await persistence.update('chat-base', current => ({ ...current, sessionId: 'sess-new' }))
+  assert.equal(rebound.sessionId, 'sess-new')
+
+  const removed = await persistence.remove('chat-base', { expectedSessionId: 'sess-old' })
+  assert.deepEqual(removed, { deleted: false, reason: 'binding-mismatch', currentSessionId: 'sess-new' })
+
+  // Because baselines were retained for revision 1, a non-conflicting edit based on revision 1 still merges cleanly.
+  const merged = await persistence.write({ ...initial, title: 'v2' })
+  assert.equal(merged.sessionId, 'sess-new')
+  assert.equal(merged.title, 'v2')
+})
+
+test('conversation deletion serializes mismatched expectedSessionId, handles bare removeCore mock, validates targets, and forwards RPC args', async t => {
+  const store = await temporaryStore(t)
+  const deletedChatIds = new Set()
+  const firstEntered = deferred()
+  const releaseFirst = deferred()
+  const calls = []
+  const deletion = createConversationDeletion({
+    store,
+    deletedChatIds,
+    removeCore: async (id, options) => {
+      calls.push({ id, expected: options?.expectedSessionId || '' })
+      if (calls.length === 1) {
+        firstEntered.resolve()
+        await releaseFirst.promise
+        return { deleted: false, reason: 'binding-mismatch', currentSessionId: 'sess-b' }
+      }
+      // Bare mock that ignores beforeRemove and returns deleted: true.
+      return { deleted: true }
+    },
+    cleanup: async id => { calls.push({ cleanup: id }) },
+  })
+
+  const p1 = deletion.remove('chat-seq', null, { expectedSessionId: 'sess-a' })
+  const p1Dup = deletion.remove('chat-seq', null, { expectedSessionId: 'sess-a' })
+  await firstEntered.promise
+  const p2 = deletion.remove('chat-seq', null, { expectedSessionId: 'sess-b' })
+  releaseFirst.resolve()
+
+  const [r1, r1Dup, r2] = await Promise.all([p1, p1Dup, p2])
+  assert.deepEqual(r1, { deleted: false, reason: 'binding-mismatch', currentSessionId: 'sess-b' })
+  assert.deepEqual(r1Dup, r1)
+  assert.deepEqual(r2, { deleted: true })
+  assert.deepEqual(calls, [
+    { id: 'chat-seq', expected: 'sess-a' },
+    { id: 'chat-seq', expected: 'sess-b' },
+    { cleanup: 'chat-seq' },
+  ])
+  assert.deepEqual(await deletion.pendingIds(), [])
+
+  // Target validation & RPC forwarding.
+  const rpcCalls = []
+  const handlers = createConversationHandlers({
+    deleteChats: async (chatIds, prepareOnly, options) => {
+      rpcCalls.push({ kind: 'deleteChats', chatIds, prepareOnly, options })
+      return { results: [] }
+    },
+    deleteChat: async (chatId, options) => {
+      rpcCalls.push({ kind: 'deleteChat', chatId, options })
+      return { deleted: true }
+    },
+  })
+  const targets = [{ chatId: 'chat-1', sessionId: 'sess-1' }]
+  await handlers.prepareDeleteChats({ chatIds: ['chat-1'], targets })
+  await handlers.deleteChats({ chatIds: ['chat-1'], targets })
+  await handlers.deleteChat({ chatId: 'chat-1', sessionId: 'sess-1' })
+  assert.deepEqual(rpcCalls, [
+    { kind: 'deleteChats', chatIds: ['chat-1'], prepareOnly: true, options: { targets } },
+    { kind: 'deleteChats', chatIds: ['chat-1'], prepareOnly: false, options: { targets } },
+    { kind: 'deleteChat', chatId: 'chat-1', options: { expectedSessionId: 'sess-1' } },
+  ])
+
+  const workflow = createConversationDeletionWorkflow({
+    store,
+    deletedChatIds: new Set(),
+    removeCore: async () => ({ deleted: true }),
+    chats: { read: async () => undefined, readSlice: async () => undefined, readIndex: async () => ({ chats: [] }), inspect: () => ({ participants: {} }) },
+    sessions: { agents: new Map(), cancelSettlement: async () => {}, notifyRemoved: () => {}, release: async () => {} },
+    gameFootprint: { describeMany: async () => [], removeLeftovers: async () => ({ failures: [] }), deferSessionDeletion: async () => {} },
+    cleanupChatRecords: [],
+  })
+  await assert.rejects(
+    workflow.deleteChats(['a'], false, { targets: [{ chatId: 'a', sessionId: 's1' }, { chatId: 'a', sessionId: 's2' }] }),
+    /冲突/
+  )
+  await assert.rejects(
+    workflow.deleteChats(undefined, false, { targets: [{ chatId: '  ', sessionId: 's1' }] }),
+    /请选择有效的对话/
+  )
+  assert.deepEqual(
+    await workflow.deleteChats(undefined, true, { targets: [{ chatId: 'only-target', sessionId: 's1' }] }),
+    { results: [{ chatId: 'only-target', ok: true }] }
+  )
 })
