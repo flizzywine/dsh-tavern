@@ -393,7 +393,7 @@ test('迁移面板未获得目录数据前显示加载提示而非空白，失�
   assert.match(host.textContent, /爱丽丝/)
 })
 
-test('大包导出（>16 MiB 返回 downloadUrl）在原生 APK 桥接下走 downloadTavernUrl 且渲染按钮而非 <a> 链接', async t => {
+test('大包导出（>4 MiB 返回 downloadUrl）在原生 APK 桥接下走 downloadTavernUrl 且渲染按钮而非 <a> 链接', async t => {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const reactRoot = createRoot(host)
@@ -460,7 +460,7 @@ test('大包导出（>16 MiB 返回 downloadUrl）在原生 APK 桥接下走 dow
   assert.equal(urlDownloads.length, 2, '再次点击「保存到手机」应再次调用 downloadTavernUrl')
 })
 
-test('大包导出（>16 MiB 返回 downloadUrl）在普通浏览器下保留 <a> 真链接以支持长按复制', async t => {
+test('大包导出（>4 MiB 返回 downloadUrl）在普通浏览器下保留 <a> 真链接以支持长按复制', async t => {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const reactRoot = createRoot(host)

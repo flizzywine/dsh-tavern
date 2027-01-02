@@ -11,7 +11,7 @@ import { createTransferExportStore } from '../tavern-plugin/lib/domain/transfer-
 import { readTransferBundle, readTransferBundleFile } from '../tavern-plugin/lib/domain/transfer-bundle.js'
 import { createTransferHandlers } from '../tavern-plugin/lib/rpc/transfer.js'
 
-const threshold = 16 * 1024 * 1024
+const threshold = 4 * 1024 * 1024
 
 function handlers(root, transferExports, exportGameSave) {
   return createTransferHandlers({
@@ -74,14 +74,19 @@ if (process.argv[2] === 'leave-partial-export') {
     }
   })
 
-  test('并发 RPC 保留 16 MiB 分界，大包令牌重启后仍可重复下载，失败即时清理', async t => {
+  test('并发 RPC 使用 4 MiB 分界，大包令牌重启后仍可重复下载，失败即时清理', async t => {
     const root = await isolatedStore(t)
     const store = createTransferExportStore({ root })
     const restarted = createTransferExportStore({ root })
     t.after(() => { store.close(); restarted.close() })
     const large = createHash('shake256', { outputLength: threshold }).update('large synthetic save').digest()
     const small = large.subarray(0, threshold - 4096)
-    const rpc = handlers(root, store, async sessionId => ({ filename: 'game.dshsave', buffer: sessionId === 'first' ? small : large }))
+    const rpc = handlers(root, store, async (sessionId, { sink }) => {
+      if (sessionId === 'first') return { filename: 'game.dshsave', buffer: small }
+      await sink([large.subarray(0, 11), large.subarray(11, 2048)])
+      await sink([large.subarray(2048)])
+      return { filename: 'game.dshsave', bytes: large.length }
+    })
     const [inline, download] = await Promise.all(['first', 'second'].map(id =>
       rpc.createTransferExport({ name: id, exportId: id, selection: { chats: [id] } })))
 

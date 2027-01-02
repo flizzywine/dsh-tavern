@@ -73,6 +73,13 @@ function packValue(value, nodes, root = false) {
       if (packed !== undefined) parts.push(JSON.stringify(key) + ':' + packed)
     }
     json = '{' + parts.join(',') + '}'
+  } else if (typeof value === 'string' && value.length >= NODE_MIN_CHARS) {
+    // The active swipe and message body often carry identical text. Format 2
+    // readers already resolve primitive JSON nodes as well as containers.
+    if (value === nodes.lastString) return nodes.lastRef
+    nodes.lastString = value
+    nodes.lastRef = packNode(JSON.stringify(value), nodes)
+    return nodes.lastRef
   } else return JSON.stringify(value)
   return root ? json : packNode(json, nodes)
 }
@@ -113,18 +120,28 @@ function parseStored(map, id, store) {
 }
 
 // One node per line ("<sha256> <json>"; serialized JSON has no raw newlines), a few MB per file.
-function* nodeFiles(nodes, start = 0) {
+function* nodeFiles(nodes, start = 0, limit = NODE_PACK_CHARS) {
   let lines = [], size = 0, index = start
-  for (const [id, json] of nodes) {
-    if (size && size + json.length > NODE_PACK_CHARS) {
-      yield { path: 'nodes/' + index++ + '.txt', content: lines.join('\n') }
-      lines = []
-      size = 0
+  function flush() {
+    const content = Buffer.allocUnsafe(size - 1)
+    let at = 0
+    for (const [id, json] of lines) {
+      if (at) content[at++] = 10
+      at += content.write(id, at, 'ascii')
+      content[at++] = 32
+      at += content.write(json, at)
     }
-    lines.push(id + ' ' + json)
-    size += json.length + 66
+    lines = []
+    size = 0
+    return { path: 'nodes/' + index++ + '.txt', content }
   }
-  if (lines.length) yield { path: 'nodes/' + index + '.txt', content: lines.join('\n') }
+  for (const pair of nodes) {
+    const bytes = Buffer.byteLength(pair[1]) + 66
+    if (size && size + bytes > limit) yield flush()
+    lines.push(pair)
+    size += bytes
+  }
+  if (size) yield flush()
 }
 
 /**
@@ -195,16 +212,16 @@ export function createGameSaveBuilder(chat, limits = GAME_SAVE_LIMITS, sink) {
   let nextPack = 0
   async function addState(path, state) {
     await zip.addEntry(path, packValue(state, nodes, true))
-    for (const file of nodeFiles(pending, nextPack)) {
+    for (const file of nodeFiles(pending, nextPack, 1024 * 1024)) {
       await zip.addEntry(file.path, file.content)
       nextPack++
     }
     pending.clear()
   }
   return {
-    async addCurrent(state, session) {
+    async addCurrent(state, session, sessionBytes) {
       await addState('chat/current.json', state)
-      if (session) await zip.addEntry('session/foreground.json', JSON.stringify(session))
+      if (session) await zip.addEntry('session/foreground.json', sessionBytes ?? JSON.stringify(session))
     },
     async addAttachment(group, index, { data, ...metadata }) {
       await zip.addEntry(group + '/attachments/' + index + '.bin', data)
@@ -279,41 +296,91 @@ export function openGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS 
   return decodeGameSave(readZipEntries(buffer, { label: '存档包', ...limits }), tavernVersion)
 }
 
-// For large uploads keep binary attachments on disk until their turn to be
+// For uploads keep binary attachments on disk until their turn to be
 // restored. No zip handle escapes the import, even on preflight failure.
 export async function withGameSaveFile(file, tavernVersion, restore) {
   const zip = await openZipFile(file, { label: '存档包', ...GAME_SAVE_LIMITS, maxEntries: 10000 })
   try {
     const files = new Map()
-    for (const [path, entry] of zip.entries) {
-      const read = () => zip.readBuffer(entry, GAME_SAVE_LIMITS.maxExpandedBytes)
-      files.set(path, /^(scene|plugins)\/attachments\/\d+\.bin$/.test(path) ? read : await read())
+    const store = createNodeStore()
+    const attachment = /^(scene|plugins)\/attachments\/\d+\.bin$/
+    const isStreamedPack = entry => entry.path.startsWith('nodes/') && entry.size > 1024 * 1024
+    // Only the sequential preflight loop borrows this input buffer.
+    let capacity = 0
+    for (const entry of zip.entries.values()) {
+      if (attachment.test(entry.path) || isStreamedPack(entry) || entry.method !== 8) continue
+      if (Math.max(entry.size, entry.compressedSize) <= 8 * 1024 ** 2) capacity = Math.max(capacity, entry.compressedSize)
     }
-    return await restore(decodeGameSave(files, tavernVersion))
+    const scratch = Buffer.allocUnsafe(capacity)
+    for (const [path, entry] of zip.entries) {
+      if (attachment.test(path)) {
+        files.set(path, () => zip.readBuffer(entry, GAME_SAVE_LIMITS.maxExpandedBytes))
+        continue
+      }
+      if (isStreamedPack(entry)) {
+        await indexNodeStream(store, await zip.stream(entry))
+        continue
+      }
+      const data = await zip.readBuffer(entry, GAME_SAVE_LIMITS.maxExpandedBytes, scratch)
+      if (path.startsWith('nodes/')) indexNodes(store, data, true)
+      else files.set(path, data)
+    }
+    return await restore(decodeGameSave(files, tavernVersion, store))
   } finally { await zip.close() }
 }
 
-function decodeGameSave(files, tavernVersion) {
+function createNodeStore() {
+  return { blobs: new Map(), nodes: new Map(), remainingCacheBytes: 32 * 1024 * 1024 }
+}
+
+// Old writers produced multi-MiB packs. Keep only a partial line while
+// inflating them, including when an individual message spans many chunks.
+async function indexNodeStream(store, stream) {
+  let pieces = []
+  for await (const chunk of stream) {
+    let start = 0
+    if (pieces.length) {
+      const end = chunk.indexOf(10)
+      if (end < 0) { pieces.push(chunk); continue }
+      pieces.push(chunk.subarray(0, end))
+      indexNodes(store, Buffer.concat(pieces), true)
+      pieces = []
+      start = end + 1
+    }
+    const next = chunk.lastIndexOf(10) + 1
+    if (next > start) indexNodes(store, chunk.subarray(start, next), true)
+    if (next < chunk.length) pieces.push(chunk.subarray(next))
+  }
+  if (pieces.length) indexNodes(store, Buffer.concat(pieces), true)
+}
+
+function indexNodes(store, data, eager = false) {
+  let start = 0
+  while (start < data.length) {
+    const newline = data.indexOf(10, start)
+    const end = newline < 0 ? data.length : newline
+    if (end > start) {
+      const id = data.toString('utf8', start, Math.min(start + 64, end))
+      const entry = data.subarray(start + 65, end)
+      store.nodes.set(id, entry)
+      // Release each file before inflating the next one when it fits the
+      // template cache. Beyond the budget retain only packed byte slices.
+      if (eager && entry.length <= store.remainingCacheBytes) parseStored(store.nodes, id, store)
+    }
+    start = end + 1
+  }
+}
+
+function decodeGameSave(files, tavernVersion, store = createNodeStore()) {
   const text = path => { const data = files.get(path); if (!data) throw new Error('存档包缺少 ' + path); return data.toString('utf8') }
   const parse = (value, path) => { try { return JSON.parse(value) } catch { throw new Error('存档包已损坏：' + path + ' 无法读取') } }
   const manifest = parse(text('manifest.json'), 'manifest.json')
   if (manifest?.format !== GAME_SAVE_FORMAT) throw new Error('这不是 DSH Tavern 存档包')
   if (!Number.isSafeInteger(manifest.formatVersion) || manifest.formatVersion > GAME_SAVE_FORMAT_VERSION) throw new Error('存档包格式（第 ' + manifest.formatVersion + ' 版）比当前酒馆支持的新，请先更新酒馆再导入')
   if (tavernVersion && newerVersion(manifest.tavernVersion, tavernVersion)) throw new Error('存档由更新版本的酒馆（' + manifest.tavernVersion + '）导出，当前是 ' + tavernVersion + '，请先更新酒馆再导入')
-  const store = { blobs: new Map(), nodes: new Map(), remainingCacheBytes: 32 * 1024 * 1024 }
   for (const [path, data] of files) {
     if (path.startsWith('blobs/')) store.blobs.set(path.slice(6, -5), data)
-    else if (path.startsWith('nodes/')) {
-      // Keep byte slices until first use. A substring would retain an entire
-      // decoded pack (including every other revision's messages).
-      let start = 0
-      while (start < data.length) {
-        const newline = data.indexOf(10, start)
-        const end = newline < 0 ? data.length : newline
-        if (end > start) store.nodes.set(data.toString('utf8', start, Math.min(start + 64, end)), data.subarray(start + 65, end))
-        start = end + 1
-      }
-    }
+    else if (path.startsWith('nodes/')) indexNodes(store, data)
   }
   const state = path => unpackValue(parse(text(path), path), store)
   function* readRevisions() {

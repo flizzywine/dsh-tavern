@@ -44,10 +44,15 @@ function thinSnapshots(state, bundledResources, boundPath) {
 export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readChatRevision,
   fileResources, gameFootprint, sceneWorldbookArchive, getAttachments, exportPluginData,
   requirePluginData = false, tavernVersion, boundWorldbookPath = async () => '', hydratePreset, warn = console.warn }) {
-  async function exportGameSave(sessionId, options = {}) {
+  function exportGameSave(sessionId, options = {}) {
+    // Include the live read so the history walk can reuse immutable message
+    // blocks already decoded for the current state. Live heads are never cached.
+    return withHistoryReads(() => capture(sessionId, options))
+  }
+  async function capture(sessionId, options) {
     const header = await chatForSession(str(sessionId))
     if (!header) throw new Error('当前 Session 没有绑定 Tavern 对话')
-    return await gameSaveSnapshot(header.id, header.sessionId, async ({ chat, session, world: worldSnapshot }) => {
+    return await gameSaveSnapshot(header.id, header.sessionId, async ({ chat, session, world: worldSnapshot, sessionBytes }) => {
       const boundPath = options.bundledResources?.size ? await boundWorldbookPath(str(chat.cardPath)).catch(() => '') : ''
       const forExport = async value => {
         const next = thinSnapshots(value, options.bundledResources, value.cardPath === chat.cardPath ? boundPath : '')
@@ -59,16 +64,14 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
       const save = createGameSaveBuilder(chat, undefined, options.sink)
       const digests = options.images !== false ? new Set() : null
       if (digests) collectSaveWorldbookDigests(chat, digests)
-      await save.addCurrent(await forExport(chat), session)
+      await save.addCurrent(await forExport(chat), session, sessionBytes)
       let revisions = 0
-      await withHistoryReads(async () => {
-        for await (const { revision, state } of iterateSaveRevisions(chat, readChatRevision)) {
-          const exported = await forExport(state)
-          if (digests) collectSaveWorldbookDigests(exported, digests)
-          await save.addRevision(revision, exported)
-          revisions++
-        }
-      })
+      for await (const { revision, state } of iterateSaveRevisions(chat, readChatRevision)) {
+        const exported = await forExport(state)
+        if (digests) collectSaveWorldbookDigests(exported, digests)
+        await save.addRevision(revision, exported)
+        revisions++
+      }
       let script = null
       if ((chat.mode || 'story') === 'script') {
         const scriptPath = await fileResources.scriptForCard(chat.cardPath)

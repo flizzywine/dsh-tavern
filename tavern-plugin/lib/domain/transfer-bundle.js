@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
-import { createZipWriter, readZipEntries, writeZipEntries } from './zip-entries.js'
+import { createZipWriter, readZipEntries, writeZipChunks, writeZipEntries } from './zip-entries.js'
 import { openZipFile } from './zip-file.js'
 
 // `.dshtransfer` is a plain ZIP: manifest.json plus parts/<kind>/… files.
@@ -32,6 +32,12 @@ export function safeTransferFileName(value, fallback = 'DSH酒馆备份') {
 
 /** One manifest item. Content is the exact bytes an import will read back. */
 export function transferItem({ key, title, entry, content }) {
+  if (Array.isArray(content)) {
+    const hash = createHash('sha256')
+    let bytes = 0
+    for (const chunk of content) { hash.update(chunk); bytes += chunk.length }
+    return { key: str(key), title: str(title), entry: str(entry), bytes, sha256: hash.digest('hex') }
+  }
   const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8')
   return { key: str(key), title: str(title), entry: str(entry), bytes: bytes.length, sha256: sha256(bytes) }
 }
@@ -67,15 +73,6 @@ export const MAX_EXPORT_EXPANDED_BYTES = 2 * 1024 * 1024 * 1024
 export const MAX_EXPORT_ENTRIES = 10000
 
 const PRECOMPRESSED_ENTRY = /\.(dshsave|zip|png|webp|jpe?g|gif|webm|mp4|m4a|ogg|oga|opus|mp3|aac|flac|woff2?)$/i
-async function writeFull(handle, buffer, position) {
-  let written = 0
-  while (written < buffer.length) {
-    const result = await handle.write(buffer, written, buffer.length - written, position + written)
-    if (result.bytesWritten === 0) throw new Error('导出包写入未完成')
-    written += result.bytesWritten
-  }
-  return position + written
-}
 
 /**
  * 流式写入 `.dshtransfer`（标准 ZIP）：每条内容写完即落盘并释放，不在内存里攒整份归档。
@@ -91,11 +88,8 @@ export async function createTransferBundleWriter(outPath, {
   await mkdir(path.dirname(target), { recursive: true })
   const tmpPath = target + '.tmp-' + randomUUID()
   const handle = await open(tmpPath, 'wx')
-  let position = 0
   let closed = false
-  const zip = createZipWriter(async chunks => {
-    for (const chunk of chunks) position = await writeFull(handle, chunk, position)
-  }, { label: '导出包', maxArchiveBytes, maxExpandedBytes, maxEntries,
+  const zip = createZipWriter(chunks => writeZipChunks(handle, chunks), { label: '导出包', maxArchiveBytes, maxExpandedBytes, maxEntries,
     oversized: () => '，请取消一部分板块后分两次导出',
     shouldCompress: entry => !skipPrecompressed || !PRECOMPRESSED_ENTRY.test(entry) })
 
@@ -109,6 +103,7 @@ export async function createTransferBundleWriter(outPath, {
 
   async function addEntry(entry, content) {
     if (closed) throw new Error('导出包写入器已关闭')
+    if (Array.isArray(content)) return await zip.addEntry(str(entry), skipPrecompressed ? content : Buffer.concat(content))
     return await zip.addEntry(str(entry), content)
   }
 

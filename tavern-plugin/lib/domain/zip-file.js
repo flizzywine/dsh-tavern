@@ -142,8 +142,26 @@ export async function openZipFile(file, { label = 'ZIP', allowEncrypted = false,
     }
 
     /** One entry's bytes, checked against its size and CRC; refused above `limit`. */
-    async function readBuffer(entry, limit = 32 * 1024 * 1024) {
+    async function readBuffer(entry, limit = 32 * 1024 * 1024, scratch) {
       if (entry.size > limit) fail(label, entry.path + ' 超过 ' + Math.round(limit / 1048576) + ' MB')
+      // For bounded entries, inflate directly into one zlib output slab. One
+      // spare byte avoids a second slab when the size is exactly as declared.
+      if (scratch && entry.method === 8 && !entry.encrypted && entry.size <= 8 * 1024 ** 2 && entry.compressedSize <= scratch.length) {
+        const { start } = await dataRange(entry)
+        const compressed = scratch.subarray(0, entry.compressedSize)
+        let offset = 0
+        while (offset < compressed.length) {
+          const { bytesRead } = await handle.read(compressed, offset, compressed.length - offset, start + offset)
+          if (!bytesRead) fail(label, '压缩内容越界：' + entry.path)
+          offset += bytesRead
+        }
+        const data = zlib.inflateRawSync(compressed, {
+          chunkSize: Math.max(64, entry.size + 1), maxOutputLength: Math.max(1, entry.size),
+        })
+        if (data.length !== entry.size) fail(label, '解压长度不一致 ' + entry.path)
+        if (crcUpdate(0, data) !== entry.crc) fail(label, '校验和不一致 ' + entry.path)
+        return data
+      }
       const bytes = Buffer.allocUnsafe(entry.size)
       let position = 0
       // Stored media already has the requested representation. Fill the

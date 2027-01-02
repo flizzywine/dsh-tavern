@@ -6,7 +6,7 @@ const { deflateRawSync, inflateRawSync } = zlib
 const deflateRaw = promisify(zlib.deflateRaw)
 // zlib.crc32 arrived in Node 22.2; older hosts use the table form.
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => { let value = index; for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1; return value >>> 0 })
-const crc32 = typeof zlib.crc32 === 'function' ? data => zlib.crc32(data) : data => { let value = 0xffffffff; for (const byte of data) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8); return (value ^ 0xffffffff) >>> 0 }
+const crc32 = typeof zlib.crc32 === 'function' ? (data, seed = 0) => zlib.crc32(data, seed) : (data, seed = 0) => { let value = seed ^ 0xffffffff; for (const byte of data) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8); return (value ^ 0xffffffff) >>> 0 }
 
 const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 const MAX_EXPANDED_BYTES = 150 * 1024 * 1024
@@ -100,14 +100,14 @@ export function writeZipEntries(entries, { readable = false, label = 'ZIP', maxA
   return Buffer.concat([...local, directory, end])
 }
 
-function entryHeaders(name, data, payload, offset) {
+function entryHeaders(name, data, payload, offset, checksum = crc32(data)) {
   const header = Buffer.alloc(30)
   header.writeUInt32LE(0x04034b50, 0)
   header.writeUInt16LE(20, 4)
   header.writeUInt16LE(0x800, 6)
   header.writeUInt16LE(payload !== data ? 8 : 0, 8)
   header.writeUInt16LE(0x21, 12) // Valid DOS date: 1980-01-01.
-  header.writeUInt32LE(crc32(data), 14)
+  header.writeUInt32LE(checksum, 14)
   header.writeUInt32LE(payload.length, 18)
   header.writeUInt32LE(data.length, 22)
   header.writeUInt16LE(name.length, 26)
@@ -129,6 +129,41 @@ function endHeader(count, directoryBytes, offset) {
   return end
 }
 
+// Keep below platform iovec limits. Resume a short write at its exact
+// buffer offset without joining the remaining payload into a temporary copy.
+export async function writeZipChunks(handle, chunks) {
+  for (let i = 0; i < chunks.length; i += 256) {
+    const batch = chunks.slice(i, i + 256).filter(chunk => chunk.length)
+    while (batch.length) {
+      let { bytesWritten } = await handle.writev(batch)
+      if (!bytesWritten) throw new Error('导出包写入未完成')
+      let count = 0
+      while (count < batch.length && bytesWritten >= batch[count].length) bytesWritten -= batch[count++].length
+      batch.splice(0, count)
+      if (bytesWritten) batch[0] = batch[0].subarray(bytesWritten)
+    }
+  }
+}
+
+// Keep zlib's output slabs. The callback form of deflateRaw concatenates
+// them into another contiguous allocation even for a file-backed writer.
+function compressEntry(data) {
+  if (data.length < 512 * 1024) return deflateRaw(data, { level: 6 })
+  return new Promise((resolve, reject) => {
+    const stream = zlib.createDeflateRaw({ level: 6, chunkSize: 128 * 1024, memLevel: 9 })
+    const chunks = []
+    let length = 0
+    stream.on('data', chunk => {
+      length += chunk.length
+      if (length < data.length) chunks.push(chunk)
+      else chunks.length = 0
+    })
+    stream.once('error', reject)
+    stream.once('end', () => resolve({ chunks, length }))
+    stream.end(data)
+  })
+}
+
 /** Sequential ZIP writer. The sink keeps only the encoded entries, in memory or on disk. */
 export function createZipWriter(write, { label = 'ZIP', maxArchiveBytes = MAX_ARCHIVE_BYTES,
   maxExpandedBytes = MAX_EXPANDED_BYTES, maxEntries = MAX_ENTRIES, oversized = () => '',
@@ -148,21 +183,24 @@ export function createZipWriter(write, { label = 'ZIP', maxArchiveBytes = MAX_AR
   async function addEntry(entryPath, content) {
     if (entries + pending.length >= maxEntries || entries + pending.length >= 0xfffe) throw new Error(label + '文件数量过多，无法生成可导入的压缩包')
     const name = Buffer.from(entryPath)
-    const data = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8')
+    // A nested save is already compressed. Keep its chunks separate through
+    // the CRC, size checks and final write instead of joining another full ZIP.
+    const chunks = Array.isArray(content) ? content : null
+    const data = chunks ? { chunks, length: chunks.reduce((n, chunk) => n + chunk.length, 0) }
+      : Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8')
     expandedBytes += data.length
     onEntry?.(entryPath, data.length)
     if (expandedBytes > maxExpandedBytes) throw new Error(label + '解压后 ' + mb(expandedBytes) + '，超过 ' + mb(maxExpandedBytes) + oversized())
-    if (!data.length || !shouldCompress(entryPath, data)) return append(name, data, data)
-    const options = data.length >= 512 * 1024 ? { level: 6, chunkSize: 256 * 1024, memLevel: 9 } : { level: 6 }
+    if (chunks || !data.length || !shouldCompress(entryPath, data)) return append(name, data, data)
     if (deferLarge && data.length >= 512 * 1024 && data.length <= 8 * 1024 * 1024) {
       while (pending.length >= 3 || pendingBytes + data.length > 24 * 1024 * 1024) await flushOne()
-      const compressed = deflateRaw(data, options)
+      const compressed = compressEntry(data)
       compressed.catch(() => {}) // flushOne propagates failures unless the export was abandoned.
       pending.push({ name, data, compressed })
       pendingBytes += data.length
       return
     }
-    return append(name, data, await deflateRaw(data, options))
+    return append(name, data, await compressEntry(data))
   }
 
   async function append(name, data, compressed) {
@@ -171,8 +209,9 @@ export function createZipWriter(write, { label = 'ZIP', maxArchiveBytes = MAX_AR
     const total = nextOffset + directoryBytes + 46 + name.length + 22
     if (nextOffset > 0xffffffff) throw new Error('压缩包超过 4 GB')
     if (total > maxArchiveBytes) throw new Error(label + '有 ' + mb(total) + '，超过 ' + mb(maxArchiveBytes) + oversized())
-    const { header, directory } = entryHeaders(name, data, payload, offset)
-    await write([header, name, payload])
+    const checksum = data.chunks?.reduce((crc, chunk) => crc32(chunk, crc), 0)
+    const { header, directory } = entryHeaders(name, data, payload, offset, checksum)
+    await write(payload.chunks ? [header, name, ...payload.chunks] : [header, name, payload])
     central.push(directory, name)
     directoryBytes += directory.length + name.length
     offset = nextOffset

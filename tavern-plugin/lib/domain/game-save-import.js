@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { readFile, rm, stat } from 'node:fs/promises'
+import { rm, stat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { setImmediate } from 'node:timers/promises'
 import { sceneSaveKeyMap } from './scene-save.js'
@@ -21,10 +21,9 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
     if (size > GAME_SAVE_LIMITS.maxArchiveBytes) {
       throw new Error('存档文件超过 ' + GAME_SAVE_LIMITS.maxArchiveBytes / 1024 ** 2 + ' MiB')
     }
-    // Small archives are faster to inflate in one pass than to open hundreds
-    // of tiny revision streams. Larger uploads must not hold all media in RAM.
-    if (size > 32 * 1024 * 1024) return withGameSaveFile(file, tavernVersion, save => restoreGame(save, args, restoreSnapshots))
-    const bytes = file ? await readFile(file) : archive ?? Buffer.from(args.fileB64, 'base64')
+    // Leave uploaded archives and deferred media on disk throughout restore.
+    if (file) return withGameSaveFile(file, tavernVersion, save => restoreGame(save, args, restoreSnapshots))
+    const bytes = archive ?? Buffer.from(args.fileB64, 'base64')
     return restoreGame(openGameSave(bytes, { tavernVersion }), args, restoreSnapshots)
   }
   async function restoreGame(save, args, restoreSnapshots) {

@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises'
+import { writeZipChunks } from '../domain/zip-entries.js'
 
 async function stageSave(exportGameSave, args, store) {
   const staging = await store.stage()
@@ -6,15 +7,7 @@ async function stageSave(exportGameSave, args, store) {
     const handle = await open(staging.file, 'wx')
     let exported
     try {
-      const sink = async parts => {
-        // A large central directory can exceed the platform's writev limit.
-        for (let i = 0; i < parts.length; i += 256) {
-          const batch = parts.slice(i, i + 256)
-          const { bytesWritten } = await handle.writev(batch)
-          const expected = batch.reduce((sum, part) => sum + part.length, 0)
-          if (bytesWritten < expected) await handle.writeFile(Buffer.concat(batch, expected).subarray(bytesWritten))
-        }
-      }
+      const sink = parts => writeZipChunks(handle, parts)
       exported = await exportGameSave(args.sessionId, { images: args.images !== false, format: 'buffer', sink })
     } finally { await handle.close() }
     const stored = exported.buffer || exported.base64

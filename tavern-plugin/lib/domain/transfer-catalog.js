@@ -234,7 +234,7 @@ export function createTransferCatalog(deps) {
     }
     async function add(kind, label, item, fileName, content) {
       const entry = uniqueEntry(used, 'parts/' + kind + '/' + fileName)
-      const bytes = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8')
+      const bytes = Buffer.isBuffer(content) || (kind === 'chats' && Array.isArray(content)) ? content : Buffer.from(String(content), 'utf8')
       const stored = transferItem({ key: item.key, title: item.title, entry, content: bytes })
       let part = parts.get(kind)
       if (!part) { part = { kind, label, items: [] }; parts.set(kind, part) }
@@ -357,7 +357,7 @@ export function createTransferCatalog(deps) {
       const addSave = item => add('chats', '对话与存档', { key: item.key, title: item.title },
         safeTransferFileName(item.fileName, 'game.dshsave'), item.content)
       const exports = await collectSubItems('chats', '对话与存档', chatKeys, onItem =>
-        chats.collect(chatKeys, { images: options.images !== false, bundledResources,
+        chats.collect(chatKeys, { chunkedSaves: options.chunkedSaves, images: options.images !== false, bundledResources,
           onItem: onProgress ? onItem : null, onExport: options.writeEntry ? addSave : null })
       )
       for (const item of exports) await addSave(item)

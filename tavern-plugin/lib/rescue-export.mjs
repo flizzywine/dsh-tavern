@@ -340,11 +340,8 @@ export async function createRescueTransferCatalog(options = {}) {
   async function chatForSession(sessionId) {
     const id = str(sessionId)
     const rows = await listTavernSessions()
-    const match = rows.find(row => row.sessionId === id || row.id === id)
-    if (!match) return undefined
-    const chat = await readChat(match.id)
-    if (chat && !chat.sessionId) chat.sessionId = match.sessionId
-    return chat
+    // Snapshot capture reads and validates the full chat after the native log.
+    return rows.find(row => row.sessionId === id || row.id === id)
   }
 
   const attachments = createOfflineAttachments(attachmentsRoot)
@@ -571,7 +568,7 @@ export async function exportRescueBundle(options = {}) {
   try {
     for (const part of targets) {
       // 逐项救援时只引用已成功写进包里的资源，不能把跳过的损坏项算进去。
-      const collectOpts = { images: includeImages, collectedParts: parts }
+      const collectOpts = { images: includeImages, collectedParts: parts, chunkedSaves: Boolean(writer) }
       if (WHOLE_PART_KINDS.has(part.kind)) {
         const keys = part.items.map(item => item.key)
         report(part.label, '')

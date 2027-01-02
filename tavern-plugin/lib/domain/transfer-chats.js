@@ -182,13 +182,16 @@ export function createTransferChats(deps) {
       if (!chat) throw new Error('对话不存在：' + key)
       const title = titleOf(chat)
       if (onItem) onItem({ phase: 'start', key, title })
+      // Disk-backed transfers accept the inner ZIP in its original chunks.
+      const chunks = []
+      const sink = options.chunkedSaves ? parts => { for (const part of parts) chunks.push(part) } : undefined
       let exported
       try {
         exported = await exportSave(chat.sessionId, { images: options.images !== false,
-          bundledResources: options.bundledResources, format: 'buffer' })
+          bundledResources: options.bundledResources, format: 'buffer', sink })
       }
       catch (error) { throw new Error('导出「' + title + '」失败：' + messageOf(error)) }
-      const content = Buffer.isBuffer(exported?.buffer) ? exported.buffer : (str(exported && exported.base64) ? Buffer.from(str(exported.base64), 'base64') : null)
+      const content = chunks.length ? chunks : Buffer.isBuffer(exported?.buffer) ? exported.buffer : (str(exported && exported.base64) ? Buffer.from(str(exported.base64), 'base64') : null)
       if (!content || content.length === 0) throw new Error('导出「' + title + '」失败：存档内容为空')
       const item = { key, title, fileName: fileNameOf(exported, title), content }
       if (options.onExport) await options.onExport(item)

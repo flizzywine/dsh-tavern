@@ -9,6 +9,8 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { setTimeout } from 'node:timers/promises'
 import path from 'node:path'
+import { once } from 'node:events'
+import { Worker } from 'node:worker_threads'
 import { pathToFileURL } from 'node:url'
 
 const [repo, home, mode, textBytes = '76000'] = process.argv.slice(2)
@@ -74,6 +76,30 @@ async function seed() {
   console.log({ chatBytes: Buffer.byteLength(JSON.stringify(chat)), sqliteBytes: (await stat(path.join(dataRoot, 'chats', chatId, 'chat.sqlite'))).size })
 }
 
+// maxRSS includes host startup. Sample process-wide RSS from a separate
+// thread so synchronous JSON, SQLite and compression work cannot hide peaks.
+async function startSampler() {
+  const state = new Int32Array(new SharedArrayBuffer(8))
+  const worker = new Worker(`
+    const { workerData, parentPort } = require('node:worker_threads')
+    parentPort.postMessage('ready')
+    setInterval(() => {
+      if (!Atomics.load(workerData, 0)) return
+      const rssKiB = Math.ceil(process.memoryUsage.rss() / 1024)
+      if (rssKiB > Atomics.load(workerData, 1)) Atomics.store(workerData, 1, rssKiB)
+    }, 2)
+  `, { eval: true, workerData: state })
+  await once(worker, 'message')
+  return {
+    begin() { Atomics.store(state, 0, 1) },
+    end() {
+      Atomics.store(state, 0, 0)
+      return Math.max(process.memoryUsage.rss(), Atomics.load(state, 1) * 1024)
+    },
+    close: () => worker.terminate()
+  }
+}
+
 async function run() {
   assert.equal(path.resolve(process.env.DSH_HOME || '/'), path.resolve(home))
   const cardPath = await readFile(marker, 'utf8')
@@ -112,21 +138,26 @@ async function run() {
       action = async () => ({ ...await host.rpc('importGameSave', { fileB64: bytes.toString('base64') }), bytes: bytes.length })
     }
   }
+  const sampler = await startSampler()
   const delay = monitorEventLoopDelay({ resolution: 10 })
   delay.enable()
-  await setTimeout(25)
-  const startRssMiB = Math.round(process.memoryUsage().rss / 1048576)
+  await setTimeout(1500)
+  delay.reset()
+  const startRss = process.memoryUsage.rss()
+  sampler.begin()
   const start = performance.now()
   try {
     const result = await action()
     const elapsedMs = performance.now() - start
+    const peakRss = Math.max(startRss, sampler.end())
     await setTimeout(20)
     assert.ok(result.bytes > 0)
     if (mode === 'rescue') assert.deepEqual(result.warnings, [])
     if (mode === 'save' || mode === 'import') assert.equal(result.revisions, 120)
     console.log(JSON.stringify({ mode, bytes: result.bytes, elapsedMs: Math.round(elapsedMs),
       loopMaxMs: Math.round(delay.max / 1e6), loopP99Ms: Math.round(delay.percentile(99) / 1e6),
-      startRssMiB, maxRssMiB: Math.round(process.resourceUsage().maxRSS / 1024), viaUrl: Boolean(result.downloadUrl) }))
+      startRssMiB: Math.round(startRss / 1048576), operationPeakMiB: Math.round(peakRss / 1048576),
+      extraRssMiB: Math.round((peakRss - startRss) / 1048576), maxRssMiB: Math.round(process.resourceUsage().maxRSS / 1024), viaUrl: Boolean(result.downloadUrl) }))
     if (mode === 'import') {
       const { createChatJournalStore } = await domain('chat-journal-store')
       const store = createChatJournalStore({ dataRoot, backgroundSnapshots: false })
@@ -158,7 +189,7 @@ async function run() {
       }
       await store.remove(token)
     }
-  } finally { delay.disable(); await host?.dispose() }
+  } finally { delay.disable(); await sampler.close(); await host?.dispose() }
 }
 
 if (mode === 'seed') await seed()

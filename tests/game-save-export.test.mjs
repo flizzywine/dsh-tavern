@@ -7,6 +7,7 @@ import path from 'node:path'
 import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
 import { assertGameSaveExportable, createGameSaveSnapshot } from '../tavern-plugin/lib/domain/game-save-snapshot.js'
 import { createGameSaveBuilder, readGameSave, withGameSaveFile } from '../tavern-plugin/lib/domain/game-save.js'
+import { readZipEntries, writeZipChunks } from '../tavern-plugin/lib/domain/zip-entries.js'
 import { createTransferCatalog } from '../tavern-plugin/lib/domain/transfer-catalog.js'
 import { createTransferChats } from '../tavern-plugin/lib/domain/transfer-chats.js'
 import { sha256 } from '../tavern-plugin/lib/domain/transfer-bundle.js'
@@ -220,7 +221,11 @@ test('并行压缩保留消息就地修改、回退分支、会话和按需读�
   const attachment = await writer.addAttachment('plugins', 0, { attachmentId: 'p', data: bytes })
   assert.equal(attachment.data, undefined)
   const buffer = await writer.finalize({ plugins: { data: {}, media: {}, attachments: [attachment] } })
+  const packs = [...readZipEntries(buffer)].filter(([name]) => name.startsWith('nodes/'))
+  assert.equal(packs.reduce((sum, [, bytes]) => sum + bytes.toString().split(text).length - 1, 0), 1)
   const save = readGameSave(buffer)
+  assert.equal(save.chat.messages[0].text, text)
+  assert.equal(save.chat.messages[0].swipes[0], text)
   assert.equal(save.chat.messages[0].swipes[1], '候选')
   assert.deepEqual(save.revisions.map(item => item.state.messages[0]?.swipes[1]), [undefined, '修改', '修改'])
   assert.deepEqual(save.session, session)
@@ -235,4 +240,27 @@ test('并行压缩保留消息就地修改、回退分支、会话和按需读�
   buffer[buffer.indexOf(bytes)] ^= 1
   await writeFile(file, buffer)
   await assert.rejects(withGameSaveFile(file, undefined, opened => opened.plugins.attachments[0].data()), /校验和/)
+})
+
+test('分段复检覆盖会话头、空事件和正文就地变化', async () => {
+  const chat = { id: 'g', sessionId: 's', _storageRevision: 1 }
+  const session = { header: { id: 's' }, inheritedEventCount: undefined, events: [], extra: true }
+  const capture = createGameSaveSnapshot({ readSession: async () => session, readChat: async () => chat, assertIdle() {} })
+  await capture('g', 's', async () => {})
+  session.events.push({ data: '正文\n😀' }, { data: '候选' })
+  await capture('g', 's', async ({ sessionBytes }) => assert.equal(sessionBytes.toString(), JSON.stringify(session)))
+  await assert.rejects(capture('g', 's', async () => { session.events[1].data = '新候选' }), /导出期间/)
+  await assert.rejects(capture('g', 's', async () => { session.header.id = 'changed' }), /导出期间/)
+})
+
+test('分块写包跨缓冲区短写后从原位置继续，无进展时终止', async () => {
+  const parts = Array.from({ length: 300 }, (_, index) => Buffer.from(String(index)))
+  const received = []
+  await writeZipChunks({ async writev(batch) {
+    const bytes = Buffer.concat(batch).subarray(0, 13)
+    received.push(bytes)
+    return { bytesWritten: bytes.length }
+  } }, parts)
+  assert.deepEqual(Buffer.concat(received), Buffer.concat(parts))
+  await assert.rejects(writeZipChunks({ writev: async () => ({ bytesWritten: 0 }) }, parts), /未完成/)
 })

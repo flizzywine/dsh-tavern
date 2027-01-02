@@ -324,7 +324,7 @@ function createTransferFeatureModule() {
 		}, [selected, parts])
 
 		// 触发一次保存。存在原生 APK 桥接（DshNativeDownload）时走原生桥接流式写入下载目录，
-		// 避免大包（>16 MiB）走 <a href="/api/..."> 被宿主或 WebView 误拦截；普通浏览器则维持原链接下载。
+		// 避免大包走 <a href="/api/..."> 被宿主或 WebView 误拦截；普通浏览器则维持原链接下载。
 		function saveExport(payload) {
 			if (!payload) { setError((globalThis.__dshTavernT?.("transfer.91d477bd") ?? "这个包已经失效，请重新导出")); return }
 			if (payload.url) {

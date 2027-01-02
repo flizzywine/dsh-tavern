@@ -22,8 +22,8 @@ function str(value) {
 
 // A verified upload stays on disk while its preview token can be applied.
 const TOKEN_TTL_MS = 15 * 60 * 1000
-// A 16 MB ZIP is already awkward as base64 inside one JSON reply.
-const STREAM_THRESHOLD_BYTES = 16 * 1024 * 1024
+// Base64, JSON encoding and the RPC transport each copy the entire reply.
+const STREAM_THRESHOLD_BYTES = 4 * 1024 * 1024
 
 function stamp() {
   const now = new Date()
@@ -229,6 +229,7 @@ export function createTransferHandlers(deps) {
           images: args && args.includeImages !== false,
           onProgress: exportId ? step => report(step) : null,
           writeEntry: writer?.addEntry,
+          chunkedSaves: Boolean(writer),
         })
         if (!collected.parts.length) throw new Error('请至少选择一个板块')
         const totalDone = lastTotal || collected.parts.reduce(function (sum, part) { return sum + part.items.length }, 0)
