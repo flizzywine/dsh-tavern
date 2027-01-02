@@ -65,11 +65,15 @@ export function createGameFootprint({
     }
   }
 
+  function isMissingSessionError(error) {
+    return error?.code === 'ENOENT' || error?.code === 'SESSION_NOT_FOUND'
+  }
+
   async function verifyNativeLocation(persistence, target, legacy) {
     let snapshot
     try { snapshot = await persistence.stat(target.sessionId) }
     catch (error) {
-      if (error?.code === 'ENOENT' && !(await directoryIdentity(target.path))) return false
+      if (isMissingSessionError(error) && !(await directoryIdentity(target.path))) return false
       throw error
     }
     if (!snapshot && !(await directoryIdentity(target.path))) return false
@@ -105,7 +109,7 @@ export function createGameFootprint({
           return await directoryIdentity(target.path) === target.identity
         })
       } catch (error) {
-        if ((error?.code === 'ENOENT' || error?.code === 'SESSION_NOT_FOUND') && !(await directoryIdentity(target.path))) {
+        if (isMissingSessionError(error) && !(await directoryIdentity(target.path))) {
           return false
         }
         throw error

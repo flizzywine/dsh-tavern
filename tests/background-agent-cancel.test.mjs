@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createBackgroundAgentSessions } from '../tavern-plugin/lib/background-agent-sessions.js'
+import { acquireHostSession, waitForHostSessionRelease } from '../tavern-plugin/lib/host/sessions.js'
 
 // Runs that wait until their agent is cancelled; `cancelled` lists the tasks whose agent was.
 function harness(t) {
@@ -198,4 +199,79 @@ test('releaseSessions aborts preparing, parallelTasks, and active/idle conversat
   assert.equal(live.size, 0, 'all background write handles must be disposed before releaseSessions resolves')
   assert.equal(disposed.length, 3)
   await Promise.allSettled([activeDirectorRun, activeResidentRun, prepRun])
+})
+
+test('waitForHostSessionRelease awaits ready, active, and closing acquireHostSession leases without blocking unleased sessions', async () => {
+  // 1. Unleased session returns immediately.
+  const emptyHost = { sessions: new Map(), agents: { get() {} } }
+  await waitForHostSessionRelease(emptyHost, ['never-leased'])
+
+  // 2. Closing lease: waitForHostSessionRelease blocks until handle.dispose() resolves.
+  const closeStarted = Promise.withResolvers()
+  const closeGate = Promise.withResolvers()
+  const host = {
+    sessions: new Map(),
+    agents: {
+      get() {},
+      async resume({ resumeSessionId }) {
+        return {
+          agent: { session: { id: resumeSessionId } },
+          async dispose() {
+            closeStarted.resolve()
+            await closeGate.promise
+          },
+        }
+      },
+    },
+  }
+  const lease1 = await acquireHostSession(host, 'sess-closing')
+  const disposing1 = lease1.dispose()
+  await closeStarted.promise
+
+  let wait1Done = false
+  const wait1 = waitForHostSessionRelease(host, ['sess-closing', 'other-unleased']).then(() => { wait1Done = true })
+  await new Promise(resolve => setTimeout(resolve, 20))
+  assert.equal(wait1Done, false, 'waitForHostSessionRelease must wait for in-flight closing lease')
+
+  closeGate.resolve()
+  await Promise.all([disposing1, wait1])
+  assert.equal(wait1Done, true)
+
+  // 3. Ready + active + closing lease lifecycle.
+  const resumeGate = Promise.withResolvers()
+  const closeGate2 = Promise.withResolvers()
+  const host2 = {
+    sessions: new Map(),
+    agents: {
+      get() {},
+      async resume({ resumeSessionId }) {
+        await resumeGate.promise
+        return {
+          agent: { session: { id: resumeSessionId } },
+          async dispose() {
+            await closeGate2.promise
+          },
+        }
+      },
+    },
+  }
+  const acquiring2 = acquireHostSession(host2, 'sess-ready')
+  let wait2Done = false
+  const wait2 = waitForHostSessionRelease(host2, ['sess-ready']).then(() => { wait2Done = true })
+
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(wait2Done, false, 'must wait while lease is still resuming (ready)')
+
+  resumeGate.resolve()
+  const lease2 = await acquiring2
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(wait2Done, false, 'must wait while lease is actively borrowed')
+
+  const disposing2 = lease2.dispose()
+  await new Promise(resolve => setTimeout(resolve, 15))
+  assert.equal(wait2Done, false, 'must wait while lease is closing')
+
+  closeGate2.resolve()
+  await Promise.all([disposing2, wait2])
+  assert.equal(wait2Done, true)
 })

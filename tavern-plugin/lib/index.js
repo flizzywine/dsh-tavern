@@ -153,7 +153,7 @@ import { createScriptLibrary } from './domain/script-library.js'
 import { sessionEvents } from './domain/session-events.js'
 import { setAgentResolver } from './domain/agent-lookup.js'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { acquireHostSession, holdHostSessionTurns, readHostSessionEvents, withHostAgent } from './host/sessions.js'
+import { acquireHostSession, holdHostSessionTurns, readHostSessionEvents, waitForHostSessionRelease, withHostAgent } from './host/sessions.js'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createBackgroundAgentRunner, executeBackgroundCompaction } from './background-agent-runner.js'
@@ -1110,7 +1110,14 @@ export async function apply(ctx, config) {
         pluginApi?.stopTasks?.(sessionId)
       },
       async releaseSessions(sessionIds, options) {
-        return await backgroundAgentRunner.releaseSessions(sessionIds, options)
+        let releaseError
+        try {
+          await backgroundAgentRunner.releaseSessions(sessionIds, options)
+        } catch (error) {
+          releaseError = error
+        }
+        await waitForHostSessionRelease(sessionHost, sessionIds)
+        if (releaseError) throw releaseError
       },
       cataloguedChildrenOf: ids => backgroundAgentRunner.cataloguedChildrenOf(ids),
       forgetNativeChildren: ids => backgroundAgentRunner.forgetNativeChildren(ids),

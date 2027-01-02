@@ -1025,7 +1025,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					return React.createElement(CardLibraryTab, Object.assign({}, props, {
 						appendMention: function (path, label) { appendMention(props.scope.sessionId, "card", path, label); },
 						appendWorldBookMention: function (kind, path, label) { appendMention(props.scope.sessionId, kind, path, label); },
-						archiveSession: function (sessionId) { return ctx.workspaces.archiveSession(sessionId); },
+						archiveSession: function (sessionId, options) { return options !== undefined ? ctx.workspaces.archiveSession(sessionId, options) : ctx.workspaces.archiveSession(sessionId); },
 						openWorldBook: function (source) {
 							openTavernSidebarTab(ctx, { type: "dsh-tavern:worldbooks", meta: { worldBookSource: source } }, { sessionId: props.scope.sessionId });
 						}

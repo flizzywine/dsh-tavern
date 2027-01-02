@@ -4,7 +4,7 @@ import test from 'node:test'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
 
-async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, native = false, interactiveSessions = false, missingNativeSession } = {}) {
+async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}), viewport, native = false, interactiveSessions = false, missingNativeSession, activeArchiveSessionIds = [] } = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage({ locale: 'zh-CN', ...(viewport ? { viewport } : {}) })
@@ -83,7 +83,7 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
   await page.addScriptTag({ content: await browserReactScript() })
   await page.addScriptTag({ content: 'window.__ModuleLoader__={load(d){window.client=d.factory(name=>modules[name]||{});}};' })
   await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8') })
-  await page.evaluate(({ archived, current, initialHistory, interactiveSessions, missingNativeSession }) => {
+  await page.evaluate(({ archived, current, initialHistory, interactiveSessions, missingNativeSession, activeArchiveSessionIds }) => {
     const slots = {}, listeners = new Set(), sessionListeners = new Set()
     const byId = interactiveSessions
       ? Object.fromEntries(initialHistory.map(item => [item.sessionId, { id: item.sessionId, blank: false, title: item.title || item.cardName || '' }]))
@@ -94,9 +94,12 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       for (const listener of sessionListeners) listener()
     }
     const toggleCalls = []
+    const workspaceCalls = []
+    const activeSet = new Set(activeArchiveSessionIds || [])
     window.__sidebarTestState = {
       get current() { return sessionState.current },
       get toggleCalls() { return toggleCalls.slice() },
+      get workspaceCalls() { return workspaceCalls.slice() },
     }
     const uiWorkspace = interactiveSessions ? {
       openSession(id) { window.__sidebarTestState.togglesAtOpen = toggleCalls.length; setCurrentSession(id) },
@@ -127,8 +130,15 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       },
       layout: { toggleSidebar() { toggleCalls.push('toggle') } },
       workspaces: {
-        async archiveSession(id) {
+        async archiveSession(id, options) {
+          workspaceCalls.push(options !== undefined ? ['archiveSession', id, options] : ['archiveSession', id])
           if (id === missingNativeSession) throw Object.assign(new Error('原生会话已删除'), { rpcError: { code: 'session/not-found' } })
+          if (activeSet.has(id) && !options?.stopActivity) {
+            throw Object.assign(new Error('Session has active work'), {
+              name: 'WorkspaceArchiveError',
+              rpcError: { code: 'workspace/session-active' },
+            })
+          }
           setArchived([...new Set([...workspace.archivedSessionIds, id])])
         },
         async unarchiveSession(id) { setArchived(workspace.archivedSessionIds.filter(item => item !== id)) },
@@ -148,7 +158,7 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       useWorkspaces: select => select(React.useSyncExternalStore(subscribe, () => workspace)),
       renderSlot: () => null,
     }))
-  }, { archived, current, initialHistory, interactiveSessions, missingNativeSession })
+  }, { archived, current, initialHistory, interactiveSessions, missingNativeSession, activeArchiveSessionIds })
   return { page, errors, deleteCalls, favoriteCalls, releaseDeletion, updatePreviews }
 }
 
@@ -899,6 +909,50 @@ test('APK 原生侧栏直达选卡、管理和空模式，返回及取消不切�
   await received('panelClosed', 9)
   assert.deepEqual(await page.evaluate(() => window.events.filter(e => e.type === 'panelClosed').map(e => e.restore)), [true, true, false, true, true, true])
   assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.toggleCalls), [])
+  assert.deepEqual(deleteCalls, [])
+  assert.deepEqual(errors, [])
+})
+
+test('归档运行中会话遇 workspace/session-active 弹确认框：取消保持运行不归档，确认带 stopActivity:true 归档并保留存档', async t => {
+  const { page, errors, deleteCalls } = await mountSidebar(t, {
+    archived: [],
+    activeArchiveSessionIds: ['active-run'],
+    initialHistory: [
+      { sessionId: 'active-run', chatId: 'chat-run', mode: 'story', cardName: '测试卡', title: '运行中存档' },
+    ],
+  })
+  await page.getByRole('button', { name: '管理', exact: true }).click()
+  const manager = page.getByRole('dialog', { name: '会话管理' })
+  await manager.waitFor()
+  const card = manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: '运行中存档' })
+
+  // 取消确认：不归档，无报错，保持运行
+  await chooseManagerAction(page, card, '归档')
+  const confirmCancel = page.getByRole('dialog', { name: '确认操作' })
+  const confirmText = await confirmCancel.innerText()
+  assert.match(confirmText, /测试卡 · 运行中存档/)
+  assert.match(confirmText, /运行中的任务/)
+  assert.match(confirmText, /仅归档/)
+  assert.match(confirmText, /完整保留/)
+  await confirmCancel.getByRole('button', { name: '取消', exact: true }).click()
+  await confirmCancel.waitFor({ state: 'detached' })
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.workspaceCalls), [
+    ['archiveSession', 'active-run'],
+  ])
+  assert.equal(await manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: '运行中存档' }).count(), 1)
+
+  // 确认停止并归档：携带 { stopActivity: true } 且进入已归档（不触发删除 RPC）
+  await chooseManagerAction(page, card, '归档')
+  const confirmOk = page.getByRole('dialog', { name: '确认操作' })
+  await confirmOk.getByRole('button', { name: '停止并归档', exact: true }).click()
+  await confirmOk.waitFor({ state: 'detached' })
+  await chooseHistoryStatus(page, manager, '已归档')
+  await manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: '运行中存档' }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.__sidebarTestState.workspaceCalls), [
+    ['archiveSession', 'active-run'],
+    ['archiveSession', 'active-run'],
+    ['archiveSession', 'active-run', { stopActivity: true }],
+  ])
   assert.deepEqual(deleteCalls, [])
   assert.deepEqual(errors, [])
 })

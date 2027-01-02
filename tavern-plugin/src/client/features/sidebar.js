@@ -856,27 +856,73 @@
 				if (busy || !items.length) return;
 				setBusy(true); setError(""); setDeleteNotice("");
 				const failures = [];
-				let next = 0;
+				const activeItems = [];
 				const changedSessionIds = [];
-				async function worker() {
-					for (;;) {
-						const index = next++;
-						if (index >= items.length) return;
-						const item = items[index];
+				let skippedActive = [];
+				async function runBatch(list, task) {
+					let next = 0;
+					async function worker() {
+						for (;;) {
+							const index = next++;
+							if (index >= list.length) return;
+							await task(list[index]);
+						}
+					}
+					await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+				}
+				try {
+					await runBatch(items, async function (item) {
 						try {
 							if (archive) await props.archiveSession(item.sessionId);
 							else await props.workspaces.unarchiveSession(item.sessionId);
 							changedSessionIds.push(item.sessionId);
-						} catch (err) { failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) }); }
+						} catch (err) {
+							if (archive && isActiveTavernSessionError(err)) {
+								activeItems.push(item);
+							} else {
+								failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) });
+							}
+						}
+					});
+					if (archive && activeItems.length) {
+						const titleOf = typeof historyTitle === "function"
+							? function (item) { return historyTitle(item, typeof summaries === "object" && summaries ? summaries[item.sessionId] : null); }
+							: null;
+						const accepted = activeItems.length === 1
+							? await askConfirm(
+								(globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.7dd5c1c0", { p0: tavernChatArchiveLabel(activeItems[0], titleOf ? titleOf(activeItems[0]) : "") }) : ("对话“" + tavernChatArchiveLabel(activeItems[0], titleOf ? titleOf(activeItems[0]) : "") + "”仍有运行中的任务。确认后会停止当前活动并仅归档该对话，Tavern 存档会完整保留，之后可随时恢复。")),
+								{
+									title: (globalThis.__dshTavernT?.("sidebar.f6f72458") ?? "停止运行中的任务并归档？"),
+									confirmText: (globalThis.__dshTavernT?.("sidebar.2ec8fb33") ?? "停止并归档")
+								}
+							)
+							: await askConfirm(
+								(globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.1ae27eef", { p0: activeItems.length, p1: formatTavernChatList(activeItems, titleOf, 10) }) : ("以下 " + activeItems.length + " 个对话仍有运行中的任务：\n\n" + formatTavernChatList(activeItems, titleOf, 10) + "\n\n确认后会停止当前活动并仅归档这些对话，Tavern 存档会完整保留，之后可随时恢复。")),
+								{
+									title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.cd4ebad0", { p0: activeItems.length }) : ("停止这 " + activeItems.length + " 个运行中的任务并归档？")),
+									confirmText: (globalThis.__dshTavernT?.("sidebar.2ec8fb33") ?? "停止并归档")
+								}
+							);
+						if (accepted) {
+							await runBatch(activeItems, async function (item) {
+								try {
+									await props.archiveSession(item.sessionId, { stopActivity: true });
+									changedSessionIds.push(item.sessionId);
+								} catch (err) {
+									failures.push({ chatId: item.chatId, message: (item.title || item.cardName || item.chatId) + "：" + String(err && err.message || err) });
+								}
+							});
+						} else {
+							skippedActive = activeItems.map(function (item) { return item.chatId; });
+						}
 					}
-				}
-				try {
-					await Promise.all(Array.from({ length: Math.min(4, items.length) }, worker));
-					setSelectedChats(failures.map(result => result.chatId));
-					setDeleteNotice((archive ? (globalThis.__dshTavernT?.("sidebar.779bdc47") ?? "已归档 ") : (globalThis.__dshTavernT?.("sidebar.9c8f0cba") ?? "已恢复 ")) + changedSessionIds.length + (globalThis.__dshTavernT?.("sidebar.533150a8") ?? " 个对话") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.0ca23296", { p0: failures.length }) : ("，" + failures.length + " 个失败")) : ""));
-					if (archive) await leaveUnavailableConversation(changedSessionIds);
+					setSelectedChats(failures.map(result => result.chatId).concat(skippedActive));
+					if (changedSessionIds.length || failures.length) {
+						setDeleteNotice((archive ? (globalThis.__dshTavernT?.("sidebar.779bdc47") ?? "已归档 ") : (globalThis.__dshTavernT?.("sidebar.9c8f0cba") ?? "已恢复 ")) + changedSessionIds.length + (globalThis.__dshTavernT?.("sidebar.533150a8") ?? " 个对话") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.0ca23296", { p0: failures.length }) : ("，" + failures.length + " 个失败")) : ""));
+					}
+					if (archive && changedSessionIds.length) await leaveUnavailableConversation(changedSessionIds);
 					if (failures.length) setError(failures.slice(0, 10).map(result => result.message).join("\n"));
-					await refresh(["sessions"]);
+					if (changedSessionIds.length || failures.length) await refresh(["sessions"]);
 				} catch (err) { setError(String(err && err.message || err)); }
 				finally { setBusy(false); }
 			}
@@ -2170,7 +2216,22 @@
 				setMenuSession(null); setBusy(true); setError("");
 				try {
 					if (archive) {
-						await props.archiveSession(item.sessionId);
+						try {
+							await props.archiveSession(item.sessionId);
+						} catch (archiveErr) {
+							if (!isActiveTavernSessionError(archiveErr)) throw archiveErr;
+							const resolvedTitle = typeof historyTitle === "function" ? historyTitle(item, typeof summaries === "object" && summaries ? summaries[item.sessionId] : null) : "";
+							const label = tavernChatArchiveLabel(item, resolvedTitle);
+							const accepted = await askConfirm(
+								(globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.7dd5c1c0", { p0: label }) : ("对话“" + label + "”仍有运行中的任务。确认后会停止当前活动并仅归档该对话，Tavern 存档会完整保留，之后可随时恢复。")),
+								{
+									title: (globalThis.__dshTavernT?.("sidebar.f6f72458") ?? "停止运行中的任务并归档？"),
+									confirmText: (globalThis.__dshTavernT?.("sidebar.2ec8fb33") ?? "停止并归档")
+								}
+							);
+							if (!accepted) return;
+							await props.archiveSession(item.sessionId, { stopActivity: true });
+						}
 						await leaveUnavailableConversation([item.sessionId]);
 					} else {
 						await props.workspaces.unarchiveSession(item.sessionId);
@@ -3464,7 +3525,7 @@
 						await rpc("renameConversation", { sessionId: sessionId, title: title }, sessionId);
 						notifyTavernDataChanged(["sessions"], "conversation.rename");
 					},
-					archiveSession: function (sessionId) { return ctx.workspaces.archiveSession(sessionId); },
+					archiveSession: function (sessionId, options) { return options !== undefined ? ctx.workspaces.archiveSession(sessionId, options) : ctx.workspaces.archiveSession(sessionId); },
 					toggleSidebar: function () { if (props.wide) ctx.layout.toggleSidebar(); else props.expandSidebar(); },
 					// Entering a game or the card workspace opens these tabs beside it. On phone-width
 					// layouts the right column covers the story, so leave it closed and show the story (#213).

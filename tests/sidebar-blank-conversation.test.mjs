@@ -29,9 +29,10 @@ function blankFixture(options = {}) {
 const deletionHandlers = ['changeConversationArchive', 'leaveUnavailableConversation', 'removeChat', 'deleteConversation',
   'archiveSelectedConversations', 'deleteSelectedConversations'].map(name => sourceFunction(source, name)).join('\n')
 
-function deleteFixture({ archive, deleteChats } = {}) {
+function deleteFixture({ archive, deleteChats, askConfirm } = {}) {
   const calls = []
   const errors = []
+  const confirms = []
   let openSessionId = 'session-open'
   const ctx = vm.createContext({
     current: 'session-open',
@@ -45,14 +46,20 @@ function deleteFixture({ archive, deleteChats } = {}) {
     setError: message => errors.push(message),
     setSelectedChats: ids => { ctx.selectedChats = ids },
     tavernMainSessionId: () => openSessionId,
-    askConfirm: async () => true,
+    askConfirm: async (message, options) => {
+      confirms.push({ message, options })
+      return askConfirm ? await askConfirm(message, options) : true
+    },
     rpc: async (method, args) => {
       calls.push([method])
       if (method === 'deleteChats' && deleteChats) await deleteChats(args.chatIds, id => { openSessionId = id })
       return { results: args.chatIds.map(chatId => ({ chatId, ok: true })) }
     },
     props: {
-      archiveSession: async id => { calls.push(['archive', id]); await archive?.(id) },
+      archiveSession: async (id, options) => {
+        calls.push(options !== undefined ? ['archive', id, options] : ['archive', id])
+        await archive?.(id, options)
+      },
       sessions: { clear() { calls.push(['clear']) } },
     },
     isMissingSessionArchiveError: () => false,
@@ -65,7 +72,7 @@ function deleteFixture({ archive, deleteChats } = {}) {
   // deleteTavernChats and the removal marks it keeps, shared by every deletion path
   vm.runInContext(source.slice(source.indexOf('const ARCHIVE_CONCURRENCY'), source.indexOf('function tavernCardPathKey')), ctx)
   vm.runInContext(deletionHandlers, ctx)
-  return { ctx, calls, errors }
+  return { ctx, calls, errors, confirms }
 }
 
 const currentItem = { sessionId: 'session-open', chatId: 'chat-1', cardName: '测试卡' }
@@ -118,4 +125,90 @@ test('删除期间已切到其他对话时，保留当前主视图', async () =>
   ctx.activeHistory = [currentItem, nextItem]
   await ctx.deleteConversation(currentItem, '测试对话')
   assert.deepEqual(calls, [['prepareDeleteChats'], ['archive', 'session-open'], ['deleteChats'], ['discard browser resources', 'session-open']])
+})
+
+test('归档运行中会话遇 workspace/session-active 弹出确认框：取消保持运行不归档，确认带 stopActivity:true 归档', async () => {
+  const activeError = () => Object.assign(new Error('Session has active work'), {
+    name: 'WorkspaceArchiveError',
+    rpcError: { code: 'workspace/session-active' },
+  })
+
+  // 1) 单局归档取消
+  const singleCancel = deleteFixture({
+    askConfirm: async () => false,
+    archive(_id, options) { if (!options?.stopActivity) throw activeError() },
+  })
+  singleCancel.ctx.activeHistory = [currentItem, nextItem]
+  await singleCancel.ctx.changeConversationArchive(currentItem, true)
+  assert.equal(singleCancel.confirms.length, 1)
+  assert.match(singleCancel.confirms[0].message, /运行中的任务/)
+  assert.match(singleCancel.confirms[0].message, /仅归档/)
+  assert.match(singleCancel.confirms[0].message, /完整保留/)
+  assert.deepEqual(singleCancel.calls, [['archive', 'session-open']])
+  assert.deepEqual(singleCancel.errors.filter(Boolean), [])
+
+  // 2) 单局归档确认
+  const singleConfirm = deleteFixture({
+    askConfirm: async () => true,
+    archive(_id, options) { if (!options?.stopActivity) throw activeError() },
+  })
+  singleConfirm.ctx.activeHistory = [currentItem, nextItem]
+  await singleConfirm.ctx.changeConversationArchive(currentItem, true)
+  assert.equal(singleConfirm.confirms.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(singleConfirm.calls)), [
+    ['archive', 'session-open'],
+    ['archive', 'session-open', { stopActivity: true }],
+    ['clear'],
+    ['open', 'session-next'],
+  ])
+  assert.deepEqual(singleConfirm.errors.filter(Boolean), [])
+
+  // 3) 批量归档：非活跃成功，活跃项取消时保留选中且不报错
+  const batchCancel = deleteFixture({
+    askConfirm: async () => false,
+    archive(id, options) { if (id === currentItem.sessionId && !options?.stopActivity) throw activeError() },
+  })
+  batchCancel.ctx.activeHistory = [currentItem, nextItem]
+  batchCancel.ctx.selectedChats = [currentItem.chatId, nextItem.chatId]
+  await batchCancel.ctx.archiveSelectedConversations(true)
+  assert.equal(batchCancel.confirms.length, 1)
+  assert.deepEqual(batchCancel.calls, [['archive', 'session-open'], ['archive', 'session-next']])
+  assert.deepEqual(Array.from(batchCancel.ctx.selectedChats), [currentItem.chatId])
+  assert.deepEqual(batchCancel.errors.filter(Boolean), [])
+
+  // 4) 批量归档：确认后对活跃项带 stopActivity: true 重试
+  const batchConfirm = deleteFixture({
+    askConfirm: async () => true,
+    archive(id, options) { if (id === currentItem.sessionId && !options?.stopActivity) throw activeError() },
+  })
+  batchConfirm.ctx.activeHistory = [currentItem, nextItem]
+  batchConfirm.ctx.selectedChats = [currentItem.chatId, nextItem.chatId]
+  await batchConfirm.ctx.archiveSelectedConversations(true)
+  assert.equal(batchConfirm.confirms.length, 1)
+  assert.deepEqual(JSON.parse(JSON.stringify(batchConfirm.calls)), [
+    ['archive', 'session-open'],
+    ['archive', 'session-next'],
+    ['archive', 'session-open', { stopActivity: true }],
+    ['clear'],
+    ['blank'],
+  ])
+  assert.deepEqual(Array.from(batchConfirm.ctx.selectedChats), [])
+  assert.deepEqual(batchConfirm.errors.filter(Boolean), [])
+
+  // 5) 删除确认后归档遇 WorkspaceArchiveError(workspace/session-active) 自动带 stopActivity: true 重试
+  const deleteActiveRetry = deleteFixture({
+    archive(_id, options) { if (!options?.stopActivity) throw activeError() },
+  })
+  await deleteActiveRetry.ctx.deleteConversation(currentItem, '运行中存档')
+  assert.deepEqual(JSON.parse(JSON.stringify(deleteActiveRetry.calls)), [
+    ['prepareDeleteChats'],
+    ['archive', 'session-open'],
+    ['archive', 'session-open', { stopActivity: true }],
+    ['deleteChats'],
+    ['discard browser resources', 'session-open'],
+    ['clear'],
+    ['blank'],
+    ['picker'],
+  ])
+  assert.deepEqual(deleteActiveRetry.errors.filter(Boolean), [])
 })

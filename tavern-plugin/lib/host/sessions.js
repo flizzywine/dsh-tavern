@@ -62,7 +62,9 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
     const agent = agents.get(sessionId)
     const session = requireAgent ? agent?.session : sessions.get(sessionId) || agent?.session
     if (session) return { agent: agent?.session === session ? agent : { session }, async dispose() {} }
-    entry = { references: 0 }
+    let resolveDone
+    const done = new Promise(resolve => { resolveDone = resolve })
+    entry = { references: 0, done, resolveDone }
     entries.set(sessionId, entry)
     entry.ready = Promise.resolve().then(() => host.resume ? host.resume(sessionId) : agents.resume({ resumeSessionId: sessionId }))
   }
@@ -70,7 +72,10 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
   let handle
   try { handle = await entry.ready }
   catch (error) {
-    if (entries.get(sessionId) === entry) entries.delete(sessionId)
+    if (entries.get(sessionId) === entry) {
+      entries.delete(sessionId)
+      entry.resolveDone()
+    }
     throw error
   }
   let released = false
@@ -78,11 +83,34 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
     if (released) return
     released = true
     if (--entry.references > 0) return
-    const disposal = Promise.resolve().then(() => handle.dispose()).finally(() => entries.delete(sessionId))
+    const disposal = Promise.resolve().then(() => handle.dispose()).finally(() => {
+      if (entries.get(sessionId) === entry) entries.delete(sessionId)
+      entry.resolveDone()
+    })
     // Waiters can try to acquire once teardown settles. Its error belongs to the disposer.
     entry.closing = disposal.catch(() => {})
     await disposal
   } }
+}
+
+export async function waitForHostSessionRelease(host, sessionIds) {
+  const agents = host?.agents
+  if (!agents) return
+  const entries = leases.get(agents)
+  if (!entries) return
+  const raw = Array.isArray(sessionIds) ? sessionIds : (sessionIds ? [sessionIds] : [])
+  const ids = [...new Set(raw.map(id => typeof id === 'string' ? id : (id == null ? '' : String(id))).filter(Boolean))]
+  if (!ids.length) return
+  while (true) {
+    const waits = []
+    for (const id of ids) {
+      const entry = entries.get(id)
+      if (!entry) continue
+      waits.push(entry.closing || entry.done || entry.ready?.catch(() => {}))
+    }
+    if (!waits.length) return
+    await Promise.allSettled(waits)
+  }
 }
 
 async function withLease(host, sessionId, options, work, onDisposeError) {

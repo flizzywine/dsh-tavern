@@ -14,8 +14,10 @@
 		}
 
 		function isMissingSessionArchiveError(error) {
+			const code = String(error?.rpcError?.code || error?.cause?.rpcError?.code || error?.code || error?.cause?.code || "").trim().toLowerCase();
+			if (code === "session/not-found" || code === "session-not-found" || code === "session_not_found") return true;
 			const message = String(error && error.message || error || "").toLowerCase();
-			return (error?.rpcError?.code || error?.code) === "session/not-found" || message.includes("session-not-found") || (message.includes("cannot archive session") && message.includes("no such session"));
+			return message.includes("session-not-found") || message.includes("session/not-found") || (message.includes("cannot archive session") && message.includes("no such session"));
 		}
 
 		// Stop Tavern work first, then archive the DSH session, then remove the record;
@@ -23,6 +25,37 @@
 		// Archiving is one host round-trip per session, so a batch runs a few at a time —
 		// it used to wait for each one before starting the next.
 		const ARCHIVE_CONCURRENCY = 4;
+		function tavernSessionErrorCode(error) {
+			const raw = error && typeof error === "object"
+				? (error.code || (error.rpcError && error.rpcError.code) || (error.error && error.error.code) || (error.cause && (error.cause.code || (error.cause.rpcError && error.cause.rpcError.code))) || (error.data && error.data.code) || "")
+				: "";
+			return String(raw || "").trim().toLowerCase();
+		}
+		function isActiveTavernSessionError(error) {
+			const code = tavernSessionErrorCode(error);
+			if (code === "workspace/session-active" || code === "session-active") return true;
+			const message = String(error && error.message || error || "").toLowerCase();
+			return message.indexOf("workspace/session-active") >= 0;
+		}
+		function tavernChatArchiveLabel(item, currentTitle) {
+			const title = String(currentTitle || (item && item.title) || "").trim();
+			const cardName = String(item && item.cardName || "").trim();
+			if (title && cardName && title !== cardName && title.toLowerCase().indexOf(cardName.toLowerCase()) < 0) {
+				return cardName + " · " + title;
+			}
+			if (title) return title;
+			if (cardName) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.e1ed5450", { p0: cardName }) : (cardName + "的新对话"));
+			return String(item && (item.chatId || item.sessionId) || "");
+		}
+		function formatTavernChatList(items, titleOf, limit) {
+			const maxItems = Number.isInteger(limit) && limit > 0 ? limit : 10;
+			const lines = items.slice(0, maxItems).map(function (item) {
+				const currentTitle = typeof titleOf === "function" ? titleOf(item) : "";
+				return "• " + tavernChatArchiveLabel(item, currentTitle);
+			}).join("\n");
+			if (items.length <= maxItems) return lines;
+			return lines + (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.6ee57e57", { p0: items.length }) : ("\n……共 " + items.length + " 个 Tavern 存档"));
+		}
 		// Chats this page is deleting or has deleted. Between the archive step and the record
 		// removal a chat is already archived, so the history would list it under 已归档 with a
 		// 恢复 that cannot bring it back; the lists hide these instead. Failures are released.
@@ -68,7 +101,12 @@
 					const item = eligible[index];
 					try {
 						try { await archiveSession(item.sessionId); }
-						catch (archiveError) { if (!isMissingSessionArchiveError(archiveError)) throw archiveError; }
+						catch (archiveError) {
+							if (isActiveTavernSessionError(archiveError)) {
+								try { await archiveSession(item.sessionId, { stopActivity: true }); }
+								catch (retryError) { if (!isMissingSessionArchiveError(retryError)) throw retryError; }
+							} else if (!isMissingSessionArchiveError(archiveError)) throw archiveError;
+						}
 						archived.add(item.chatId);
 					} catch (error) { failures.push({ chatId: item.chatId, error: String(error && error.message || error) }); }
 				}

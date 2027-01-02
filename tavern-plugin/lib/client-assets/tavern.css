@@ -942,11 +942,11 @@ body.dsh-tavern-shell-active .dsh-tavern-sidebar .dsh-tavern-mode-switch[data-sl
 .fork-chat-jump-latest > .fork-jump-latest { pointer-events: auto; }
 [data-composer-card]:has(.fork-jump-latest[data-shown]) [contenteditable] { padding-right: 46px; }
 [data-composer-card]:has(.fork-jump-latest[data-shown]) [class*="_placeholder"] { padding-right: 38px; }
-/* DSH 0.4.1-alpha.2 在草稿超过两行或展开输入卡时于右上角显示 28×28 的 resizeButton（right:10px）。
-   桌面态将该按钮与「回到最新」错开，并在两者同时可见时扩大输入区与占位符右侧留白。 */
-html:not(.dsh-tavern-coarse-play):not(.dsh-fork-phone-play) [data-composer-card]:is([data-composer-expanded], :has([data-draft-over-two-lines])) .fork-chat-jump-latest { right: 48px; }
-html:not(.dsh-tavern-coarse-play):not(.dsh-fork-phone-play) [data-composer-card]:has(.fork-jump-latest[data-shown]):is([data-composer-expanded], :has([data-draft-over-two-lines])) [contenteditable] { padding-right: 86px; }
-html:not(.dsh-tavern-coarse-play):not(.dsh-fork-phone-play) [data-composer-card]:has(.fork-jump-latest[data-shown]):is([data-composer-expanded], :has([data-draft-over-two-lines])) [class*="_placeholder"] { padding-right: 78px; }
+/* DSH 0.4.1-alpha.2 在可展开输入卡（[data-composer-expandable]）草稿超过两行或展开时于右上角显示 28×28 的 resizeButton（right:10px）。
+   桌面态将该按钮与「回到最新」错开，并在两者同时可见时扩大输入区与占位符右侧留白（placeholder 已有宿主 inset-inline-end:32px）。 */
+html:not(.dsh-tavern-coarse-play):not(.dsh-fork-phone-play) [data-composer-card][data-composer-expandable]:is([data-composer-expanded], :has([data-draft-over-two-lines])) .fork-chat-jump-latest { right: 48px; }
+html:not(.dsh-tavern-coarse-play):not(.dsh-fork-phone-play) [data-composer-card][data-composer-expandable]:has(.fork-jump-latest[data-shown]):is([data-composer-expanded], :has([data-draft-over-two-lines])) [contenteditable] { padding-right: 86px; }
+html:not(.dsh-tavern-coarse-play):not(.dsh-fork-phone-play) [data-composer-card][data-composer-expandable]:has(.fork-jump-latest[data-shown]):is([data-composer-expanded], :has([data-draft-over-two-lines])) [class*="_placeholder"] { padding-right: 46px; }
 /* 输入座位顶缘那条 36px 淡出遮罩（宿主 .composerSeat 的 linear-gradient：transparent → 实色底）会把滚到
    座位下面的最后一行正文涂成半透明，看上去像输入框上方的浮层图标挡住了那一行。座位自身没有实色背景，
    关掉渐变后内容只是正常滚到卡片后面，文字不再被“吃掉”一行。桌面与手机同一条规则，表现一致。 */
