@@ -571,6 +571,7 @@ export async function apply(ctx, config) {
   ctx.effect(() => installGenerationStreamModeHook(ctx, () => generationStreamModes.get()))
   const frameStorage = createFrameStorage(profileData)
   const transferExports = createTransferExportStore({ root: dataRoot + '/tmp-exports' })
+  ctx.effect(() => transferExports.close)
   const displayRuntimeStore = createDisplayRuntimeStore({ store: profileData })
   const gameFootprint = createGameFootprint({
     dataRoot, getSessionPersistence: () => ctx.get('sessionPersistence'),

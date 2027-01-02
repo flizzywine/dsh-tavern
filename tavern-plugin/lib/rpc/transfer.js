@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { tmpdir } from 'node:os'
 import { exportSillyTavernMigrationScript, MIGRATION_HELPER_FILENAME } from '../domain/sillytavern-migration-helper.js'
 import { buildTransferManifest, createTransferBundleWriter, packTransferBundle, readTransferBundleFile, safeTransferFileName, TRANSFER_EXTENSION } from '../domain/transfer-bundle.js'
 import { createTransferAssets } from '../domain/transfer-assets.js'
@@ -221,15 +220,12 @@ export function createTransferHandlers(deps) {
         runningExports.add(exportId)
         report({ stage: 'start', kind: '', label: '准备中', itemTitle: '', items: 0, total: 0 })
       }
-      let directory, writer
+      let staging, writer
       try {
-        let file
-        if (transferExports) {
-          directory = await mkdtemp(path.join(tmpdir(), 'tavern-transfer-'))
-          file = path.join(directory, 'bundle.zip')
-          // Preserve the RPC's compression policy, including around the download threshold.
-          writer = await createTransferBundleWriter(file, { skipPrecompressed: false })
-        }
+        staging = await transferExports?.stage()
+        const file = staging?.file
+        // Preserve the RPC's compression policy, including around the download threshold.
+        if (file) writer = await createTransferBundleWriter(file, { skipPrecompressed: false })
         const collected = await catalog.collect(selection, {
           images: args && args.includeImages !== false,
           onProgress: exportId ? step => report(step) : null,
@@ -272,7 +268,7 @@ export function createTransferHandlers(deps) {
       } finally {
         try {
           await writer?.abort()
-          if (directory) await rm(directory, { recursive: true, force: true })
+          await staging?.cleanup()
         } finally {
           if (exportId) {
             runningExports.delete(exportId)
