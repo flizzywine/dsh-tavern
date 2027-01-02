@@ -27,7 +27,7 @@ function fixture({ images = true, missing = false, pluginFailure = false, mutate
   const session = { header: { id: 'session-a' }, inheritedEventCount: 0,
     events: [{ seq: 0, type: 'session/title', data: { title: '旧名称' } }, { seq: 1, type: 'session/title', data: { title: ' 新 / 名称 ' } },
       { seq: 2, type: 'user/message', data: { image: image('message'), repeat: image('message') } }] }
-  const reads = [], warnings = []
+  const reads = [], warnings = [], worldbookDigests = []
   const key = computeSceneTarget(chat, 1).key
   const files = [{ path: 'scene.json', content: Buffer.from(JSON.stringify({ image: image('scene'), deletedVersions: [image('deleted')] })) }]
   const exporter = createGameSaveExporter({
@@ -37,7 +37,7 @@ function fixture({ images = true, missing = false, pluginFailure = false, mutate
     readChatRevision: async (id, revision) => { assert.equal(id, chat.id); assert.equal(revision, 1); return old },
     fileResources: { scriptForCard: async () => 'materials/story.txt', readText: async () => '剧本' },
     gameFootprint: { readSceneFiles: async () => { assert.equal(images, true); return files } },
-    sceneWorldbookArchive: { exportForSave: async states => { assert.deepEqual(states.map(s => s._storageRevision), [2, 1]); return [] } },
+    sceneWorldbookArchive: { exportSaveDigests: async digests => { worldbookDigests.push(...digests); return [] } },
     getAttachments: () => ({
       readImage: async ref => { reads.push(ref.attachmentId); if (missing) throw Error('missing'); return { data: Buffer.from('GIF89a') } },
       async *readFileStream(ref) { reads.push(ref.attachmentId); yield Buffer.from('audio'); yield Buffer.from('-bytes') }
@@ -52,7 +52,7 @@ function fixture({ images = true, missing = false, pluginFailure = false, mutate
       ] } }
     }, tavernVersion: '3.0.1', boundWorldbookPath: async () => boundWorldbook ? 'worldbooks/w.json' : '', warn: (...args) => warnings.push(args)
   })
-  return { exporter, reads, warnings, session, chat, old }
+  return { exporter, reads, warnings, session, chat, old, worldbookDigests }
 }
 
 test('迁移按每份修订的资源路径和内容去重，选错资源、缺项和同路径不同版本均保留原快照', async () => {
@@ -82,6 +82,15 @@ test('迁移按每份修订的资源路径和内容去重，选错资源、缺�
   assert.equal(matching.chat.runtimePresetSnapshot, undefined)
   assert.deepEqual(matching.revisions[0].state.openingWorldbookSnapshot, old.openingWorldbookSnapshot)
   assert.deepEqual(matching.revisions[0].state.runtimePresetSnapshot, old.runtimePresetSnapshot)
+})
+
+test('只在历史修订中出现的生图世界书随存档导出', async () => {
+  const { exporter, old, chat, worldbookDigests } = fixture()
+  const ref = character => ({ version: 1, digest: character.repeat(64) })
+  chat.sceneOpeningWorldbook = ref('a')
+  old.messages = [{ ...old.messages[0], sceneWorldbook: ref('b') }]
+  await exporter(chat.sessionId)
+  assert.deepEqual(worldbookDigests, ['a'.repeat(64), 'b'.repeat(64)])
 })
 
 test('同包带走预设时存档不再内嵌预设快照，但保留 runtimePresetPath 供导入重新冻结', async () => {

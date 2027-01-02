@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readZipEntries, writeZipEntries } from './zip-entries.js'
+import { createZipWriter, readZipEntries, writeZipEntries } from './zip-entries.js'
 import { checkpointCompletionRevisions } from './story-checkpoint-revisions.js'
 
 // A game save package carries one game to another install: the save with the history its
@@ -15,30 +15,40 @@ const SIZE_PARTS = [['对话与回退历史', /^(chat|nodes|session)\//], ['图�
 const sha = value => createHash('sha256').update(value).digest('hex')
 const safeSegment = value => String(value).replace(/[^a-zA-Z0-9_.-]/g, '_')
 
-/** Rollback baselines and the completed story prefixes used by historical forks. */
-export async function collectSaveRevisions(chat, readRevision) {
-  const states = new Map()
+function checkpointRevisions(state) {
+  const revisions = []
+  for (const checkpoint of state?.timeline?.checkpoints || []) {
+    revisions.push(Number(checkpoint?.beforeRevision), ...checkpointCompletionRevisions(state.timeline, checkpoint))
+  }
+  return revisions
+}
+
+/** Walk rollback and completed story prefixes with only revision IDs in the queue. */
+export async function* iterateSaveRevisions(chat, readRevision) {
   const visited = new Set([chat._storageRevision])
-  const pending = [chat]
-  async function follow(revision) {
-    if (!Number.isSafeInteger(revision) || revision < 0 || visited.has(revision)) return
+  const pending = new Set(checkpointRevisions(chat))
+  let found = 0
+  for (const revision of pending) {
+    if (!Number.isSafeInteger(revision) || revision < 0 || visited.has(revision)) continue
     visited.add(revision)
-    // History older than the kept window was cleaned up; export what remains.
-    let value
-    try { value = await readRevision(chat.id, revision) } catch (error) { if (error?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') return; throw error }
-    if (!value || value._storageRevision !== revision) return
-    if (states.size >= MAX_REVISIONS) throw new Error('这局的回退历史过长，暂不能导出')
-    states.set(revision, value)
-    pending.push(value)
-  }
-  while (pending.length) {
-    const state = pending.pop()
-    for (const checkpoint of state?.timeline?.checkpoints || []) {
-      await follow(Number(checkpoint?.beforeRevision))
-      for (const revision of checkpointCompletionRevisions(state.timeline, checkpoint)) await follow(revision)
+    let state
+    try { state = await readRevision(chat.id, revision) }
+    catch (error) {
+      // History older than the kept window may have been cleaned up.
+      if (error?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') continue
+      throw error
     }
+    if (!state || state._storageRevision !== revision) continue
+    if (++found > MAX_REVISIONS) throw new Error('这局的回退历史过长，暂不能导出')
+    for (const next of checkpointRevisions(state)) if (!visited.has(next)) pending.add(next)
+    yield { revision, state }
   }
-  return [...states.entries()].sort((a, b) => a[0] - b[0]).map(([revision, state]) => ({ revision, state }))
+}
+
+export async function collectSaveRevisions(chat, readRevision) {
+  const revisions = []
+  for await (const item of iterateSaveRevisions(chat, readRevision)) revisions.push(item)
+  return revisions.sort((a, b) => a.revision - b.revision)
 }
 
 // Revisions repeat almost everything: the card and worldbook snapshots, and every message but the
@@ -80,13 +90,18 @@ function parseStored(map, id) {
 }
 
 // One node per line ("<sha256> <json>"; serialized JSON has no raw newlines), a few MB per file.
-function nodeFiles(nodes) {
-  const files = []
-  let lines = [], size = 0
-  const flush = () => { if (lines.length) files.push({ path: 'nodes/' + files.length + '.txt', content: lines.join('\n') }); lines = []; size = 0 }
-  for (const [id, json] of nodes) { if (size && size + json.length > NODE_PACK_CHARS) flush(); lines.push(id + ' ' + json); size += json.length + 66 }
-  flush()
-  return files
+function* nodeFiles(nodes, start = 0) {
+  let lines = [], size = 0, index = start
+  for (const [id, json] of nodes) {
+    if (size && size + json.length > NODE_PACK_CHARS) {
+      yield { path: 'nodes/' + index++ + '.txt', content: lines.join('\n') }
+      lines = []
+      size = 0
+    }
+    lines.push(id + ' ' + json)
+    size += json.length + 66
+  }
+  if (lines.length) yield { path: 'nodes/' + index + '.txt', content: lines.join('\n') }
 }
 
 /**
@@ -96,53 +111,100 @@ function nodeFiles(nodes) {
  *   tavernVersion, exportedAt }
  */
 export function buildGameSave(input, limits = GAME_SAVE_LIMITS) {
-  const chat = input.chat
   const nodes = new Map()
-  const entries = []
-  const json = (path, value) => entries.push({ path, content: JSON.stringify(value) })
-  entries.push({ path: 'chat/current.json', content: packValue(chat, nodes, true) })
-  // Optional and additive: older readers ignore this entry, while new readers can
-  // restore a detached authoritative world instead of rescanning older Chat rows.
+  const entries = [{ path: 'chat/current.json', content: packValue(input.chat, nodes, true) }]
   if (input.world) entries.push({ path: 'chat/world.json', content: packValue(input.world, nodes, true) })
-  for (const { revision, state } of input.revisions) entries.push({ path: 'chat/revisions/' + revision + '.json', content: packValue(state, nodes, true) })
-  json('session/foreground.json', input.session)
-  if (input.card?.payload) json('card/payload.json', input.card.payload)
-  if (input.card?.archive) entries.push({ path: 'card/card.dshcard', content: input.card.archive })
-  if (input.script) json('script/script.json', input.script)
-  const scene = input.scene
-  if (scene) {
-    for (const file of scene.files) entries.push({ path: 'scene/files/' + safeSegment(file.path), content: file.content })
-    for (const book of scene.worldbooks) entries.push({ path: 'scene/worldbooks/' + safeSegment(book.digest) + '.json', content: book.content })
-    scene.attachments.forEach((attachment, index) => entries.push({ path: 'scene/attachments/' + index + '.bin', content: attachment.data }))
-    json('scene/attachments.json', scene.attachments.map((attachment, index) => ({ attachmentId: attachment.attachmentId, mediaType: attachment.mediaType, file: 'scene/attachments/' + index + '.bin' })))
-  }
-  // Plugin data and media (docs/plugin-api.md): the plugin files as they are, files they point at beside them.
-  const plugins = input.plugins
-  if (plugins) {
-    json('plugins/data.json', plugins.data ?? null)
-    json('plugins/media.json', plugins.media ?? null)
-    plugins.attachments.forEach((attachment, index) => entries.push({ path: 'plugins/attachments/' + index + '.bin', content: attachment.data }))
-    json('plugins/attachments.json', plugins.attachments.map((attachment, index) => ({ attachmentId: attachment.attachmentId,
-      ...(attachment.mediaType ? { mediaType: attachment.mediaType } : {}), ...(attachment.name ? { name: attachment.name } : {}), file: 'plugins/attachments/' + index + '.bin' })))
-  }
-  entries.push(...nodeFiles(nodes))
-  const assistantTurns = (chat.messages || []).filter(message => message?.role === 'assistant').length
-  entries.unshift({ path: 'manifest.json', content: JSON.stringify({
-    format: GAME_SAVE_FORMAT, formatVersion: GAME_SAVE_FORMAT_VERSION, tavernVersion: input.tavernVersion, exportedAt: input.exportedAt,
-    source: { chatId: chat.id, sessionId: chat.sessionId, cardPath: chat.cardPath, cardName: chat.cardName, title: chat.title || '', mode: chat.mode || 'story', turns: assistantTurns },
-    contents: { revisions: input.revisions.map(item => item.revision), card: Boolean(input.card?.payload || input.card?.archive), script: Boolean(input.script), sceneImages: Boolean(scene), attachments: scene ? scene.attachments.length : 0, plugins: Boolean(plugins) }
-  }, null, 2) })
-  return writeZipEntries(entries, { readable: true, label: '存档包', ...limits, oversized: () => '（' + describeSize(entries) + '）' })
+  for (const { revision, state } of input.revisions) entries.push({ path: revisionPath(revision), content: packValue(state, nodes, true) })
+  entries.push(...saveResources(input), ...nodeFiles(nodes))
+  entries.unshift(saveManifest(input.chat, input, input.revisions.map(item => item.revision)))
+  const totals = new Map()
+  for (const entry of entries) countSize(totals, entry.path, Buffer.byteLength(entry.content))
+  return writeZipEntries(entries, { readable: true, label: '存档包', ...limits, oversized: () => describeSize(totals) })
 }
 
-// Which part made the save too big: raw sizes per part, largest first.
-function describeSize(entries) {
-  const totals = new Map()
-  for (const entry of entries) {
-    const part = SIZE_PARTS.find(([, pattern]) => pattern.test(entry.path))?.[0] || '其他'
-    totals.set(part, (totals.get(part) || 0) + (Buffer.isBuffer(entry.content) ? entry.content.length : Buffer.byteLength(String(entry.content))))
+const revisionPath = revision => 'chat/revisions/' + revision + '.json'
+
+/** Only each newly discovered node's hash survives compression of its pack. */
+export function createGameSaveBuilder(chat, limits = GAME_SAVE_LIMITS) {
+  const chunks = [], totals = new Map(), seen = new Set(), pending = new Map(), revisions = []
+  const zip = createZipWriter(parts => { for (const part of parts) chunks.push(part) }, {
+    label: '存档包', ...limits, oversized: () => describeSize(totals),
+    onEntry: (entry, bytes) => countSize(totals, entry, bytes),
+  })
+  const nodes = {
+    set(id, json) {
+      if (seen.has(id)) return
+      seen.add(id)
+      pending.set(id, json)
+    },
   }
-  return [...totals].sort((a, b) => b[1] - a[1]).map(([part, bytes]) => part + ' ' + (bytes / 1048576).toFixed(1) + ' MB').join('，')
+  let nextPack = 0
+  async function addState(path, state) {
+    await zip.addEntry(path, packValue(state, nodes, true))
+    for (const file of nodeFiles(pending, nextPack)) {
+      await zip.addEntry(file.path, file.content)
+      nextPack++
+    }
+    pending.clear()
+  }
+  return {
+    async addCurrent(state) { await addState('chat/current.json', state) },
+    async addRevision(revision, state) {
+      await addState(revisionPath(revision), state)
+      revisions.push(revision)
+    },
+    async finalize(input) {
+      // Optional and additive, understood by readers that restore detached world state.
+      if (input.world) await addState('chat/world.json', input.world)
+      for (const file of saveResources(input)) await zip.addEntry(file.path, file.content)
+      await zip.addEntry('manifest.json', saveManifest(chat, input, revisions.sort((a, b) => a - b)).content)
+      const { bytes } = await zip.finalize()
+      return Buffer.concat(chunks, bytes)
+    },
+  }
+}
+
+function* saveResources(input) {
+  const json = (path, value) => ({ path, content: JSON.stringify(value) })
+  yield json('session/foreground.json', input.session)
+  if (input.card?.payload) yield json('card/payload.json', input.card.payload)
+  if (input.card?.archive) yield { path: 'card/card.dshcard', content: input.card.archive }
+  if (input.script) yield json('script/script.json', input.script)
+  const scene = input.scene
+  if (scene) {
+    for (const file of scene.files) yield { path: 'scene/files/' + safeSegment(file.path), content: file.content }
+    for (const book of scene.worldbooks) yield { path: 'scene/worldbooks/' + safeSegment(book.digest) + '.json', content: book.content }
+    for (const [index, attachment] of scene.attachments.entries()) yield { path: 'scene/attachments/' + index + '.bin', content: attachment.data }
+    yield json('scene/attachments.json', scene.attachments.map((attachment, index) => ({ attachmentId: attachment.attachmentId, mediaType: attachment.mediaType, file: 'scene/attachments/' + index + '.bin' })))
+  }
+  // Plugin data and media stay with the files they point at.
+  const plugins = input.plugins
+  if (plugins) {
+    yield json('plugins/data.json', plugins.data ?? null)
+    yield json('plugins/media.json', plugins.media ?? null)
+    for (const [index, attachment] of plugins.attachments.entries()) yield { path: 'plugins/attachments/' + index + '.bin', content: attachment.data }
+    yield json('plugins/attachments.json', plugins.attachments.map((attachment, index) => ({ attachmentId: attachment.attachmentId,
+      ...(attachment.mediaType ? { mediaType: attachment.mediaType } : {}), ...(attachment.name ? { name: attachment.name } : {}), file: 'plugins/attachments/' + index + '.bin' })))
+  }
+}
+
+function saveManifest(chat, input, revisions) {
+  const assistantTurns = (chat.messages || []).filter(message => message?.role === 'assistant').length
+  const scene = input.scene
+  return { path: 'manifest.json', content: JSON.stringify({
+    format: GAME_SAVE_FORMAT, formatVersion: GAME_SAVE_FORMAT_VERSION, tavernVersion: input.tavernVersion, exportedAt: input.exportedAt,
+    source: { chatId: chat.id, sessionId: chat.sessionId, cardPath: chat.cardPath, cardName: chat.cardName, title: chat.title || '', mode: chat.mode || 'story', turns: assistantTurns },
+    contents: { revisions, card: Boolean(input.card?.payload || input.card?.archive), script: Boolean(input.script), sceneImages: Boolean(scene), attachments: scene ? scene.attachments.length : 0, plugins: Boolean(input.plugins) }
+  }, null, 2) }
+}
+
+function countSize(totals, path, bytes) {
+  const part = SIZE_PARTS.find(([, pattern]) => pattern.test(path))?.[0] || '其他'
+  totals.set(part, (totals.get(part) || 0) + bytes)
+}
+
+function describeSize(totals) {
+  return '（' + [...totals].sort((a, b) => b[1] - a[1]).map(([part, bytes]) => part + ' ' + (bytes / 1048576).toFixed(1) + ' MB').join('，') + '）'
 }
 
 /** Parse and validate a package; returns the same shape buildGameSave takes, with states unpacked. */

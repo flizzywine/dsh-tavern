@@ -1,7 +1,9 @@
 import path from 'node:path'
+import { promisify } from 'node:util'
 import * as zlib from 'node:zlib'
 
 const { deflateRawSync, inflateRawSync } = zlib
+const deflateRaw = promisify(zlib.deflateRaw)
 // zlib.crc32 arrived in Node 22.2; older hosts use the table form.
 const CRC_TABLE = Array.from({ length: 256 }, (_, index) => { let value = index; for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1; return value >>> 0 })
 const crc32 = typeof zlib.crc32 === 'function' ? data => zlib.crc32(data) : data => { let value = 0xffffffff; for (const byte of data) value = CRC_TABLE[(value ^ byte) & 0xff] ^ (value >>> 8); return (value ^ 0xffffffff) >>> 0 }
@@ -83,21 +85,78 @@ export function writeZipEntries(entries, { readable = false, label = 'ZIP', maxA
     const name = Buffer.from(entry.path), data = Buffer.isBuffer(entry.content) ? entry.content : Buffer.from(String(entry.content))
     const compressed = deflateRawSync(data, { level: 6 })
     const payload = compressed.length < data.length ? compressed : data
-    const header = Buffer.alloc(30)
-    header.writeUInt32LE(0x04034b50); header.writeUInt16LE(20, 4); header.writeUInt16LE(0x800, 6)
-    header.writeUInt16LE(payload === compressed ? 8 : 0, 8)
-    header.writeUInt16LE(0x21, 12) // Valid DOS date: 1980-01-01.
-    header.writeUInt32LE(crc32(data), 14); header.writeUInt32LE(payload.length, 18); header.writeUInt32LE(data.length, 22); header.writeUInt16LE(name.length, 26)
-    const directory = Buffer.alloc(46)
-    directory.writeUInt32LE(0x02014b50); directory.writeUInt16LE(20, 4); header.copy(directory, 6, 4, 30); directory.writeUInt32LE(offset, 42)
+    const { header, directory } = entryHeaders(name, data, payload, offset)
     local.push(header, name, payload); central.push(directory, name)
     offset += header.length + name.length + payload.length
     if (offset > 0xffffffff) throw new Error('压缩包超过 4 GB')
   }
-  const directory = Buffer.concat(central), end = Buffer.alloc(22)
-  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10)
-  end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16)
+  const directory = Buffer.concat(central), end = endHeader(entries.length, directory.length, offset)
   const size = offset + directory.length + end.length
   if (readable && size > maxArchiveBytes) throw new Error(label + '有 ' + mb(size) + '，超过 ' + mb(maxArchiveBytes) + (oversized ? oversized() : '，请关闭图片导出或减少附件后重试'))
   return Buffer.concat([...local, directory, end])
+}
+
+function entryHeaders(name, data, payload, offset) {
+  const header = Buffer.alloc(30)
+  header.writeUInt32LE(0x04034b50, 0)
+  header.writeUInt16LE(20, 4)
+  header.writeUInt16LE(0x800, 6)
+  header.writeUInt16LE(payload !== data ? 8 : 0, 8)
+  header.writeUInt16LE(0x21, 12) // Valid DOS date: 1980-01-01.
+  header.writeUInt32LE(crc32(data), 14)
+  header.writeUInt32LE(payload.length, 18)
+  header.writeUInt32LE(data.length, 22)
+  header.writeUInt16LE(name.length, 26)
+  const directory = Buffer.alloc(46)
+  directory.writeUInt32LE(0x02014b50, 0)
+  directory.writeUInt16LE(20, 4)
+  header.copy(directory, 6, 4, 30)
+  directory.writeUInt32LE(offset, 42)
+  return { header, directory }
+}
+
+function endHeader(count, directoryBytes, offset) {
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(count, 8)
+  end.writeUInt16LE(count, 10)
+  end.writeUInt32LE(directoryBytes, 12)
+  end.writeUInt32LE(offset, 16)
+  return end
+}
+
+/** Sequential ZIP writer. The sink keeps only the encoded entries, in memory or on disk. */
+export function createZipWriter(write, { label = 'ZIP', maxArchiveBytes = MAX_ARCHIVE_BYTES,
+  maxExpandedBytes = MAX_EXPANDED_BYTES, maxEntries = MAX_ENTRIES, oversized = () => '',
+  shouldCompress = () => true, onEntry } = {}) {
+  const central = []
+  let offset = 0, expandedBytes = 0, directoryBytes = 0, entries = 0
+
+  async function addEntry(entryPath, content) {
+    if (entries >= maxEntries || entries >= 0xfffe) throw new Error(label + '文件数量过多，无法生成可导入的压缩包')
+    const name = Buffer.from(entryPath)
+    const data = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8')
+    expandedBytes += data.length
+    onEntry?.(entryPath, data.length)
+    if (expandedBytes > maxExpandedBytes) throw new Error(label + '解压后 ' + mb(expandedBytes) + '，超过 ' + mb(maxExpandedBytes) + oversized())
+    const compressed = data.length && shouldCompress(entryPath) ? await deflateRaw(data, { level: 6 }) : data
+    const payload = compressed.length < data.length ? compressed : data
+    const nextOffset = offset + 30 + name.length + payload.length
+    const total = nextOffset + directoryBytes + 46 + name.length + 22
+    if (nextOffset > 0xffffffff) throw new Error('压缩包超过 4 GB')
+    if (total > maxArchiveBytes) throw new Error(label + '有 ' + mb(total) + '，超过 ' + mb(maxArchiveBytes) + oversized())
+    const { header, directory } = entryHeaders(name, data, payload, offset)
+    await write([header, name, payload])
+    central.push(directory, name)
+    directoryBytes += directory.length + name.length
+    offset = nextOffset
+    entries++
+    return { bytes: data.length, compressedBytes: payload.length }
+  }
+
+  async function finalize() {
+    await write([...central, endHeader(entries, directoryBytes, offset)])
+    return { bytes: offset + directoryBytes + 22, entries, expandedBytes }
+  }
+  return { addEntry, finalize }
 }

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto'
-import { buildGameSave, collectSaveRevisions, sessionTitleOf } from './game-save.js'
+import { createGameSaveBuilder, iterateSaveRevisions, sessionTitleOf } from './game-save.js'
 import { compressSaveImage } from './save-image-compression.js'
 import { normalizeResourcePath, resourceKind } from './file-resources.js'
 import { computeSceneTarget } from './scene-illustration.js'
+import { collectSaveWorldbookDigests } from './scene-worldbook.js'
 
 const str = value => typeof value === 'string' ? value : (value == null ? '' : String(value))
 
@@ -54,8 +55,17 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
         // The source install's document pool is not part of the transfer.
         return { ...next, runtimePresetSnapshot: await hydratePreset(preset) }
       }
-      const revisions = await collectSaveRevisions(chat, readChatRevision)
-      for (const item of revisions) item.state = await forExport(item.state)
+      const save = createGameSaveBuilder(chat)
+      const digests = options.images !== false ? new Set() : null
+      if (digests) collectSaveWorldbookDigests(chat, digests)
+      await save.addCurrent(await forExport(chat))
+      let revisions = 0
+      for await (const { revision, state } of iterateSaveRevisions(chat, readChatRevision)) {
+        const exported = await forExport(state)
+        if (digests) collectSaveWorldbookDigests(exported, digests)
+        await save.addRevision(revision, exported)
+        revisions++
+      }
       let script = null
       if ((chat.mode || 'story') === 'script') {
         const scriptPath = await fileResources.scriptForCard(chat.cardPath)
@@ -64,10 +74,10 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
       }
       let scene = null
       const media = attachmentRefs(session.events)
-      if (options.images !== false) {
+      if (digests) {
         const files = await gameFootprint.readSceneFiles(chat.id)
         for (const file of files) attachmentRefs(JSON.parse(file.content.toString('utf8')), media, new Set(['deletedVersions']))
-        const worldbooks = await sceneWorldbookArchive.exportForSave([chat, ...revisions.map(item => item.state)])
+        const worldbooks = await sceneWorldbookArchive.exportSaveDigests(digests)
         scene = { files, worldbooks, attachments: [] }
       }
       const attachments = []
@@ -84,13 +94,11 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
       const plugins = await pluginSaveContents(chat)
       const world = worldSnapshot ? { position: worldSnapshot.position, swipe: worldSnapshot.swipe,
         messageUid: worldSnapshot.messageUid, world: worldSnapshot.world } : null
-      const buffer = buildGameSave({ chat: await forExport(chat), world, revisions, session,
-        card: null, script, scene, plugins,
-        tavernVersion: tavernVersion, exportedAt: Date.now() })
+      const buffer = await save.finalize({ world, session, script, scene, plugins, tavernVersion, exportedAt: Date.now() })
       const name = (sessionTitleOf(session.events) || str(chat.title) || str(chat.cardName) || 'game').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60)
       const filename = name + '.dshsave'
-      if (options.format === 'buffer') return { filename, buffer, bytes: buffer.length, revisions: revisions.length, images: attachments.length }
-      return { filename, base64: buffer.toString('base64'), bytes: buffer.length, revisions: revisions.length, images: attachments.length }
+      if (options.format === 'buffer') return { filename, buffer, bytes: buffer.length, revisions, images: attachments.length }
+      return { filename, base64: buffer.toString('base64'), bytes: buffer.length, revisions, images: attachments.length }
     })
   }
   // Plugin data and media of the story line shown now, with the files the media point at.

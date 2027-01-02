@@ -190,7 +190,9 @@ export function createTransferChats(deps) {
       catch (error) { throw new Error('导出「' + title + '」失败：' + messageOf(error)) }
       const content = Buffer.isBuffer(exported?.buffer) ? exported.buffer : (str(exported && exported.base64) ? Buffer.from(str(exported.base64), 'base64') : null)
       if (!content || content.length === 0) throw new Error('导出「' + title + '」失败：存档内容为空')
-      items.push({ key, title, fileName: fileNameOf(exported, title), content })
+      const item = { key, title, fileName: fileNameOf(exported, title), content }
+      if (options.onExport) await options.onExport(item)
+      else items.push(item)
       if (onItem) onItem({ phase: 'done', key, title })
     }
     return items

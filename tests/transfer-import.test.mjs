@@ -244,7 +244,7 @@ test('迁移包共享快照从包内还原，跳过安装和同名冲突都不�
   const session = { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] }
   const exportSave = createGameSaveExporter({ chatForSession: async () => chat, boundWorldbookPath: async () => bookPath,
     gameSaveSnapshot: async (_, __, task) => task({ chat, session }), exportPluginData: async () => null,
-    gameFootprint: { readSceneFiles: async () => [] }, sceneWorldbookArchive: { exportForSave: async () => [] } })
+    gameFootprint: { readSceneFiles: async () => [] }, sceneWorldbookArchive: { exportSaveDigests: async () => [] } })
   const from = environment({ chats: createTransferChats({ listSessions: async () => [chat], exportSave }),
     presets: [[presetPath, presetText]], worldbooks: [[bookPath, JSON.stringify(document)]] })
   const bundle = await bundleFrom(from, { chats: [chat.id], presets: true, worldbooks: true })

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { mkdir, readdir } from 'node:fs/promises'
+import path from 'node:path'
 import { createPluginHost } from './plugin-host.mjs'
 import { createProfileDataStore } from '../../tavern-plugin/lib/profile-data-store.js'
 import { createSceneWorldbooks, bindSceneWorldbook } from '../../tavern-plugin/lib/domain/scene-worldbook.js'
@@ -7,6 +9,9 @@ import { sceneSlotKey } from '../../tavern-plugin/lib/domain/scene-slots.js'
 import { buildGameSave, readGameSave } from '../../tavern-plugin/lib/domain/game-save.js'
 import { readTransferBundle } from '../../tavern-plugin/lib/domain/transfer-bundle.js'
 
+const privateTmp = path.join(process.env.DSH_HOME, 'exports-tmp')
+await mkdir(privateTmp)
+process.env.TMPDIR = process.env.TEMP = process.env.TMP = privateTmp
 const host = await createPluginHost()
 try {
   // Stub only the host's native session service; Tavern RPC and disk storage stay real.
@@ -47,8 +52,12 @@ try {
     }
   })
   const imported = await host.rpc('importGameSave', { fileB64: data.toString('base64') })
-  const transferred = await host.rpc('createTransferExport', { selection: { chats: [imported.chatId] } })
+  const [transferred, parallel] = await Promise.all(['One', 'Two'].map(name =>
+    host.rpc('createTransferExport', { name, selection: { chats: [imported.chatId] }, exportId: name })))
   const bundle = readTransferBundle(Buffer.from(transferred.base64, 'base64'))
+  assert.equal(bundle.manifest.name, 'One')
+  assert.equal(readTransferBundle(Buffer.from(parallel.base64, 'base64')).manifest.name, 'Two')
+  assert.deepEqual(await readdir(privateTmp), [])
   const [item] = bundle.manifest.parts.find(part => part.kind === 'chats').items
   assert.equal(item.key, imported.chatId)
   const transferredSave = readGameSave(bundle.files.get(item.entry))
@@ -87,6 +96,9 @@ try {
       return handle.read()
     } }
   }
-  await assert.rejects(host.rpc('exportGameSave', { sessionId: imported.sessionId }), /导出期间游戏发生变化/)
+  await assert.rejects(host.rpc('createTransferExport', { exportId: 'mutated-save',
+    selection: { cards: [imported.cardPath], chats: [imported.chatId] } }), /导出期间游戏发生变化/)
+  assert.deepEqual(await readdir(privateTmp), [])
+  assert.equal((await host.rpc('getTransferExportProgress', { exportId: 'mutated-save' })).running, false)
   console.log('real RPC roundtrip passed')
 } finally { await host.dispose() }

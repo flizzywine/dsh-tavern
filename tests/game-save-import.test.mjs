@@ -5,6 +5,9 @@ import { Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildGameSave, collectSaveRevisions } from '../tavern-plugin/lib/domain/game-save.js'
+import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
+import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
+import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { conversationStateAtMessage } from '../tavern-plugin/lib/domain/conversation-fork-point.js'
 import { createGameSaveImporter } from '../tavern-plugin/lib/domain/game-save-import.js'
 import { createGameSaveResources } from '../tavern-plugin/lib/domain/game-save-resources.js'
@@ -72,16 +75,22 @@ test('整局迁移后分叉优先使用结算态，旧检查点使用正文完�
     messages: messages.slice(0, length), mvu: { enabled: true }, variables: { hp }, settleStatus: 'done'
   })
   const chat = { ...state(40, 6, 7), timeline: {
-    checkpoints: [{ beforeRevision: 10, afterRevision: 11, operationId: 'first' },
-      { beforeRevision: 20, afterRevision: 21 }, { beforeRevision: 30, afterRevision: 31 }],
+    schemaVersion: 1, branchId: 'source-branch', revision: 3,
+    checkpoints: [{ id: 'first', turn: 1, beforeRevision: 10, afterRevision: 11, operationId: 'first' },
+      { id: 'second', turn: 2, beforeRevision: 20, afterRevision: 21 }, { id: 'third', turn: 3, beforeRevision: 30, afterRevision: 31 }],
     operations: { first: { settledRevision: 12 } }
   } }
   const history = new Map([state(10, 1, 10), { ...state(11, 2, 10), settleStatus: 'pending' },
     state(12, 2, 9), state(20, 3, 9), state(21, 4, 8), state(30, 5, 8)].map(s => [s._storageRevision, s]))
-  const revisions = await collectSaveRevisions(chat, async (_, revision) => history.get(revision))
-  assert.deepEqual(revisions.map(item => item.revision), [10, 11, 12, 20, 21, 30])
-  const fileB64 = buildGameSave({ chat, revisions,
-    session: { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] } }).toString('base64')
+  const session = { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] }
+  const exporter = createGameSaveExporter({
+    chatForSession: async () => chat,
+    gameSaveSnapshot: async (_chatId, _sessionId, collect) => collect({ chat, session }),
+    readChatRevision: async (_chatId, revision) => history.get(revision),
+    exportPluginData: async () => null,
+  })
+  const { base64: fileB64, revisions } = await exporter(chat.sessionId, { images: false })
+  assert.equal(revisions, 6)
   const h = await harness(t)
   await h.run({ fileB64 })
   const stored = h.states.map((s, index) => ({ ...s, _storageRevision: index + 1 }))
@@ -93,6 +102,12 @@ test('整局迁移后分叉优先使用结算态，旧检查点使用正文完�
     assert.equal(fork.state.mvu.enabled, true)
     assert.equal(fork.state.variables.hp, hp)
   }
+  const timeline = createStoryTimeline()
+  const target = timeline.rollbackTarget({ chat: current })
+  const beforeChat = stored[target.beforeRevision - 1]
+  const restored = timeline.apply({ chat: current, intent: { kind: 'turn.rollback', turn: 3, beforeChat } }).chat
+  assert.deepEqual(restored.messages, messages.slice(0, 5))
+  assert.equal(restored.variables.hp, 8)
   const latest = await harness(t)
   await latest.run({ fileB64, latestOnly: true })
   assert.equal(latest.states.length, 1)
@@ -116,6 +131,22 @@ test('最新结算修订恰好是导出时的当前进度，导入续玩后仍�
     messages: [...chat.messages, { role: 'user', text: 'next' }, { role: 'assistant', turn: 2, text: 'next' }] }
   const fork = await conversationStateAtMessage(continued, 1, async (_, revision) => states[revision - 1])
   assert.equal(fork.state.variables.hp, 8)
+})
+
+test('沿用第 1 版存档包的整块引用导入旧正文', async t => {
+  const messages = [{ role: 'assistant', turn: 1, text: '旧存档正文' }]
+  const contents = { revisions: [], card: false, script: false, sceneImages: false }
+  const fileB64 = writeZipEntries([
+    { path: 'manifest.json', content: JSON.stringify({ format: 'dsh-tavern-save', formatVersion: 1,
+      source: { cardPath: 'cards/a.json' }, contents }) },
+    { path: 'chat/current.json', content: JSON.stringify({ id: 'old-chat', sessionId: 'old-session',
+      cardPath: 'cards/a.json', messages: { $dshSaveBlob: 'old-messages' } }) },
+    { path: 'blobs/old-messages.json', content: JSON.stringify(messages) },
+    { path: 'session/foreground.json', content: JSON.stringify({ header: { id: 'old-session' }, events: [{ seq: 0, type: 'turn/end' }] }) },
+  ]).toString('base64')
+  const h = await harness(t)
+  await h.run({ fileB64 })
+  assert.deepEqual(h.states.at(-1).messages, messages)
 })
 
 test('import RPC reads a raw uploaded save and releases the upload', async t => {
