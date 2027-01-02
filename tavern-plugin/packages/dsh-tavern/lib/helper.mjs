@@ -552,7 +552,10 @@ function busyError(lock, detail = '') {
 export function acquirePendingLock(stateDir, { alive = processAlive, now = Date.now, keep = STALE_LIMIT, installing = false, recoverInstall = false, allowInterruptedInstall = false } = {}) {
   trustedHome(dirname(resolve(stateDir))).ordinary(stateDir)
   assertBridgeUpdateComplete(stateDir)
-  if (!allowInterruptedInstall) assertInstallJournalComplete(stateDir, alive)
+  if (!allowInterruptedInstall) {
+    const blocker = installJournalBlocker(stateDir, alive)
+    if (blocker) throw blocker
+  }
   mkdirSync(stateDir, { recursive: true })
   // Both slots fence one another. Only an installer can recover the other
   // slot's interrupted installation, and only while holding its own slot.
@@ -704,7 +707,7 @@ function liveInstallLock(stateDir, alive) {
   return undefined
 }
 
-function assertInstallJournalComplete(stateDir, alive = processAlive) {
+export function installJournalBlocker(stateDir, alive = processAlive) {
   const file = join(stateDir, 'install.json')
   if (!present(file)) return
   let record
@@ -715,9 +718,9 @@ function assertInstallJournalComplete(stateDir, alive = processAlive) {
   if (['completed', 'rolled-back'].includes(record?.phase)) return
   if (record?.phase === 'preparing') {
     const activeLock = liveInstallLock(stateDir, alive)
-    if (activeLock) throw busyError(activeLock)
+    if (activeLock) return busyError(activeLock)
   }
-  throw Object.assign(new Error(`桌面安装事务尚未安全结束，未安排切换或启动；重新运行安装器会自动恢复中断的安装（记录：${file}）。`), { code: 'recovery-required', recoveryRequired: true })
+  return Object.assign(new Error(`桌面安装事务尚未安全结束，未安排切换或启动；重新运行安装器会自动恢复中断的安装（记录：${file}）。`), { code: 'recovery-required', recoveryRequired: true })
 }
 
 function assertManagementJournalComplete(stateDir) {
