@@ -843,3 +843,140 @@ test('a contact first marked by its source handle and later by its figure is one
   assert.deepEqual(source.threads.map(thread=>thread.id),['f_gf'])
  }finally{f.close()}
 })
+test('reading the shared direct thread removes only those 27 mirrored arrivals, including on remount',async()=>{
+ const f=fixture({phoneProtocol:{...require('../tavern-plugin/mods/phone/stage-phone.cjs'),run:require('../tavern-plugin/mods/phone/client/beat.cjs').phoneModRun},
+  characters:{face:()=>null},figureResolution:require('../tavern-plugin/packages/dsh-presentation-protocol/src/figure-resolution.cjs')})
+ const phone={ref:{modId:'dsh.phone'},modSource:true,sourceOnly:true,state:{},definition:{contentIdentity:'phone',document:{presentation:{open:{width:280,anchor:'center-card'}}}}}
+ const config={characters:['长崎素世','若叶睦','丰川祥子'].map((name,i)=>({alias:'smk'[i],name}))}
+ const pairs=['sk','ms',...Array(10).fill('sk'),...Array(27).fill('sm'),'ms','km','sm']
+ const pages=pairs.map(([alias],i)=>({para:i+1,kind:'line',alias,text:String(i)}))
+ const entries=pairs.map(([contact,to],i)=>({at:i+1,ops:[{op:'mod.command',modId:'dsh.phone',commandId:'mark',params:{contact,to,side:'in'}}]}))
+ const record={token:{bindingKey:'sms',sourceKey:'sms',generation:1},phase:'done',through:pages.length,entries}
+ let stage
+ function View({page}){
+  stage=f.plugin.useStage({sessionId:'shared',rootRef:{current:f.mount},config,widgets:[phone],turn:1,page,pages,record,
+   enabled:true,mode:'live',revealed:true,readHistory:async()=>({rows:[]}),phoneThreadsRpc:async()=>null})
+  React.useLayoutEffect(()=>stage.onVisible(pages[page].text),[stage.readingKey])
+  return null
+ }
+ const show=async(page,key=0)=>act(async()=>f.root.render(React.createElement(View,{page,key})))
+ const counts=()=>['m','k'].map(id=>stage.items[0].source.phones.find(row=>row.id===id).unread)
+ try {
+  await show(0);await show(1);await show(39)
+  const {source,onPhoneRead}=stage.items[0]
+  assert.equal(source.phoneId,'s')
+  assert.deepEqual(counts(),[27,10])
+  await act(async()=>onPhoneRead(source.threadId,source.phoneId))
+  assert.deepEqual(counts(),[0,10])
+  await show(39,1)
+  assert.deepEqual(counts(),[0,10])
+  await show(40,1)
+  assert.deepEqual(counts(),[1,10])
+  await show(41,1)
+  assert.deepEqual(counts(),[2,10])
+ } finally {f.close()}
+})
+
+// A streaming preview and its saved turn use different source keys for the same operation.
+// Drive the admitted record and the real owner hook, including re-renders without navigation.
+function phoneStory(t,sequence){
+ const {phoneModRun,phoneModBeat}=require('../tavern-plugin/mods/phone/client/beat.cjs')
+ const {stageAutoVoiceAllowed}=require('../tavern-plugin/src/client/source-beat.cjs')
+ const f=fixture({phoneProtocol:{...require('../tavern-plugin/mods/phone/stage-phone.cjs'),run:phoneModRun},
+  prepare:window=>Object.defineProperty(window.document,'hidden',{value:false}),
+  characters:{face:()=>null},figureResolution:require('../tavern-plugin/packages/dsh-presentation-protocol/src/figure-resolution.cjs')})
+ t.after(()=>f.close())
+ const phone={ref:{modId:'dsh.phone'},modSource:true,sourceOnly:true,state:{},definition:{contentIdentity:'phone',document:{presentation:{open:{width:280,anchor:'center-card'}}}}}
+ const config={characters:[...'abcd'].map(alias=>({alias,name:alias.toUpperCase()}))}
+ const pages=sequence.map(([from],i)=>({kind:from?'line':'narration',alias:from==='p'?'$player':from,para:i+1,text:`line ${i+1}`}))
+ const entries=sequence.flatMap(([from,to],i)=>{
+  if(!from)return []
+  const params=to==='G'?{thread:'G',sender:from,side:'in'}:from==='p'?{contact:to,side:'out'}:{contact:from,to:to==='p'?'$player':to,side:'in'}
+  return [{at:i+1,ops:[{op:'mod.command',modId:'dsh.phone',commandId:'mark',params}]}]
+ })
+ const baseline={modState:{'dsh.phone':{threads:{G:{id:'G',name:'Group',participants:['a','b','c']}}}}}
+ let stage
+ function View({page,record}){
+  stage=f.plugin.useStage({sessionId:'sms',rootRef:{current:f.mount},config,widgets:[phone],turn:1,page,pages,record,
+   enabled:true,mode:'live',revealed:true,readHistory:async()=>({rows:[]}),phoneThreadsRpc:async()=>null})
+  React.useLayoutEffect(()=>stage.onVisible(pages[page].text),[stage.readingKey])
+  return null
+ }
+ return {
+  async show(para,through=pages.length,generation=1){
+   const done=through===pages.length,record={phase:done?'done':'partial',through,baseline,binding:{stream:{operationId:'stream',epoch:generation,committed:done}},
+    token:{bindingKey:'prefix-'+through,sourceKey:done?'saved':'preview',generation},entries:entries.filter(e=>e.at<=through)}
+   await act(async()=>f.root.render(React.createElement(View,{page:para-1,record})))
+   const item=stage.items[0],{phoneId,threadId,messages}=item.source
+   return {owner:phoneId,thread:threadId,open:item.requestedState==='open',autoVoice:stageAutoVoiceAllowed(record,para,true,true,phoneModBeat),
+    rows:messages.map(row=>[row.para,row.side]),threads:item.source.threads.map(row=>row.id)}
+  },
+  act:type=>act(async()=>stage.action(stage.items[0].key,type))
+ }
+}
+
+const pair=(a,b)=>'direct:'+JSON.stringify([a,b])
+test('an unsealed tail is not a phone exit, even when a prefix covers more narration',async t=>{
+ const story=phoneStory(t,['pa','','','ap',''])
+ await story.show(1,1)
+ await story.show(1,3)
+ assert.ok((await story.show(2,3)).open,'a later message may still follow the sealed narration')
+ assert.ok((await story.show(3,3)).open)
+ assert.ok((await story.show(4)).open)
+ assert.ok(!(await story.show(5)).open)
+})
+
+test('closing an outgoing SMS survives the preview to saved handoff, not a new generation',async t=>{
+ const story=phoneStory(t,['pa','','ap','pa'])
+ await story.show(1,1)
+ await story.act('collapse')
+ assert.equal((await story.show(1,1)).open,false)
+ assert.equal((await story.show(1)).open,false,'commit is not a second send')
+ assert.equal((await story.show(2)).open,false)
+ assert.equal((await story.show(3)).open,false,'incoming to a dismissed phone is a banner')
+ assert.equal((await story.show(4)).open,true)
+ await story.act('collapse')
+ assert.equal((await story.show(4,4,2)).open,true)
+})
+
+for(const para of [2,3])test(`NPC exchange: commit on ${para===2?'narration':'the reply'} preserves the handset and thread`,async t=>{
+ const story=phoneStory(t,['ab','','ba',''])
+ await story.show(1,1)
+ const before=await story.show(para,para===2?1:3)
+ assert.equal(before.owner,'b')
+ assert.deepEqual(await story.show(para),before)
+ assert.deepEqual((await story.show(3)).rows,[[1,'in'],[3,'out']])
+})
+
+test('cold entry to the reply uses the same handset as reading the exchange from the start',async t=>{
+ const story=phoneStory(t,['ab','','ba'])
+ assert.equal((await story.show(3)).owner,'b')
+})
+
+test('change threads on the same phone, change phones only when necessary, prefer the player',async t=>{
+ const story=phoneStory(t,['ab','bc','cb','cd','dp','pd'])
+ const shots=[]
+ for(let n=1;n<=6;n++)shots.push(await story.show(n))
+ assert.deepEqual(shots.map(s=>[s.owner,s.thread]),[['b',pair('a','b')],['b',pair('b','c')],['b',pair('b','c')],
+  ['d',pair('c','d')],['$player','d'],['$player','d']])
+ assert.deepEqual(shots[2].rows,[[2,'out'],[3,'in']])
+ assert.deepEqual(shots[3].threads,[pair('c','d')])
+ assert.deepEqual(shots[5].threads,['d'])
+})
+
+test('a group is a phone beat even without contact; changing senders never changes its camera',async t=>{
+ const story=phoneStory(t,['aG','bG','cG'])
+ const first=await story.show(1),second=await story.show(2),third=await story.show(3)
+ assert.ok([first,second,third].every(row=>!row.autoVoice && row.thread==='G' && row.owner===first.owner))
+ assert.ok(['a','b','c'].includes(first.owner) && second.open && third.open)
+ assert.deepEqual(third.rows,[...'abc'].map((alias,i)=>[i+1,alias===first.owner?'out':'in']))
+})
+
+test('a shared group between private replies stays on the same handset',async t=>{
+ const story=phoneStory(t,['ab','bG','cG','ba'])
+ const shots=[]
+ for(let n=1;n<=4;n++)shots.push(await story.show(n))
+ assert.deepEqual(shots.map(s=>s.owner),['b','b','b','b'])
+ assert.deepEqual(shots[2].rows,[[2,'out'],[3,'in']])
+ assert.deepEqual(shots[3].rows,[[1,'in'],[4,'out']])
+})
