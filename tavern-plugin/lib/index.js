@@ -4090,6 +4090,10 @@ export async function apply(ctx, config) {
   ctx.on('workspace/session-stop', async payload => {
     await conversationDeletion.handleWorkspaceSessionStop(payload)
   })
+  // DSH persists archive before asking providers to stop. Before restore changes
+  // that state, finish any previous stop without touching fresh leases.
+  ctx.on('workspace/session-unarchiving', ({ sessionId }) =>
+    releaseHostSessions(sessionHost, sessionId, { pendingOnly: true }))
   ctx.on('workspace/session-deleted', async payload => {
     await conversationDeletion.handleWorkspaceSessionDeleted(payload)
   })

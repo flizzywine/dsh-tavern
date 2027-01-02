@@ -391,8 +391,9 @@ test('releaseHostSessions bounds slow handle.dispose() with timeoutMs without do
   await disposeStarted.promise
   await assert.rejects(firstStop, error => error?.code === 'ETIMEDOUT')
 
-  // Unrelated borrows work while slow dispose is still unwinding.
+  // An unrelated stop has its own scope, even if an earlier stop timed out.
   const other = await acquireHostSession(host, 'unrelated')
+  await releaseHostSessions(host, ['unrelated'], { timeoutMs: 30 })
   await other.dispose()
 
   // Re-entering releaseHostSessions while closing awaits the same disposal instead of double-disposing.
@@ -431,6 +432,7 @@ test('releaseHostSessions retains failed stop-triggered disposals for retry whil
   const lease = await acquireHostSession(host, 'flaky')
   await assert.rejects(releaseHostSessions(host, ['flaky']), error => error === failure)
   assert.equal(disposeCalls, 2)
+  await assert.rejects(acquireHostSession(host, 'flaky'), { name: 'AbortError' })
 
   // Borrower lease.dispose() swallows the stop-owned error.
   await lease.dispose()
@@ -442,6 +444,35 @@ test('releaseHostSessions retains failed stop-triggered disposals for retry whil
   // Third releaseHostSessions is a no-op.
   await releaseHostSessions(host, ['flaky'])
   assert.equal(disposeCalls, 4)
+})
+
+test('restore retries the stopped descendant without releasing a later lease in the same tree', async () => {
+  const disposals = []
+  let canClose = false
+  const host = {
+    sessions: new Map(),
+    agents: {
+      get() {},
+      async resume({ resumeSessionId: id }) {
+        return {
+          agent: { session: { header: { origin: 'subagent', parentSession: 'parent' } } },
+          async dispose() {
+            if (id === 'stopped' && !canClose) throw new Error('fixture held writer')
+            disposals.push(id)
+          },
+        }
+      },
+    },
+  }
+  const stopped = await acquireHostSession(host, 'stopped')
+  await assert.rejects(releaseHostSessions(host, 'parent'), /fixture held writer/)
+  const later = await acquireHostSession(host, 'later')
+  canClose = true
+  await releaseHostSessions(host, 'parent', { pendingOnly: true })
+  await stopped.dispose()
+  assert.deepEqual(disposals, ['stopped'])
+  await later.dispose()
+  assert.deepEqual(disposals, ['stopped', 'later'])
 })
 
 test('releaseHostSessions runs first drain in parallel with holdUntil and retains mid-close failures on stop', async () => {

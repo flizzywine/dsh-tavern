@@ -146,7 +146,6 @@ function disposeEntry(host, entry, { cancel = false, retainOnFailure = false } =
     }
   ).finally(() => {
     if (entries?.get(entry.sessionId) === entry) entries.delete(entry.sessionId)
-    entry.resolveDone()
   })
   entry.disposePromise = disposal
   // Waiters can try to acquire once teardown settles. Its error belongs to the disposer or stop.
@@ -157,11 +156,23 @@ function disposeEntry(host, entry, { cancel = false, retainOnFailure = false } =
 function retryFailedDisposal(host, record) {
   const failed = getMap(failedDisposals, host?.agents)
   if (record.disposePromise) return record.disposePromise
-  const disposal = Promise.resolve().then(() => record.handle.dispose()).then(
-    () => {
-      if (failed?.get(record.sessionId) === record) failed.delete(record.sessionId)
+  const disposal = Promise.resolve().then(async () => {
+    try {
+      await record.handle.dispose()
+    } catch (error) {
+      // Native disposal can cache a rejection after detaching the Agent and closing
+      // its writer. Require an actual exclusive open before forgetting that failure.
+      if (host.sessions.get(record.sessionId) || host.agents.get(record.sessionId)
+        || typeof host.persistence?.open !== 'function') throw error
+      try {
+        const writer = await host.persistence.open(record.sessionId, 'write')
+        await writer.close()
+      } catch {
+        throw error
+      }
     }
-  ).finally(() => {
+    if (failed?.get(record.sessionId) === record) failed.delete(record.sessionId)
+  }).finally(() => {
     record.closing = null
     record.disposePromise = null
   })
@@ -261,7 +272,9 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
       }
     }
     entry = entries.get(sessionId)
-    if (entry?.stopping) throw stopAbortError()
+    // A failed close can leave the old Agent published. Its lease belongs to
+    // the stop until recovery releases the native writer.
+    if (entry?.stopping || getMap(failedDisposals, agents)?.has(sessionId)) throw stopAbortError()
     if (entry?.closing) {
       await entry.closing
       continue
@@ -270,8 +283,6 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
       if (liveSession) {
         return { agent: liveAgent?.session === liveSession ? liveAgent : { session: liveSession }, async dispose() {} }
       }
-      let resolveDone
-      const done = new Promise(resolve => { resolveDone = resolve })
       entry = {
         sessionId,
         parentSessionId: normalizedParent,
@@ -284,8 +295,6 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
         disposed: false,
         cancelRequested: false,
         stopCleanup: null,
-        done,
-        resolveDone,
       }
       entries.set(sessionId, entry)
       entry.ready = Promise.resolve().then(() => host.resume ? host.resume(sessionId) : agents.resume({ resumeSessionId: sessionId }))
@@ -299,10 +308,7 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
   try { handle = await entry.ready }
   catch (error) {
     entry.references--
-    if (entries.get(sessionId) === entry) {
-      entries.delete(sessionId)
-      entry.resolveDone()
-    }
+    if (entries.get(sessionId) === entry) entries.delete(sessionId)
     throw error
   }
   entry.handle = handle
@@ -333,7 +339,6 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
     throw stopAbortError()
   }
 
-  getMap(failedDisposals, agents)?.delete(sessionId)
   let released = false
   return { agent: handle.agent, async dispose() {
     if (released) return
@@ -350,7 +355,7 @@ export async function acquireHostSession(host, sessionId, { requireAgent = false
   } }
 }
 
-async function drainOnce(host, targetSet) {
+async function drainOnce(host, targetSet, pendingOnly) {
   const agents = host?.agents
   const entries = getMap(leases, agents)
   const failed = getMap(failedDisposals, agents)
@@ -371,10 +376,7 @@ async function drainOnce(host, targetSet) {
             return disposeEntry(host, entry, { cancel: true, retainOnFailure: true })
           },
           () => {
-            if (entries.get(entry.sessionId) === entry) {
-              entries.delete(entry.sessionId)
-              entry.resolveDone()
-            }
+            if (entries.get(entry.sessionId) === entry) entries.delete(entry.sessionId)
           }
         )
         entry.stopCleanup.catch(() => {})
@@ -387,11 +389,7 @@ async function drainOnce(host, targetSet) {
   const failedList = failed ? [...failed.values()] : []
   const unknownEntries = []
   for (const entry of entryList) {
-    if (entries.get(entry.sessionId) !== entry) continue
-    if (entry.stopping) {
-      startStoppingEntry(entry)
-      continue
-    }
+    if (entries.get(entry.sessionId) !== entry || (pendingOnly && !entry.stopping)) continue
     const sync = checkLineageSync(host, targetSet, entry.sessionId, {
       header: entry.handle?.agent?.session?.header,
       parentSessionId: entry.parentSessionId,
@@ -437,10 +435,12 @@ async function drainOnce(host, targetSet) {
   return settled.filter(item => item.status === 'rejected').map(item => item.reason)
 }
 
-export async function releaseHostSessions(host, sessionIds, { holdUntil, timeoutMs = 3000 } = {}) {
+export async function releaseHostSessions(host, sessionIds, { holdUntil, timeoutMs = 3000, pendingOnly = false } = {}) {
   const agents = host?.agents
   const ids = normalizeSessionIds(sessionIds)
   if (!agents || !ids.length) return
+  if (pendingOnly && !getMap(failedDisposals, agents)?.size
+    && ![...(getMap(leases, agents)?.values() || [])].some(entry => entry.stopping)) return
   const targetSet = new Set(ids)
   const releaseStop = holdHostSessionStop(host, ids)
   const hasTimeout = timeoutMs > 0 && Number.isFinite(timeoutMs)
@@ -460,11 +460,11 @@ export async function releaseHostSessions(host, sessionIds, { holdUntil, timeout
   }
   const work = (async () => {
     await Promise.all([
-      drainOnce(host, targetSet),
+      drainOnce(host, targetSet, pendingOnly),
       holdUntil ? Promise.resolve(holdUntil).catch(() => {}) : Promise.resolve(),
     ])
     if (timedOut) return
-    const failures = await drainOnce(host, targetSet)
+    const failures = await drainOnce(host, targetSet, pendingOnly)
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, '释放已停止会话的宿主句柄失败')
   })()

@@ -42,6 +42,7 @@ async function fixture(t, { hostStopTimeoutMs, wrapHostAgents, ...runtimeOptions
     agents: wrapHostAgents ? wrapHostAgents(ctx.agents) : ctx.agents,
     persistence,
   }
+  const warnings = []
   const dataRoot = join(root, 'tavern')
   const store = createProfileDataStore({ dataRoot })
   const chat = { id: 'chat-lifecycle', sessionId, backgroundConfigVersion: 1, conversationFeaturesVersion: 1 }
@@ -64,6 +65,7 @@ async function fixture(t, { hostStopTimeoutMs, wrapHostAgents, ...runtimeOptions
   })
   const workflow = createConversationDeletionWorkflow({
     store, deletedChatIds: new Set(), gameFootprint,
+    logger: { warn: (...args) => warnings.push(args.join(' ')) },
     removeCore: () => store.remove('save.json'),
     chats: {
       readLinks: async () => ({ [sessionId]: chat.id }),
@@ -107,6 +109,8 @@ async function fixture(t, { hostStopTimeoutMs, wrapHostAgents, ...runtimeOptions
     cleanupChatRecords: [() => store.remove('plugin.json'), () => store.remove('media.json')],
   })
   ctx.on('workspace/session-stop', workflow.handleWorkspaceSessionStop)
+  ctx.on('workspace/session-unarchiving', ({ sessionId }) =>
+    releaseHostSessions(sessionHost, sessionId, { pendingOnly: true, timeoutMs: hostStopTimeoutMs }))
   ctx.on('workspace/session-deleted', async payload => {
     try { await workflow.handleWorkspaceSessionDeleted(payload); deleted.resolve(payload.sessionIds) }
     catch (error) { deleted.reject(error) }
@@ -116,7 +120,7 @@ async function fixture(t, { hostStopTimeoutMs, wrapHostAgents, ...runtimeOptions
     assert.deepEqual(await store.readJson('plugin.json'), { memory: true })
     assert.deepEqual(await store.readJson('media.json'), { illustration: true })
   }
-  return { runtime, registry, persistence, sessionHost, gameFootprint, assertSaved, deleted: deleted.promise, workflow, store, chat,
+  return { runtime, registry, persistence, sessionHost, gameFootprint, assertSaved, deleted: deleted.promise, workflow, store, chat, warnings,
     failCleanup: value => { failChildCleanup = value } }
 }
 
@@ -361,7 +365,7 @@ test('native archive actively releases parent and child host leases without bloc
   await fx.assertSaved()
 })
 
-test('slow host-lease dispose exceeding timeoutMs unblocks unrelated registry writes and still releases the write lock', options, async t => {
+test('after a stop timeout unrelated forced archive continues and restore waits for the old writer', options, async t => {
   const otherId = 'other-timeout-session'
   let disposeGate = null
   t.after(() => disposeGate?.resolve())
@@ -408,17 +412,101 @@ test('slow host-lease dispose exceeding timeoutMs unblocks unrelated registry wr
 
   // archiveSession resolves after timeoutMs without waiting for the hung handle.dispose().
   await archived
-  // Unrelated registry writes and borrows proceed immediately while disposeGate is still held.
-  await fx.registry.archiveSession(otherId)
+  assert.ok(fx.registry.archivedSessionIds.includes(sessionId))
+  assert.equal(fx.warnings.filter(line => line.includes(sessionId) && line.includes('超时')).length, 1)
+  await assert.rejects(fx.persistence.open(sessionId, 'write'), { name: 'SessionAlreadyOwnedError' })
+  // The host treats a repeated archive as a no-op. Restore is the retry boundary.
+  await fx.registry.archiveSession(sessionId, { stopActivity: true })
   const otherLease = await acquireHostSession(fx.sessionHost, otherId)
+  await Promise.all([
+    fx.registry.archiveSession(otherId, { stopActivity: true }),
+    fx.registry.unarchiveSession(otherId),
+  ])
+  assert.ok(!fx.warnings.some(line => line.includes(otherId)))
+  assert.ok(!fx.registry.archivedSessionIds.includes(otherId))
   await otherLease.dispose()
+  const otherWriter = await fx.persistence.open(otherId, 'write')
+  await otherWriter.close()
+
+  await assert.rejects(fx.registry.unarchiveSession(sessionId), error =>
+    error instanceof AggregateError && error.errors.some(cause => cause?.code === 'ETIMEDOUT'))
+  assert.ok(fx.registry.archivedSessionIds.includes(sessionId))
+  await assert.rejects(acquireHostSession(fx.sessionHost, sessionId), { name: 'AbortError' })
 
   // Once the slow dispose() settles, the real JSONL write lock is released.
   disposeGate.resolve()
   disposeGate = null
   await disposeFinished.promise
+  await fx.registry.unarchiveSession(sessionId)
+  assert.ok(!fx.registry.archivedSessionIds.includes(sessionId))
+  const reopened = await acquireHostSession(fx.sessionHost, sessionId)
+  assert.notEqual(reopened.agent, parentLease.agent)
   await parentLease.dispose()
+  await assert.rejects(fx.persistence.open(sessionId, 'write'), { name: 'SessionAlreadyOwnedError' })
+  await reopened.dispose()
   const writer = await fx.persistence.open(sessionId, 'write')
   await writer.close()
   await fx.assertSaved()
 })
+
+for (const closeWriterBeforeError of [false, true]) {
+  test(`restore recovers a late disposal failure with native writer ${closeWriterBeforeError ? 'already closed' : 'still held'}`, options, async t => {
+    const firstClose = Promise.withResolvers()
+    const closeStarted = Promise.withResolvers()
+    const failure = new Error('fixture late close failure')
+    let attempts = 0
+    let canClose = false
+    t.after(() => firstClose.resolve())
+    const fx = await fixture(t, {
+      hostStopTimeoutMs: 100,
+      wrapHostAgents: agents => ({
+        get: id => agents.get(id),
+        async resume(args) {
+          const handle = await agents.resume(args)
+          return { agent: handle.agent, async dispose() {
+            if (args.resumeSessionId !== sessionId || handle.agent !== oldAgent) return handle.dispose()
+            attempts++
+            if (attempts === 1) {
+              closeStarted.resolve()
+              await firstClose.promise
+              if (closeWriterBeforeError) await handle.dispose()
+              throw failure
+            }
+            // The native teardown can cache its original rejection even if the
+            // writer was successfully released.
+            if (closeWriterBeforeError || !canClose) throw failure
+            await handle.dispose()
+          } }
+        },
+      }),
+    })
+    await fx.runtime.ctx.sessions.flush(fx.runtime.ctx.sessions.get(sessionId))
+    await fx.runtime.releaseParent()
+    const oldLease = await acquireHostSession(fx.sessionHost, sessionId)
+    const oldAgent = oldLease.agent
+    const archive = fx.registry.archiveSession(sessionId, { stopActivity: true })
+    await closeStarted.promise
+    await archive
+    const oldBorrowerDone = oldLease.dispose()
+    firstClose.resolve()
+    await oldBorrowerDone
+    await assert.rejects(acquireHostSession(fx.sessionHost, sessionId), { name: 'AbortError' })
+
+    if (!closeWriterBeforeError) {
+      await assert.rejects(fx.registry.unarchiveSession(sessionId), error =>
+        error instanceof AggregateError && error.errors.includes(failure))
+      assert.ok(fx.registry.archivedSessionIds.includes(sessionId))
+      await assert.rejects(fx.persistence.open(sessionId, 'write'), { name: 'SessionAlreadyOwnedError' })
+      canClose = true
+    }
+    await fx.registry.unarchiveSession(sessionId)
+    assert.ok(!fx.registry.archivedSessionIds.includes(sessionId))
+    assert.ok(attempts >= 2)
+    const fresh = await acquireHostSession(fx.sessionHost, sessionId)
+    assert.notEqual(fresh.agent, oldAgent)
+    await fresh.dispose()
+    const writer = await fx.persistence.open(sessionId, 'write')
+    await writer.close()
+    await fx.assertSaved()
+  })
+}
