@@ -168,6 +168,22 @@ test('楼层操作用故事正文和稳定轮次，回退提交确认过的消�
 	assert.equal(latestMenu.isConnected, false)
 })
 
+test('mod floor parts lead each story floor before its text and read the round by its DSH turn', async t => {
+	const part = props => React.createElement('i', { className: 'mod-floor', 'data-native': String(props.nativeTurn) })
+	const page = createPage(t, {
+		tavernModClients: { input: () => null, slot: name => name === 'floor' ? [{ modId: 'dsh.x', label: 'X', value: part }] : [] },
+		tavernStageBoundary: (label, element) => element,
+		tavernDshTurnForStoryTurn: (view, turn) => Number(view.regeneratedDshTurns[String(turn)]) || turn
+	})
+	const transcript = story([{ role: 'assistant', greeting: true, turn: 1, text: '开场' }, { role: 'user', text: '行动' }, { role: 'assistant', turn: 2, text: '重生成后的正文' }])
+	const feature = page.context.createTavernStoryTranscriptFeature()
+	await mount(page, React.createElement(feature.StoryTranscriptList, { transcript, useChat: () => null, view: { regeneratedDshTurns: { 2: 7 } } }))
+	const rows = [...page.dom.window.document.querySelectorAll('[data-story-row]')]
+	assert.deepEqual(rows.map(row => [...row.querySelectorAll('.mod-floor')].map(node => node.getAttribute('data-native'))), [['1'], [], ['7']])
+	const floor = rows[2].querySelector('.mod-floor')
+	assert.ok(floor.compareDocumentPosition(rows[2].querySelector('.dsh-tavern-story-body')) & page.dom.window.Node.DOCUMENT_POSITION_FOLLOWING, 'the part precedes the story text')
+})
+
 test('故事和原生楼层共用正文版本导航，按消息提交并保护忙碌和失败状态', async t => {
 	const calls = [], events = [], errors = []
 	let finish
