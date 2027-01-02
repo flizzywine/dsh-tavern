@@ -208,7 +208,13 @@ function describeSize(totals) {
 }
 
 /** Parse and validate a package; returns the same shape buildGameSave takes, with states unpacked. */
-export function readGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS } = {}) {
+export function readGameSave(buffer, options) {
+  const { readRevisions, ...save } = openGameSave(buffer, options)
+  return { ...save, revisions: [...readRevisions()] }
+}
+
+/** Replay the packed history without retaining expanded states between passes. */
+export function openGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS } = {}) {
   const files = readZipEntries(buffer, { label: '存档包', ...limits })
   const text = path => { const data = files.get(path); if (!data) throw new Error('存档包缺少 ' + path); return data.toString('utf8') }
   const parse = (value, path) => { try { return JSON.parse(value) } catch { throw new Error('存档包已损坏：' + path + ' 无法读取') } }
@@ -222,7 +228,9 @@ export function readGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS 
     else if (path.startsWith('nodes/')) for (const line of data.toString('utf8').split('\n')) if (line) store.nodes.set(line.slice(0, 64), line.slice(65))
   }
   const state = path => unpackValue(parse(text(path), path), store)
-  const revisions = manifest.contents.revisions.map(revision => ({ revision, state: state('chat/revisions/' + revision + '.json') }))
+  function* readRevisions() {
+    for (const revision of manifest.contents.revisions) yield { revision, state: state('chat/revisions/' + revision + '.json') }
+  }
   let scene = null
   if (manifest.contents.sceneImages) {
     scene = {
@@ -241,7 +249,7 @@ export function readGameSave(buffer, { tavernVersion, limits = GAME_SAVE_LIMITS 
     manifest, plugins,
     chat: state('chat/current.json'),
     world: files.has('chat/world.json') ? state('chat/world.json') : null,
-    revisions,
+    readRevisions,
     session: parse(text('session/foreground.json'), 'session/foreground.json'),
     card: files.has('card/payload.json') || files.has('card/card.dshcard') ? { path: manifest.source.cardPath,
       ...(files.has('card/payload.json') ? { payload: JSON.parse(text('card/payload.json')) } : {}),

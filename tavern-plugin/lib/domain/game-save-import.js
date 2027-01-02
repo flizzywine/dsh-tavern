@@ -1,8 +1,11 @@
 import path from 'node:path'
 import { readFile, rm, stat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
-import { GAME_SAVE_LIMITS, readGameSave, sessionTitleOf } from './game-save.js'
-import { assertImportableSave, createGameSaveImportContent } from './game-save-import-content.js'
+import { setImmediate } from 'node:timers/promises'
+import { sceneSaveKeyMap } from './scene-save.js'
+import { collectSaveReferences } from './scene-worldbook.js'
+import { GAME_SAVE_LIMITS, openGameSave, sessionTitleOf } from './game-save.js'
+import { assertImportableSave, assertSaveState, createGameSaveImportContent } from './game-save-import-content.js'
 import { beginRelaxedSync, endRelaxedSync, relaxedSyncPending } from './conversation-page-store.js'
 const str = value => value == null ? '' : String(value)
 
@@ -18,7 +21,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
       throw new Error('存档文件超过 ' + GAME_SAVE_LIMITS.maxArchiveBytes / 1024 ** 2 + ' MiB')
     }
     const bytes = file ? await readFile(file) : Buffer.from(args.fileB64, 'base64')
-    const save = readGameSave(bytes, { tavernVersion })
+    const save = openGameSave(bytes, { tavernVersion })
     assertImportableSave(save)
     if (!save.card?.archive && !save.card?.payload && !save.chat.cardDefinitionSnapshot && !await readCard(str(save.chat.cardPath)).catch(() => undefined)) throw new Error('存档包里没有人物卡，本机也没有这张卡，无法导入')
     const sourceChatId = str(save.chat.id), sourceSessionId = str(save.session.header?.id || save.chat.sessionId)
@@ -32,16 +35,27 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
     const markStage = stage => { stageMs[stage] = Date.now() - stageFrom; stageFrom = Date.now() }
     let importedResources
     try {
-      // Restore shared data before rewriting ids, even when the player imports
-      // only chats. Never publish a game with unresolved transfer references.
-      const historyRevisions = args?.latestOnly === true ? [] : save.revisions
-      for (const state of [save.chat, ...historyRevisions.map(item => item.state)]) {
-        if (!state.transferSnapshotRefs) continue
+      const chatId = newChatId(), sessionId = newSessionId()
+      const latestOnly = args?.latestOnly === true
+      const restore = async state => {
+        if (!state.transferSnapshotRefs) return
         if (!restoreSnapshots) throw new Error('这份存档引用了迁移包中的共享快照，请直接导入原 .dshtransfer 文件')
         await restoreSnapshots(state, state.transferSnapshotRefs)
         delete state.transferSnapshotRefs
       }
-      const chatId = newChatId(), sessionId = newSessionId()
+      // Validate before installing resources. Earlier revisions can refer to picture
+      // keys from later branches, so index all keys before rewriting the first state.
+      await restore(save.chat)
+      const keyMap = sceneSaveKeyMap([save.chat], chatId)
+      const references = collectSaveReferences([save.chat])
+      for (const { state } of save.readRevisions()) {
+        assertSaveState(state)
+        if (!latestOnly) await restore(state)
+        sceneSaveKeyMap([state], chatId, keyMap)
+        collectSaveReferences([state], references)
+        await setImmediate()
+      }
+      markStage('historyIndex')
       // 1. Reuse matching resources; isolate conflicting cards and scripts.
       importedResources = await prepareGameSaveResources(save)
       markStage('resources')
@@ -53,7 +67,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         try { replacedRefs.set(attachment.attachmentId, await getAttachments().saveImage({ data: new Uint8Array(attachment.data), mediaType: attachment.mediaType, name: 'imported-save' })) }
         catch { /* An unreadable picture stays a dangling reference, like a deleted file. */ }
       }
-      const content = createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs })
+      const content = createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs, keyMap })
       const { prepare, rename, renameJson } = content
       let written = false, sessionCreated = false, ownership, saved
       const cwd = path.join(dataRoot, 'resources')
@@ -70,13 +84,14 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         // A save that came without its preset snapshot re-freezes it from the preset it points
         // at: the bundle installed that preset just before these games.
         // 只要最新进度时这些存档点不写：一局 7 份快照就是 7 倍写盘，还带来几千个块。
-        for (const { revision, state } of historyRevisions) {
+        for (const { revision, state } of latestOnly ? [] : save.readRevisions()) {
+          await restore(state)
           const historyState = await rawWriteChat(adoptConfiguration(await restorePresetSnapshot(prepare(state, revision))), { source: 'game-save.import.history' })
           written = true
           content.recordRevision(revision, historyState._storageRevision)
         }
         markStage('revisions')
-        if (args?.latestOnly === true) stageMs.skippedRevisions = save.revisions.length
+        if (latestOnly) stageMs.skippedRevisions = save.manifest.contents.revisions.length
         // An older save enters with this install's configuration adopted, so no later
         // reader migrates (and re-revisions) the game after it is published.
         const current = adoptConfiguration(await restorePresetSnapshot(prepare(save.chat)))
@@ -113,7 +128,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         if (save.scene) {
           for (const file of save.scene.files) await profileData.writeBytes('scene-images/' + createHash('sha256').update(chatId).digest('hex') + '/' + rename(file.path),
             Buffer.from(JSON.stringify(renameJson(JSON.parse(file.content.toString('utf8'))))))
-          await sceneWorldbookArchive.importForSave(chatId, [save.chat, ...save.revisions.map(item => item.state)], save.scene.worldbooks)
+          await sceneWorldbookArchive.importForSave(chatId, references, save.scene.worldbooks)
         }
         markStage('scene')
         // 7. Plugin data and media, re-keyed to the new game's text versions; their content is the plugins' own.
@@ -155,7 +170,7 @@ export function createGameSaveImporter({ tavernVersion, dataRoot, readCard, prep
         console.log('dsh-tavern: 导入存档「' + str(saved.title) + '」用时 ' + elapsed + ' ms（' +
           Object.entries(stageMs).map(function (row) { return row[0] + ' ' + row[1] }).join(' / ') + '）')
       }
-      return { chatId, sessionId, cardPath, title: saved.title, revisions: save.revisions.length, images: replacedRefs.size, warnings: content.warnings, stageMs: elapsed >= 300 ? stageMs : undefined }
+      return { chatId, sessionId, cardPath, title: saved.title, revisions: save.manifest.contents.revisions.length, images: replacedRefs.size, warnings: content.warnings, stageMs: elapsed >= 300 ? stageMs : undefined }
     } catch (error) {
       try { await importedResources?.rollback() } catch {}
       throw error

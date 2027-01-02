@@ -17,8 +17,7 @@ const maxEntries = 2000
 // of that turn is drawn with; the opening (turn 0) is always kept.
 export const SCENE_WORLDBOOK_KEEP_TURNS = 50
 
-function saveReferences(states) {
-  const refs = new Map()
+export function collectSaveReferences(states, refs = new Map()) {
   const add = (ref, turn) => { if (validRef(ref)) refs.set(ref.digest + ':' + turn, { digest: ref.digest, turn }) }
   for (const state of states) {
     add(state.sceneOpeningWorldbook, 0)
@@ -26,11 +25,11 @@ function saveReferences(states) {
       if (message?.role === 'assistant') add(message.sceneWorldbook, Number(message.turn || (message.greeting ? 1 : 0)))
     }
   }
-  return [...refs.values()]
+  return refs
 }
 
 export function collectSaveWorldbookDigests(state, digests) {
-  for (const { digest } of saveReferences([state])) digests.add(digest)
+  for (const { digest } of collectSaveReferences([state]).values()) digests.add(digest)
 }
 
 /** Freeze auxiliary setting data before a body is generated. This does not
@@ -138,7 +137,7 @@ export function createSceneWorldbooks({ store, keepTurns = SCENE_WORLDBOOK_KEEP_
     })
   }
 
-  async function importForSave(chatId, states, snapshots) {
+  async function importForSave(chatId, references, snapshots) {
     // Validate the entire package before publishing any new references.
     const supplied = new Map()
     for (const item of snapshots) {
@@ -151,7 +150,7 @@ export function createSceneWorldbooks({ store, keepTurns = SCENE_WORLDBOOK_KEEP_
     }
     return serial(async () => {
       const available = new Map()
-      for (const ref of saveReferences(states)) {
+      for (const ref of references.values()) {
         if (available.has(ref.digest)) continue
         // A stored snapshot is named by its digest (identity); only its structure is checked.
         const existing = await load(ref.digest)
@@ -160,7 +159,7 @@ export function createSceneWorldbooks({ store, keepTurns = SCENE_WORLDBOOK_KEEP_
       }
       // Register before writing: a concurrent deletion can never collect these
       // snapshots. The caller forgets the target chat if the import later fails.
-      const refs = saveReferences(states).filter(ref => available.has(ref.digest))
+      const refs = [...references.values()].filter(ref => available.has(ref.digest))
       await store.writeJson(refsPath(chatId), { version: 1, refs })
       for (const [id, value] of available) {
         // Preserve an existing v2 layout and its shared-entry reference counts.

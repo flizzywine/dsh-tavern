@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
-import { createSceneWorldbooks, bindSceneWorldbook, sceneWorldbookBinding } from '../tavern-plugin/lib/domain/scene-worldbook.js'
+import { collectSaveReferences, createSceneWorldbooks, bindSceneWorldbook, sceneWorldbookBinding } from '../tavern-plugin/lib/domain/scene-worldbook.js'
 import { sceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 
 async function fixture(t) {
@@ -42,9 +42,9 @@ test('跨机器导入保持快照可读，损坏快照不产生登记或覆盖�
   const later = await source.api.capture({ worldBook: book('后续设定') })
   const states = [{ sceneOpeningWorldbook: opening, messages: [{ role: 'assistant', turn: 2, sceneWorldbook: later }] }]
   const snapshots = await source.api.exportForSave(states)
-  await target.api.importForSave('imported', states, snapshots)
+  await target.api.importForSave('imported', collectSaveReferences(states), snapshots)
   for (const ref of [opening, later]) assert.deepEqual(await target.api.read(ref), await source.api.read(ref))
-  await assert.rejects(target.api.importForSave('bad', states, [{ ...snapshots[0], content: Buffer.from('{"version":1,"entries":[]}') }]), /校验失败/)
+  await assert.rejects(target.api.importForSave('bad', collectSaveReferences(states), [{ ...snapshots[0], content: Buffer.from('{"version":1,"entries":[]}') }]), /校验失败/)
   assert.equal(await target.store.readJson('scene-images/worldbook-refs/bad.json'), undefined)
   await target.api.forgetChat('imported')
   assert.match((await target.api.read(later)).unavailable, /缺失/)

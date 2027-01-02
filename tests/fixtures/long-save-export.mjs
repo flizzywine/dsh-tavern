@@ -1,5 +1,5 @@
 // Manual benchmark against a checkout with the normal plugin and rescue entry points.
-// Run "seed" once in a fresh synthetic home, then "save", "rpc" and "rescue"
+// Run "seed" once in a fresh synthetic home, then "save", "import", "rpc" and "rescue"
 // in separate Node processes against that home. DSH_BOOT_MODULE selects a local
 // host dependency tree. The benchmark neither starts a server nor calls a model.
 import assert from 'node:assert/strict'
@@ -11,8 +11,8 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const [repo, home, mode, textBytes = '76000'] = process.argv.slice(2)
-assert.ok(repo && home && ['seed', 'save', 'rpc', 'rescue'].includes(mode),
-  'Usage: node long-save-export.mjs <repo> <new synthetic home> <seed|save|rpc|rescue> [bytes per reply for seed]')
+assert.ok(repo && home && ['seed', 'save', 'import', 'rpc', 'rescue'].includes(mode),
+  'Usage: node long-save-export.mjs <repo> <new synthetic home> <seed|save|import|rpc|rescue> [bytes per reply for seed]')
 const from = file => import(pathToFileURL(path.resolve(repo, file)))
 const domain = file => from('tavern-plugin/lib/domain/' + file + '.js')
 const dataRoot = path.join(home, 'profile-data/tavern/data')
@@ -96,6 +96,15 @@ async function run() {
       ? () => host.rpc('exportGameSave', { sessionId, images: false, delivery: 'url' })
       : () => host.rpc('createTransferExport', { selection, includeImages: false, exportId: 'benchmark' })
   }
+  const saveFile = path.join(home, 'long.dshsave')
+  if (mode === 'import') {
+    host.services.get('agents').create = async ({ sessionId, seed, meta }) => ({
+      agent: { session: { header: { id: sessionId, cwd: meta.cwd }, inheritedEventCount: seed.length, events: seed } },
+      dispose: async () => {}
+    })
+    const bytes = await readFile(saveFile)
+    action = async () => ({ ...await host.rpc('importGameSave', { fileB64: bytes.toString('base64') }), bytes: bytes.length })
+  }
   const delay = monitorEventLoopDelay({ resolution: 10 })
   delay.enable()
   await setTimeout(25)
@@ -106,16 +115,31 @@ async function run() {
     await setTimeout(20)
     assert.ok(result.bytes > 0)
     if (mode === 'rescue') assert.deepEqual(result.warnings, [])
-    if (mode === 'save') assert.equal(result.revisions, 120)
+    if (mode === 'save' || mode === 'import') assert.equal(result.revisions, 120)
     console.log(JSON.stringify({ mode, bytes: result.bytes, elapsedMs: Math.round(elapsedMs),
       loopMaxMs: Math.round(delay.max / 1e6), loopP99Ms: Math.round(delay.percentile(99) / 1e6),
       maxRssMiB: Math.round(process.resourceUsage().maxRSS / 1024), viaUrl: Boolean(result.downloadUrl) }))
+    if (mode === 'import') {
+      const { createChatJournalStore } = await domain('chat-journal-store')
+      const store = createChatJournalStore({ dataRoot, backgroundSnapshots: false })
+      try {
+        const current = await store.read(result.chatId)
+        assert.equal(current.timeline.checkpoints.length, 40)
+        for (const point of current.timeline.checkpoints) {
+          const before = await store.readRevision(result.chatId, point.beforeRevision)
+          const after = await store.readRevision(result.chatId, point.afterRevision)
+          assert.equal(before.messages.at(-1).turn, point.turn - 1)
+          assert.equal(after.messages.at(-1).turn, point.turn)
+        }
+      } finally { await store.closeAll() }
+    }
     if (result.downloadUrl) {
       const { createTransferExportStore } = await domain('transfer-store')
       const store = createTransferExportStore({ root: path.join(dataRoot, 'tmp-exports') })
       const token = new URL(result.downloadUrl, 'http://localhost').searchParams.get('token')
       const downloaded = await store.take(token)
       assert.equal((await stat(downloaded.file)).size, result.bytes)
+      if (mode === 'save') await writeFile(saveFile, await readFile(downloaded.file))
       if (mode === 'rpc') {
         const { readTransferBundleFile } = await domain('transfer-bundle')
         const bundle = await readTransferBundleFile(downloaded.file)

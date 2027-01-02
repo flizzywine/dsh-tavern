@@ -2,8 +2,7 @@ import { computeSceneTarget } from './scene-illustration.js'
 import { sceneSlotKeys } from './scene-slots.js'
 
 /** The scene module owns all picture keys, including extra slots and retained history. */
-export function sceneSaveKeyMap(states, targetChatId) {
-  const result = new Map()
+export function sceneSaveKeyMap(states, targetChatId, result = new Map()) {
   for (const state of states) {
     for (const message of state.messages || []) {
       if (message?.role !== 'assistant') continue

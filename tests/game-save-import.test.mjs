@@ -4,7 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { buildGameSave, collectSaveRevisions } from '../tavern-plugin/lib/domain/game-save.js'
+import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
+import { buildGameSave, collectSaveRevisions, openGameSave } from '../tavern-plugin/lib/domain/game-save.js'
 import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
 import { writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
@@ -229,4 +230,32 @@ test('导入会把旧存档里残留的进行中 settleStatus 归位为 idle', a
   assert.equal(h.states[0].settleStatus, 'idle')
   assert.deepEqual(h.states[0].timeline.operations, {})
   assert.equal(h.states[0].messages.at(-1).role, 'user')
+})
+
+test('逐份读取历史时独立展开，写第一份前已索引后续分支的插图和世界书', async t => {
+  const chat = { id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/a.json', messages: [] }
+  const ref = { version: 1, digest: 'a'.repeat(64) }
+  const branch = { ...chat, messages: [{ role: 'assistant', turn: 1, text: '另一分支', sceneWorldbook: ref }] }
+  const key = computeSceneTarget(branch, 1).key
+  const next = computeSceneTarget({ ...branch, id: 'new-chat' }, 1).key
+  const bytes = buildGameSave({ chat, revisions: [
+    { revision: 1, state: { ...chat, path: 'abc' + key + key + '.json' } },
+    { revision: 2, state: branch }
+  ], scene: { files: [], attachments: [], worldbooks: [] },
+  session: { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] }, tavernVersion: '3.0.1' })
+  const save = openGameSave(bytes)
+  assert.equal(save.revisions, undefined)
+  save.readRevisions().next().value.state.messages.push({})
+  assert.deepEqual(save.readRevisions().next().value.state.messages, [])
+  let refs
+  const h = await harness(t, '', { sceneWorldbookArchive: { importForSave: async (_, map) => { refs = [...map.values()] } } })
+  await h.run({ fileB64: bytes.toString('base64') })
+  assert.equal(h.states[0].path, 'abc' + next + next + '.json')
+  assert.deepEqual(refs, [{ digest: ref.digest, turn: 1 }])
+})
+
+test('损坏的历史在安装资源前被拒绝', async t => {
+  const h = await harness(t)
+  await assert.rejects(h.run(archive(null, {})), /存档内容不完整/)
+  assert.deepEqual(h.calls, [])
 })

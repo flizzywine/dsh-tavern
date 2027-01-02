@@ -3,9 +3,12 @@ import { computeSceneTarget } from './scene-illustration.js'
 import { rebindImportedStage } from './stage-import-rebind.js'
 import { checkpointCompletionRevisions } from './story-checkpoint-revisions.js'
 
+export function assertSaveState(state) {
+  if (!state || typeof state !== 'object' || !Array.isArray(state.messages)) throw new Error('存档包已损坏：存档内容不完整')
+}
+
 export function assertImportableSave(save) {
-  const states = [save.chat, ...save.revisions.map(item => item.state)]
-  if (states.some(state => !state || typeof state !== 'object' || !Array.isArray(state.messages))) throw new Error('存档包已损坏：存档内容不完整')
+  assertSaveState(save.chat)
   if (!['story', 'script'].includes(save.chat.mode || 'story')) throw new Error('存档包不是游玩对话')
   const world = save.world
   if (world != null && (!world || typeof world !== 'object' || Array.isArray(world) ||
@@ -23,7 +26,7 @@ export function assertImportableSave(save) {
 
 
 /** Per-import identity, attachment and history revision mapping; never mutates source states. */
-export function createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs }) {
+export function createGameSaveImportContent(save, { chatId, sessionId, cardPath, replacedRefs, keyMap = sceneSaveKeyMap([save.chat], chatId) }) {
   const sourceChatId = String(save.chat.id), sourceSessionId = String(save.session.header?.id || save.chat.sessionId)
   const withRefs = value => {
     if (Array.isArray(value)) return value.map(withRefs)
@@ -32,11 +35,16 @@ export function createGameSaveImportContent(save, { chatId, sessionId, cardPath,
     return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, withRefs(child)]))
   }
   // Scene image keys hash the chat id; map the current branch's keys to the new id.
-  const keyMap = sceneSaveKeyMap([save.chat, ...save.revisions.map(item => item.state)], chatId)
+  // All slot keys are SHA-256 hex. Avoid scanning a multi-MB state once per slot.
+  const renameSlots = hex => {
+    if (hex.length === 64) return keyMap.get(hex) ?? hex
+    // Adjacent keys or a hex prefix are possible in paths and plugin strings.
+    for (const [from, to] of keyMap) if (hex.includes(from)) hex = hex.replaceAll(from, to)
+    return hex
+  }
   const rename = text => {
-    let out = text.split(sourceChatId).join(chatId).split(sourceSessionId).join(sessionId)
-    for (const [from, to] of keyMap) out = out.split(from).join(to)
-    return out
+    const out = text.split(sourceChatId).join(chatId).split(sourceSessionId).join(sessionId)
+    return keyMap.size ? out.replace(/[a-f0-9]{64,}/g, renameSlots) : out
   }
   const renameJson = value => JSON.parse(rename(JSON.stringify(withRefs(value))))
   const background = { role: 'background', lifetime: 'chat', status: 'needs-session', sessionId: '', boundary: null }
